@@ -1,0 +1,102 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "phoeniks"
+version = "1.0.0"
+description = "THz Time-Domain Spectroscopy refractive index extraction"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.11"
+authors = [
+    { name = "Tim Vogel" },
+]
+keywords = [
+    "THz",
+    "terahertz",
+    "spectroscopy",
+    "refractive index",
+    "THz-TDS",
+    "optical constants",
+]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "numpy>=2.4",
+    "scipy>=1.17",
+    "tqdm>=4.67",
+    "h5py>=3.15",
+    "matplotlib>=3.10"
+]
+# Development dependencies
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "ruff",
+]
+# Documentation
+docs = [
+    "mkdocs>=1.6",
+    "mkdocs-material>=9.7",
+    "mkdocstrings[python]>=1.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/TimVog/phoeniks"
+Documentation = "https://timvog.github.io/phoeniks"
+Repository = "https://github.com/TimVog/phoeniks"
+Issues = "https://github.com/TimVog/phoeniks/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/phoeniks"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes
+    "I",      # isort
+    "N",      # pep8-naming
+    "UP",     # pyupgrade
+    "B",      # flugbear-bugbear
+    "SIM",    # flake8-simplify
+    "RUF",    # ruff-specific
+]
+ignore = [
+    "E501",   # line too long (handled by formatter)
+    "B008",   # function call in default argument
+    "SIM108", # ternary operator (not always clearer)
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["phoeniks"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v --tb=short"
+
+[tool.coverage.run]
+source = ["src/phoeniks"]
+branch = true
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+]
