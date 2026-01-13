@@ -1,5 +1,7 @@
 from dataclasses import dataclass
+
 import numpy as np
+
 
 @dataclass(frozen=True)
 class TimeDomainData:
@@ -16,10 +18,12 @@ class TimeDomainData:
     sam_signal : np.ndarray
         Sample trace, y-axis values (amplitude) in time domain (V)
     """
+
     ref_time: np.ndarray
     ref_signal: np.ndarray
     sam_time: np.ndarray
     sam_signal: np.ndarray
+
 
 @dataclass
 class InterpolatedData:
@@ -44,6 +48,7 @@ class InterpolatedData:
     measured_transfer_function : np.ndarray
         Measured transfer function (H = sam / ref), y-axis values (complex) in frequency domain
     """
+
     time: np.ndarray
     ref_time_signal: np.ndarray
     sam_time_signal: np.ndarray
@@ -58,15 +63,17 @@ class InterpolatedData:
 class ThicknessResult:
     """Stores thickness results.
 
-     Attributes
-     ----------
-     value : float
-         Thickness in (m)
-     method : str
-         Used method to calculate thickness
+    Attributes
+    ----------
+    value : float
+        Thickness in (m)
+    method : str
+        Used method to calculate thickness
     """
+
     value: float
     method: str
+
 
 @dataclass
 class ExtractionResult:
@@ -87,6 +94,7 @@ class ExtractionResult:
     optimization_algorithm : str
         Optimizer used (e.g. "TNC")
     """
+
     n: np.ndarray
     k: np.ndarray
     alpha: np.ndarray
@@ -117,6 +125,7 @@ class THzData:
     extraction: ExtractionResult | None
         Extracted optical constants.
     """
+
     raw: TimeDomainData
     cut: TimeDomainData | None = None
     windowed: TimeDomainData | None = None
