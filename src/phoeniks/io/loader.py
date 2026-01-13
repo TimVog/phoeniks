@@ -45,14 +45,14 @@ def load(
         sam_signal=sample_signal,
     )
     data = THzData(raw=raw_data)
-    _check_duration(data.raw.ref_time, "reference_light_time")
     _check_min_length(data.raw.ref_time, "reference_light_time")
+    _check_duration(data.raw.ref_time, "reference_light_time")
     _check_consistent_length(
         data.raw.ref_time, data.raw.ref_signal, "reference_light_time", "reference_signal"
     )
 
-    _check_duration(data.raw.sam_time, "sample_light_time")
     _check_min_length(data.raw.sam_time, "sample_light_time")
+    _check_duration(data.raw.sam_time, "sample_light_time")
     _check_consistent_length(
         data.raw.sam_time, data.raw.sam_signal, "sample_light_time", "sample_signal"
     )
