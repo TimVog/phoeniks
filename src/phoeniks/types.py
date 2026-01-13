@@ -97,6 +97,26 @@ class ExtractionResult:
 
 @dataclass
 class THzData:
+    """Container dataclass for the THz-TDS processing pipeline.
+
+    Only `raw` is required. Other attributes are populated as
+    processing progresses and are None until that stage completes.
+
+    Attributes
+    ----------
+    raw : TimeDomainData
+        Raw time domain data.
+    cut : TimeDomainData | None
+        Cut time domain data.
+    windowed: TimeDomainData | None
+        Windowed time domain data.
+    interpolated: InterpolatedData | None
+        Interpolated data with shared time/frequency axes.
+    thickness: ThicknessResult | None
+        Thickness determination result.
+    extraction: ExtractionResult | None
+        Extracted optical constants.
+    """
     raw: TimeDomainData
     cut: TimeDomainData | None = None
     windowed: TimeDomainData | None = None
