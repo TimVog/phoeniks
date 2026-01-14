@@ -15,23 +15,37 @@ def _slice_array(
     new_signal = signal[np.argsort(time)]
     new_time = time[np.argsort(time)]
     if start is not None:
-        start_idx = np.where(new_time >= start)[0]
-        if len(start_idx) == 0:
+        if start < np.min(new_time):
+            logger.info(
+                f"start={EngFormatter('s')(start)} is before the data range "
+                f"({EngFormatter('s')(np.min(new_time))}). Clipping to start of data."
+            )
+            start_idx = np.zeros(1, dtype=int)
+        elif start > np.max(new_time):
             raise ValueError(
                 f"start={EngFormatter('s')(start)} is outside the time array of '{name}'\n"
                 f"which is specified from {EngFormatter('s')(np.min(time))} to "
                 f"{EngFormatter('s')(np.max(time))}."
             )
+        else:
+            start_idx = np.where(new_time >= start)[0]
     else:
         start_idx = np.zeros(1, dtype=int)
     if stop is not None:
-        stop_idx = np.where(new_time >= stop)[0]
-        if len(stop_idx) == 0:
+        if stop > np.max(new_time):
+            logger.info(
+                f"stop={EngFormatter('s')(stop)} is after the data range "
+                f"({EngFormatter('s')(np.max(new_time))}). Clipping to end of data."
+            )
+            stop_idx = np.array([len(new_time)])
+        elif stop < np.min(new_time):
             raise ValueError(
                 f"stop={EngFormatter('s')(stop)} is outside the time array of '{name}'\n"
                 f"which is specified from {EngFormatter('s')(np.min(time))} to "
                 f"{EngFormatter('s')(np.max(time))}."
             )
+        else:
+            stop_idx = np.where(new_time > stop)[0]
     else:
         stop_idx = np.array([len(time)])
     return new_time[start_idx[0] : stop_idx[0]], new_signal[start_idx[0] : stop_idx[0]]
