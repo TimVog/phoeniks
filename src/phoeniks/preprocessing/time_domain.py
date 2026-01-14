@@ -1,0 +1,110 @@
+import logging
+
+import numpy as np
+from matplotlib.ticker import EngFormatter
+
+from ..types import THzData, TimeDomainData
+
+logger = logging.getLogger(__name__)
+
+
+def _slice_array(
+    time: np.ndarray, signal: np.ndarray, start: float | None, stop: float | None, name: str
+) -> tuple[np.ndarray, np.ndarray]:
+    """Slice time/signal arrays between start and stop."""
+    new_signal = signal[np.argsort(time)]
+    new_time = time[np.argsort(time)]
+    if start is not None:
+        start_idx = np.where(new_time >= start)[0]
+        if len(start_idx) == 0:
+            raise ValueError(
+                f"start={EngFormatter('s')(start)} is outside the time array of '{name}'\n"
+                f"which is specified from {EngFormatter('s')(np.min(time))} to "
+                f"{EngFormatter('s')(np.max(time))}."
+            )
+    else:
+        start_idx = np.zeros(1, dtype=int)
+    if stop is not None:
+        stop_idx = np.where(new_time >= stop)[0]
+        if len(stop_idx) == 0:
+            raise ValueError(
+                f"stop={EngFormatter('s')(stop)} is outside the time array of '{name}'\n"
+                f"which is specified from {EngFormatter('s')(np.min(time))} to "
+                f"{EngFormatter('s')(np.max(time))}."
+            )
+    else:
+        stop_idx = np.array([len(time)])
+    return new_time[start_idx[0] : stop_idx[0]], new_signal[start_idx[0] : stop_idx[0]]
+
+
+def cut_time(
+    data: THzData,
+    start: float | None = None,
+    stop: float | None = None,
+    start_ref: float | None = None,
+    stop_ref: float | None = None,
+    start_sam: float | None = None,
+    stop_sam: float | None = None,
+) -> THzData:
+    """This function cuts the reference and sample traces.
+    You can either specify a global start/stop time
+    **OR**
+    a specific (different) start stop time for reference and sample trace separately.
+
+    Parameters
+    ----------
+    data: THzData
+        containing the processing step "raw".
+    start: float
+        specifying the global start time in (s).
+    stop: float
+        specifying the global stop time in (s).
+    start_ref: float
+        specifying the reference start time in (s).
+    stop_ref: float
+        specifying the reference stop time in (s).
+    start_sam: float
+        specifying the sample start time in (s).
+    stop_sam: float
+        specifying the sample stop time in (s).
+
+    Returns
+    -------
+    THzData
+        Container with cut TimeDomainData populated.
+    """
+    # Input validation
+    if not isinstance(data, THzData):
+        raise TypeError("'data' must be a THzData dataclass.")
+    if not hasattr(data, "raw"):
+        raise ValueError("The THzData 'data' not contain the processing step 'raw'.")
+    if start is not None and ((start_ref is not None) or (start_sam is not None)):
+        raise ValueError(
+            "You need to either specify a global start value 'start', "
+            "or a separate start value for reference and sample trace called 'start_ref' and 'start_sam', "
+            "but you cannot specify 'start' AND ('start_ref' or 'start_sam')."
+        )
+    if stop is not None and ((stop_ref is not None) or (stop_sam is not None)):
+        raise ValueError(
+            "You need to either specify a global stop value 'stop', "
+            "or a separate start value for reference and sample trace called 'stop_ref' and 'stop_sam', "
+            "but you cannot specify 'stop' AND ('stop_ref' or 'stop_sam')."
+        )
+    all_params = [start, stop, start_ref, stop_ref, start_sam, stop_sam]
+    if all_params.count(None) == len(all_params):
+        logger.info("No start/stop values were specified, return the data untouched.")
+        return THzData(raw=data.raw, cut=data.raw)
+    # Cut data according to given start/stop values
+    ref_time, ref_signal = _slice_array(
+        data.raw.ref_time, data.raw.ref_signal, start_ref or start, stop_ref or stop, "ref"
+    )
+    sam_time, sam_signal = _slice_array(
+        data.raw.sam_time, data.raw.sam_signal, start_sam or start, stop_sam or stop, "sam"
+    )
+    cut_data = TimeDomainData(
+        ref_time=ref_time,
+        ref_signal=ref_signal,
+        sam_time=sam_time,
+        sam_signal=sam_signal,
+    )
+    return THzData(raw=data.raw, cut=cut_data)
