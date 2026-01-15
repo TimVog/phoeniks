@@ -37,26 +37,26 @@ class InterpolatedData:
         Reference trace (interpolated), y-axis values (amplitude) in time domain (V)
     sam_time_signal : np.ndarray
         Sample trace (interpolated), y-axis values (amplitude) in time domain (V)
-    frequency : np.ndarray
+    frequency : np.ndarray | None
         Global interpolated frequency, x-axis values (frequency) in frequency domain (Hz)
-    circular_frequency : np.ndarray
+    circular_frequency : np.ndarray | None
         Global circular frequency (ω=f*2pi), x-axis values (frequency) in frequency domain (rad/s)
-    ref_spectrum : np.ndarray
+    ref_spectrum : np.ndarray | None
         Reference spectrum (interpolated), y-axis values (complex) in frequency domain (V)
-    sam_spectrum : np.ndarray
+    sam_spectrum : np.ndarray | None
         Sample spectrum (interpolated), y-axis values (complex) in frequency domain (V)
-    measured_transfer_function : np.ndarray
+    measured_transfer_function : np.ndarray | None
         Measured transfer function (H = sam / ref), y-axis values (complex) in frequency domain
     """
 
     time: np.ndarray
     ref_time_signal: np.ndarray
     sam_time_signal: np.ndarray
-    frequency: np.ndarray
-    circular_frequency: np.ndarray
-    ref_spectrum: np.ndarray
-    sam_spectrum: np.ndarray
-    measured_transfer_function: np.ndarray
+    frequency: np.ndarray | None = None
+    circular_frequency: np.ndarray | None = None
+    ref_spectrum: np.ndarray | None = None
+    sam_spectrum: np.ndarray | None = None
+    measured_transfer_function: np.ndarray | None = None
 
 
 @dataclass

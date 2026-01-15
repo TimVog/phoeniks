@@ -91,7 +91,7 @@ def cut_time(
     if not isinstance(data, THzData):
         raise TypeError("'data' must be a THzData dataclass.")
     if not hasattr(data, "raw"):
-        raise ValueError("The THzData 'data' not contain the processing step 'raw'.")
+        raise ValueError("The THzData 'data' does not contain the processing step 'raw'.")
     if start is not None and ((start_ref is not None) or (start_sam is not None)):
         raise ValueError(
             "You need to either specify a global start value 'start', "
