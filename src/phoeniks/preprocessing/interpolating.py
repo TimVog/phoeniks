@@ -2,9 +2,10 @@ import logging
 
 import numpy as np
 from matplotlib.ticker import EngFormatter
+from scipy.interpolate import CubicSpline
 
 from ..types import THzData, InterpolatedData
-from scipy.interpolate import CubicSpline
+from ..utils.filtering import butter_filter
 
 logger = logging.getLogger(__name__)
 
@@ -40,8 +41,11 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
     dt_data = min(np.min(np.diff(data.cut.ref_time)), np.min(np.diff(data.cut.sam_time)))
 
     if dt_data < dt_nyquist and resample:
-        # TODO: Low-pass filtering of signal before downsampling
         dt = dt_nyquist
+        # Anti-alias filter before downsampling
+        fs_original = 1 / dt_data
+        ref_signal = butter_filter(data.cut.ref_signal, fs_original, highcut=max_frequency)
+        sam_signal = butter_filter(data.cut.sam_signal, fs_original, highcut=max_frequency)
         logger.warning(
             f"Data supports {EngFormatter('Hz')(1/(2*dt_data))} but resampling to {EngFormatter('Hz')(max_frequency)}.\n"
             f"If you expect signal beyond {EngFormatter('Hz')(max_frequency)}, set 'resample'=False or "
@@ -50,11 +54,13 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
         )
     else:
         dt = dt_data
+        ref_signal = data.cut.ref_signal
+        sam_signal = data.cut.sam_signal
 
     general_time = np.arange(t_min, t_max, dt)
 
-    cs_ref = CubicSpline(data.cut.ref_time, data.cut.ref_signal)
-    cs_sam = CubicSpline(data.cut.sam_time, data.cut.sam_signal)
+    cs_ref = CubicSpline(data.cut.ref_time, ref_signal)
+    cs_sam = CubicSpline(data.cut.sam_time, sam_signal)
 
     ref_interp = cs_ref(general_time)
     sam_interp = cs_sam(general_time)
