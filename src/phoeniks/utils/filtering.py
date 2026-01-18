@@ -1,16 +1,19 @@
 import logging
 
 import numpy as np
-from scipy.signal import sosfiltfilt, butter
 from matplotlib.ticker import EngFormatter
+from scipy.signal import butter, sosfiltfilt
 
 logger = logging.getLogger(__name__)
 
-def butter_filter(trace: np.ndarray,
-                   sampling_frequency: float,
-                   lowcut: float | None = None,
-                   highcut: float | None = None,
-                   order: int = 5) -> np.ndarray:
+
+def butter_filter(
+    trace: np.ndarray,
+    sampling_frequency: float,
+    lowcut: float | None = None,
+    highcut: float | None = None,
+    order: int = 5,
+) -> np.ndarray:
     """
     Applies a butterworth filter for low-, high- or bandpass applications.
 
@@ -37,10 +40,12 @@ def butter_filter(trace: np.ndarray,
     return y
 
 
-def _butter_coeff(sampling_frequency: float,
-                  lowcut: float | None = None,
-                  highcut: float | None = None,
-                  order: int = 5) -> np.ndarray:
+def _butter_coeff(
+    sampling_frequency: float,
+    lowcut: float | None = None,
+    highcut: float | None = None,
+    order: int = 5,
+) -> np.ndarray:
     """
     Creates coefficients for a butterworth filter.
 
@@ -62,25 +67,30 @@ def _butter_coeff(sampling_frequency: float,
     """
     nyquist_frequency = 0.5 * sampling_frequency
     if highcut is not None and highcut > nyquist_frequency:
-        logger.warning(f"{EngFormatter('Hz')(highcut)} > Nyquist-frequency ({EngFormatter('Hz')(nyquist_frequency)}), "
-              "ignoring parameter.")
+        logger.warning(
+            f"{EngFormatter('Hz')(highcut)} > Nyquist-frequency ({EngFormatter('Hz')(nyquist_frequency)}), "
+            "ignoring parameter."
+        )
         highcut = None
     if lowcut is not None and highcut is not None:
         # Bandpass filter
         if lowcut > highcut:
             raise ValueError(
-                f"Lowcut is bigger than highcut! {EngFormatter('Hz')(lowcut)} > {EngFormatter('Hz')(highcut)}")
+                f"Lowcut is bigger than highcut! {EngFormatter('Hz')(lowcut)} > {EngFormatter('Hz')(highcut)}"
+            )
         low = lowcut / nyquist_frequency
         high = highcut / nyquist_frequency
-        sos = butter(order, [low, high], analog=False, btype='band', output='sos')
+        sos = butter(order, [low, high], analog=False, btype="band", output="sos")
     elif highcut is not None:
         # Low pass filter
         low = highcut / nyquist_frequency
-        sos = butter(order, low, analog=False, btype='low', output='sos')
+        sos = butter(order, low, analog=False, btype="low", output="sos")
     elif lowcut is not None:
         # High pass filter
         high = lowcut / nyquist_frequency
-        sos = butter(order, high, analog=False, btype='high', output='sos')
+        sos = butter(order, high, analog=False, btype="high", output="sos")
     else:
-        raise NotImplementedError("Lowcut and highcut need to be specified either with a frequency or 'None'.")
+        raise NotImplementedError(
+            "Lowcut and highcut need to be specified either with a frequency or 'None'."
+        )
     return sos

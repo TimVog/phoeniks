@@ -1,7 +1,6 @@
 import numpy as np
-from scipy.signal import get_window, hilbert, correlate
 from scipy.constants import c
-
+from scipy.signal import correlate, get_window, hilbert
 from src.phoeniks.types import THzData
 
 
@@ -19,17 +18,17 @@ def compute_autocorrelation(signal, dt):
     -------
     tau : array
         Lag axis (centered at 0)
-    R : array
+    autocorr : array
         Normalized autocorrelation (peak = 1 at tau = 0)
     """
-    R = correlate(signal, signal, mode='full')
-    R = R / R.max()
+    autocorr = correlate(signal, signal, mode="full")
+    autocorr = autocorr / autocorr.max()
     n = len(signal)
     tau = np.arange(-(n - 1), n) * dt
-    return tau, R
+    return tau, autocorr
 
 
-def find_width_at_threshold(tau, R, threshold=0.1):
+def find_width_at_threshold(tau, autocorr, threshold=0.1):
     """
     Find the width of autocorrelation at a given threshold.
 
@@ -43,8 +42,8 @@ def find_width_at_threshold(tau, R, threshold=0.1):
     zero_idx = len(tau) // 2
 
     # Left side (work outward from center)
-    left_region = R[:zero_idx + 1][::-1]
-    tau_left = tau[:zero_idx + 1][::-1]
+    left_region = autocorr[: zero_idx + 1][::-1]
+    tau_left = tau[: zero_idx + 1][::-1]
 
     left_cross_idx = np.where(left_region < threshold)[0]
     if len(left_cross_idx) > 0:
@@ -60,7 +59,7 @@ def find_width_at_threshold(tau, R, threshold=0.1):
         left_time = tau[0]
 
     # Right side
-    right_region = R[zero_idx:]
+    right_region = autocorr[zero_idx:]
     tau_right = tau[zero_idx:]
 
     right_cross_idx = np.where(right_region < threshold)[0]
@@ -98,22 +97,22 @@ def measure_pulse_width(time, signal, threshold=0.1):
         Full width at threshold [s]
     tau : array
         Autocorrelation lag axis
-    R : array
+    autocorr : array
         Normalized envelope² autocorrelation
     """
     dt = time[1] - time[0]
 
     # Compute envelope and square it
     envelope = compute_envelope(signal)
-    env_squared = envelope ** 2
+    env_squared = envelope**2
 
     # Autocorrelation of envelope²
-    tau, R = compute_autocorrelation(env_squared, dt)
+    tau, autocorr = compute_autocorrelation(env_squared, dt)
 
     # Measure width
-    width, _, _ = find_width_at_threshold(tau, R, threshold)
+    width, _, _ = find_width_at_threshold(tau, autocorr, threshold)
 
-    return width, tau, R
+    return width, tau, autocorr
 
 
 def calculate_window_parameters(thickness_m, pulse_width, n=1.5, t_rolloff=5e-12):
@@ -212,7 +211,7 @@ def create_window_array(time_axis, peak_time, window_length, alpha, margin, t_ro
         return window, start_idx, stop_idx, t_start + t_rolloff, t_stop - t_rolloff
 
     # Create Tukey window
-    tukey_window = get_window(('tukey', alpha), n_points, fftbins=False)
+    tukey_window = get_window(("tukey", alpha), n_points, fftbins=False)
 
     # Embed in full-length array
     window = np.zeros(len(time_axis))
@@ -224,5 +223,6 @@ def create_window_array(time_axis, peak_time, window_length, alpha, margin, t_ro
 
     return window, start_idx, stop_idx, flat_start_time, flat_stop_time
 
-def window(data: THzData, t_rolloff: float=5e-12) -> THzData:
+
+def window(data: THzData, t_rolloff: float = 5e-12) -> THzData:
     create_window_array(data.cut.ref_time, data.cut.ref_signal, t_rolloff)

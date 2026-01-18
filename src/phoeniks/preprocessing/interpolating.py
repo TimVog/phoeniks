@@ -4,10 +4,11 @@ import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.interpolate import CubicSpline
 
-from ..types import THzData, InterpolatedData
+from ..types import InterpolatedData, THzData
 from ..utils.filtering import butter_filter
 
 logger = logging.getLogger(__name__)
+
 
 def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = True) -> THzData:
     """
@@ -47,7 +48,7 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
         ref_signal = butter_filter(data.cut.ref_signal, fs_original, highcut=max_frequency)
         sam_signal = butter_filter(data.cut.sam_signal, fs_original, highcut=max_frequency)
         logger.warning(
-            f"Data supports {EngFormatter('Hz')(1/(2*dt_data))} but resampling to {EngFormatter('Hz')(max_frequency)}.\n"
+            f"Data supports {EngFormatter('Hz')(1 / (2 * dt_data))} but resampling to {EngFormatter('Hz')(max_frequency)}.\n"
             f"If you expect signal beyond {EngFormatter('Hz')(max_frequency)}, set 'resample'=False or "
             f"increase 'max_frequency' to preserve original resolution.\n"
             f"If you **don't** expect signal beyond {EngFormatter('Hz')(max_frequency)}, this downsampling will accelerate processing."
@@ -66,17 +67,21 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
     sam_interp = cs_sam(general_time)
 
     # Cubic splines explodes when used for extrapolation, set values outside original time range to 0.
-    ref_interp[(general_time < min(data.cut.ref_time)) | (general_time > max(data.cut.ref_time))] = 0
-    sam_interp[(general_time < min(data.cut.sam_time)) | (general_time > max(data.cut.sam_time))] = 0
+    ref_interp[
+        (general_time < min(data.cut.ref_time)) | (general_time > max(data.cut.ref_time))
+    ] = 0
+    sam_interp[
+        (general_time < min(data.cut.sam_time)) | (general_time > max(data.cut.sam_time))
+    ] = 0
 
     interpolated_data = InterpolatedData(
-        time = general_time,
-        ref_time_signal = ref_interp,
-        sam_time_signal= sam_interp,
-        frequency= None,
-        circular_frequency = None,
-        ref_spectrum = None,
-        sam_spectrum= None,
-        measured_transfer_function = None
+        time=general_time,
+        ref_time_signal=ref_interp,
+        sam_time_signal=sam_interp,
+        frequency=None,
+        circular_frequency=None,
+        ref_spectrum=None,
+        sam_spectrum=None,
+        measured_transfer_function=None,
     )
     return THzData(raw=data.raw, cut=data.cut, interpolated=interpolated_data)
