@@ -116,10 +116,10 @@ class THzData:
         Raw time domain data.
     cut : TimeDomainData | None
         Cut time domain data.
-    windowed: TimeDomainData | None
-        Windowed time domain data.
     interpolated: InterpolatedData | None
         Interpolated data with shared time/frequency axes.
+    windowed: InterpolatedData | None
+        Windowed time domain data based on interpolated data.
     thickness: ThicknessResult | None
         Thickness determination result.
     extraction: ExtractionResult | None
@@ -128,7 +128,7 @@ class THzData:
 
     raw: TimeDomainData
     cut: TimeDomainData | None = None
-    windowed: TimeDomainData | None = None
     interpolated: InterpolatedData | None = None
+    windowed: InterpolatedData | None = None
     thickness: ThicknessResult | None = None
     extraction: ExtractionResult | None = None

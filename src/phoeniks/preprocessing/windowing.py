@@ -1,154 +1,44 @@
+import logging
+
 import numpy as np
+from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 from scipy.signal import correlate, get_window, hilbert
-from src.phoeniks.types import THzData
+
+from ..types import THzData, InterpolatedData
+from .echo_analysis import analyze_echoes
+
+logger = logging.getLogger(__name__)
 
 
-def compute_envelope(signal):
-    """Compute envelope using Hilbert transform: env(t) = |Hilbert(E)|"""
-    analytic = hilbert(signal)
-    return np.abs(analytic)
-
-
-def compute_autocorrelation(signal, dt):
-    """
-    Compute normalized autocorrelation.
-
-    Returns
-    -------
-    tau : array
-        Lag axis (centered at 0)
-    autocorr : array
-        Normalized autocorrelation (peak = 1 at tau = 0)
-    """
-    autocorr = correlate(signal, signal, mode="full")
-    autocorr = autocorr / autocorr.max()
-    n = len(signal)
-    tau = np.arange(-(n - 1), n) * dt
-    return tau, autocorr
-
-
-def find_width_at_threshold(tau, autocorr, threshold=0.1):
-    """
-    Find the width of autocorrelation at a given threshold.
-
-    Returns
-    -------
-    width : float
-        Full width at the threshold level
-    left_time, right_time : float
-        Boundary times where R crosses threshold
-    """
-    zero_idx = len(tau) // 2
-
-    # Left side (work outward from center)
-    left_region = autocorr[: zero_idx + 1][::-1]
-    tau_left = tau[: zero_idx + 1][::-1]
-
-    left_cross_idx = np.where(left_region < threshold)[0]
-    if len(left_cross_idx) > 0:
-        idx = left_cross_idx[0]
-        if idx > 0:
-            # Linear interpolation for precise crossing
-            x1, x2 = tau_left[idx - 1], tau_left[idx]
-            y1, y2 = left_region[idx - 1], left_region[idx]
-            left_time = x1 + (threshold - y1) * (x2 - x1) / (y2 - y1)
-        else:
-            left_time = tau_left[idx]
-    else:
-        left_time = tau[0]
-
-    # Right side
-    right_region = autocorr[zero_idx:]
-    tau_right = tau[zero_idx:]
-
-    right_cross_idx = np.where(right_region < threshold)[0]
-    if len(right_cross_idx) > 0:
-        idx = right_cross_idx[0]
-        if idx > 0:
-            x1, x2 = tau_right[idx - 1], tau_right[idx]
-            y1, y2 = right_region[idx - 1], right_region[idx]
-            right_time = x1 + (threshold - y1) * (x2 - x1) / (y2 - y1)
-        else:
-            right_time = tau_right[idx]
-    else:
-        right_time = tau[-1]
-
-    width = right_time - left_time
-    return width, left_time, right_time
-
-
-def measure_pulse_width(time, signal, threshold=0.1):
-    """
-    Measure pulse width using envelope² autocorrelation.
-
-    Parameters
-    ----------
-    time : array
-        Time axis [s]
-    signal : array
-        Electric field signal
-    threshold : float
-        Threshold level for width measurement (default 0.1 = 10%)
-
-    Returns
-    -------
-    width : float
-        Full width at threshold [s]
-    tau : array
-        Autocorrelation lag axis
-    autocorr : array
-        Normalized envelope² autocorrelation
-    """
-    dt = time[1] - time[0]
-
-    # Compute envelope and square it
-    envelope = compute_envelope(signal)
-    env_squared = envelope**2
-
-    # Autocorrelation of envelope²
-    tau, autocorr = compute_autocorrelation(env_squared, dt)
-
-    # Measure width
-    width, _, _ = find_width_at_threshold(tau, autocorr, threshold)
-
-    return width, tau, autocorr
-
-
-def calculate_window_parameters(thickness_m, pulse_width, n=1.5, t_rolloff=5e-12):
+def calculate_window_parameters(window_start, window_end, t_rolloff=5e-12):
     """
     Calculate window parameters using measured pulse width.
 
     The 100% flat region spans:
-        [main_peak - pulse_width/2, E1_peak + pulse_width/2]
+        From (main_peak - margin) to either
+             (main peak + margin)
+             or
+             (one of the detected echoes + margin)
 
     Parameters
     ----------
-    thickness_m : float
-        Sample thickness [m]
-    pulse_width : float
-        Measured pulse width at 10% level [s]
-    n : float
-        Refractive index estimate
+    window_start : float
+        Start of the 100% amplitude of the window in (s)
+    window_end : float
+        End of the 100% amplitude of the window in (s)
     t_rolloff : float
-        Roll-on/roll-off time [s]
+        Roll-on/roll-off time in (s)
 
     Returns
     -------
     window_length : float
-        Total window length [s]
-    tau_fp : float
-        Fabry-Perot echo spacing [s]
+        Total window length (including roll-on/roll-off) in (s)
     alpha : float
         Tukey window alpha parameter
-    margin : float
-        Pulse margin = pulse_width / 2 [s]
     """
-    tau_fp = 2 * n * thickness_m / c
-    margin = pulse_width / 2
-
-    # 100% flat region length: from (peak - margin) to (E1 + margin) = tau_fp + 2*margin
-    flat_length = tau_fp + 2 * margin
+    # 100% flat region length:
+    flat_length = window_end - window_start
 
     # Total window: rolloff + flat + rolloff
     window_length = 2 * t_rolloff + flat_length
@@ -157,72 +47,121 @@ def calculate_window_parameters(thickness_m, pulse_width, n=1.5, t_rolloff=5e-12
     # => alpha = 2 * t_rolloff / W
     alpha = 2 * t_rolloff / window_length
 
-    return window_length, tau_fp, alpha, margin
+    return window_length, alpha
 
 
-def create_window_array(time_axis, peak_time, window_length, alpha, margin, t_rolloff):
-    """
-    Create a Tukey window array aligned to the time axis.
+def _embed_window(time_axis: np.ndarray, start_time: float, tukey_window: np.ndarray) -> np.ndarray:
+    """Place pre-computed tukey window at start_time with edge clipping."""
+    start_idx = np.searchsorted(time_axis, start_time)
+    n_points = len(tukey_window)
 
-    The window is positioned so that:
-    - 100% region starts at: peak_time - margin
-    - 100% region ends at: peak_time + tau_fp + margin (where E1 is)
+    # Calculate clipping
+    clip_left = max(0, -start_idx)
+    start_idx = max(0, start_idx)
+    end_idx = min(len(time_axis), start_idx + n_points - clip_left)
+    clip_right = n_points - clip_left - (end_idx - start_idx)
+
+    window = np.zeros(len(time_axis))
+    window[start_idx:end_idx] = tukey_window[clip_left:n_points - clip_right or None]
+    return window
+
+
+def window(data: THzData,
+           auto_detect: bool = True,
+           window_start: float | None = None,
+           window_end: float | None = None,
+           t_rolloff: float = 5e-12,
+           **kwargs) -> THzData:
+    """Apply window to interpolated time domain data.
+
+    If auto_detect=True:
+        - Calls analyze_echoes() to find window suggestions
+    If auto_detect=False:
+        - Uses provided window_start and window_end parameters
 
     Parameters
     ----------
-    time_axis : ndarray
-        Full time axis [s]
-    peak_time : float
-        Time of main pulse peak [s]
-    window_length : float
-        Total window length [s]
-    alpha : float
-        Tukey window parameter
-    margin : float
-        Pulse half-width margin [s]
+    data : THzData
+        Data with interpolated field populated
+    auto_detect : bool
+        If True, use analyze_echoes() to determine window bounds
+    window_start : float | None
+        Start of 100% region in (s), required if auto_detect=False
+    window_end : float | None
+        End of 100% region in (s), required if auto_detect=False
     t_rolloff : float
-        Roll-on time [s]
+        Roll-off time in (s)
+    **kwargs
+        Passed to analyze_echoes() if auto_detect=True
 
     Returns
     -------
-    window : ndarray
-        Window function (same length as time_axis)
-    start_idx, stop_idx : int
-        Window boundary indices
-    flat_start_time, flat_stop_time : float
-        Times where 100% region starts/ends
+    THzData
+        Data with windowed field populated
     """
-    # Window starts at: peak - margin - rolloff
-    t_start = peak_time - margin - t_rolloff
-    t_stop = t_start + window_length
+    if data.interpolated is None:
+        raise ValueError("Data must have 'interpolated' populated. Run interpolate() first.")
 
-    # Find indices
-    start_idx = np.searchsorted(time_axis, t_start)
-    stop_idx = np.searchsorted(time_axis, t_stop)
+    if auto_detect:
+        echo_result = analyze_echoes(data, **kwargs)
+        window_start = echo_result["window_start_suggestion"]
+        window_end = echo_result["window_end_suggestion"]
+    else:
+        if window_start is None:
+            raise ValueError("'window_start' must be provided when 'auto_detect' is False.")
+        if window_end is None:
+            raise ValueError("'window_end' must be provided when 'auto_detect' is False.")
 
-    # Clamp to array bounds
+    time = data.interpolated.time
+
+    # Calculate delta time between ref and sam main pulse
+    sam_peak_idx = np.argmax(np.abs(data.interpolated.sam_time_signal))
+    ref_peak_idx = np.argmax(np.abs(data.interpolated.ref_time_signal))
+    roll_samples = ref_peak_idx - sam_peak_idx
+
+    # Calculate window parameters
+    _, alpha = calculate_window_parameters(window_start, window_end, t_rolloff)
+
+    # Find indices for sam window (including roll-off)
+    sam_window_start = window_start - t_rolloff
+    start_idx = np.searchsorted(time, sam_window_start)
+    stop_idx = np.searchsorted(time, window_end + t_rolloff)
     start_idx = max(0, start_idx)
-    stop_idx = min(len(time_axis), stop_idx)
-
+    stop_idx = min(len(time), stop_idx)
     n_points = stop_idx - start_idx
 
-    if n_points < 2:
-        window = np.zeros(len(time_axis))
-        return window, start_idx, stop_idx, t_start + t_rolloff, t_stop - t_rolloff
+    # Check if ref window would wrap around
+    if start_idx < roll_samples:
+        raise ValueError(
+            f"Reference window would start before time axis. "
+            f"Need {roll_samples} samples margin, but only {start_idx} available. "
+            f"Reduce 't_rolloff' or extend time range to the left."
+        )
 
-    # Create Tukey window
+    # Create sam window
     tukey_window = get_window(("tukey", alpha), n_points, fftbins=False)
+    sam_window = np.zeros(len(time))
+    sam_window[start_idx:stop_idx] = tukey_window
 
-    # Embed in full-length array
-    window = np.zeros(len(time_axis))
-    window[start_idx:stop_idx] = tukey_window
+    # Create ref window by rolling left (earlier in time)
+    ref_window = np.roll(sam_window, -roll_samples)
 
-    # Calculate where 100% region is
-    flat_start_time = t_start + t_rolloff
-    flat_stop_time = t_stop - t_rolloff
+    logger.info(f"Window 100% region: {EngFormatter('s')(window_start)} to {EngFormatter('s')(window_end)}")
+    logger.info(f"Window roll-off: {EngFormatter('s')(t_rolloff)}")
 
-    return window, start_idx, stop_idx, flat_start_time, flat_stop_time
-
-
-def window(data: THzData, t_rolloff: float = 5e-12) -> THzData:
-    create_window_array(data.cut.ref_time, data.cut.ref_signal, t_rolloff)
+    windowed_data = InterpolatedData(
+        time=time,
+        ref_time_signal=data.interpolated.ref_time_signal * ref_window,
+        sam_time_signal=data.interpolated.sam_time_signal * sam_window,
+        frequency=None,
+        circular_frequency=None,
+        ref_spectrum=None,
+        sam_spectrum=None,
+        measured_transfer_function=None,
+    )
+    return THzData(
+        raw=data.raw,
+        cut=data.cut,
+        interpolated=data.interpolated,
+        windowed=windowed_data
+    )
