@@ -12,6 +12,7 @@ from ..utils.signal import measure_pulse_width
 
 logger = logging.getLogger(__name__)
 
+
 def _residual_time_amplitude_scaled(
     params, cs_ref, sam, time, main_pulse_mask, ref_time_min, ref_time_max
 ):

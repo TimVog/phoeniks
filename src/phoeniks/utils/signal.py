@@ -6,6 +6,7 @@ from scipy.signal import correlate, hilbert
 
 logger = logging.getLogger(__name__)
 
+
 def measure_pulse_width(time: np.ndarray, signal: np.ndarray) -> float:
     """Measure pulse width (FWHM) using envelope² autocorrelation.
 
