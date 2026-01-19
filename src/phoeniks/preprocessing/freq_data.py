@@ -33,13 +33,12 @@ def calculate_fft(data: THzData, n: int | None = None) -> THzData:
 
     # Determine FFT size
     if n is None:
-        min_exponent = 16  # 2**16 = 65536
-        if len(time) > 2**min_exponent:
-            exponent = int(np.ceil(np.log2(len(time)))) + 1
-            n = 2**exponent
-            logger.info(f"Signal length ({len(time)}) exceeds 2**{min_exponent}, using n=2**{exponent}")
-        else:
-            n = 2**min_exponent
+        min_n = 2 ** 16  # Minimum for good frequency resolution / phase unwrapping
+        # At least 2x zero-padding (the +1 exponent) for signals exceeding min_n
+        signal_based_n = 2 ** (int(np.ceil(np.log2(len(time)))) + 1)
+        n = max(min_n, signal_based_n)
+        if n > min_n:
+            logger.info(f"Signal length ({len(time)}) requires n={n} (2**{int(np.log2(n))})")
 
     dt = (time[-1] - time[0]) / (len(time) - 1)
     frequency = np.fft.rfftfreq(n, dt)
@@ -59,8 +58,8 @@ def calculate_fft(data: THzData, n: int | None = None) -> THzData:
         sam_spectrum=sam_spectrum,
         measured_transfer_function=measured_transfer_function,
     )
-
-    logger.info(f"FFT computed with n={n}, frequency range: 0 to {EngFormatter('Hz')(frequency[-1])}.")
+    df = (frequency[1] - frequency[0]) / (len(frequency) - 1)
+    logger.info(f"FFT computed with n={n}, df={EngFormatter('Hz')(df)}, range: 0 to {EngFormatter('Hz')(frequency[-1])}")
 
     return THzData(
         raw=data.raw, cut=data.cut, interpolated=data.interpolated, windowed=windowed_data
