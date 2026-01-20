@@ -18,7 +18,6 @@ class TimeDomainData:
     sam_signal : np.ndarray
         Sample trace, y-axis values (amplitude) in time domain (V)
     """
-
     ref_time: np.ndarray
     ref_signal: np.ndarray
     sam_time: np.ndarray
@@ -76,8 +75,8 @@ class ThicknessResult:
 
 
 @dataclass
-class ExtractionResult:
-    """Stores extraction results.
+class OptimizedResult:
+    """Stores the extraction results obtained by numerical optimization.
 
     Attributes
     ----------
@@ -94,7 +93,6 @@ class ExtractionResult:
     optimization_algorithm : str
         Optimizer used (e.g. "TNC")
     """
-
     n: np.ndarray
     k: np.ndarray
     alpha: np.ndarray
@@ -102,6 +100,26 @@ class ExtractionResult:
     error_function: str
     optimization_algorithm: str
 
+
+@dataclass
+class InitialResult:
+    """Stores the initial (non-optimized) extraction results obtained by analytical approximation.
+
+    Attributes
+    ----------
+    n : np.ndarray
+        Real part of refractive index
+    k : np.ndarray
+        Extinction coefficient
+    alpha : np.ndarray
+        Absorption coefficient in (1/cm)
+    phase_offset : int | None
+        Number of 2pi offsets applied during phase correction if activated
+    """
+    n: np.ndarray
+    k: np.ndarray
+    alpha: np.ndarray
+    phase_offset: int | None = None
 
 @dataclass
 class THzData:
@@ -122,8 +140,10 @@ class THzData:
         Windowed time domain data based on interpolated data.
     thickness: ThicknessResult | None
         Thickness determination result.
-    extraction: ExtractionResult | None
-        Extracted optical constants.
+    initial: InitialResult | None
+        Initial optical constants with approximate analytical formula.
+    optimized: OptimizedResult | None
+        Extracted optical constants after numerical optimization.
     """
 
     raw: TimeDomainData
@@ -131,4 +151,5 @@ class THzData:
     interpolated: InterpolatedData | None = None
     windowed: InterpolatedData | None = None
     thickness: ThicknessResult | None = None
-    extraction: ExtractionResult | None = None
+    initial: InitialResult | None = None
+    optimized: OptimizedResult | None = None
