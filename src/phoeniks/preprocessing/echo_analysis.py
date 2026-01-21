@@ -294,7 +294,7 @@ def _find_all_echoes(
     }
 
 
-def analyze_echoes(
+def  analyze_echoes(
     data: THzData,
     mask_factor: float = 3,
     n_min: float = 1.3,
@@ -382,7 +382,7 @@ def analyze_echoes(
     logger.info(f"Optimal time shift:\t\t{EngFormatter('s')(optimal_time_shift)}.")
     logger.info(f"Optimal scale:\t\t{optimal_scale:.3f}.")
 
-    # Apply found shifts and scales onto new ref trace
+    # Apply to found shifts and scales onto new ref trace
     ref_shifted = cs_ref(time + optimal_time_shift)
     outside_range = (time + optimal_time_shift < time.min()) | (
         time + optimal_time_shift > time.max()
