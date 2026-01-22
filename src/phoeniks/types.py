@@ -47,7 +47,6 @@ class InterpolatedData:
     measured_transfer_function : np.ndarray | None
         Measured transfer function (H = sam / ref), y-axis values (complex) in frequency domain
     """
-
     time: np.ndarray
     ref_time_signal: np.ndarray
     sam_time_signal: np.ndarray
@@ -69,10 +68,44 @@ class ThicknessResult:
     method : str
         Used method to calculate thickness
     """
-
     value: float
     method: str
 
+
+@dataclass
+class EchoAnalysisResult:
+    """Stores echo analysis results.
+
+    Attributes
+    ----------
+    has_echo: bool
+        Whether the echo analysis detected at least one echo.
+    n_echoes : int
+        Number of echoes detected (0 if no echo detected).
+    echo_times : np.ndarray
+        Time location of echoes in (s). Empty array if no echo detected.
+    echo_amplitudes : np.ndarray
+        Amplitudes of echoes in (V). Empty array if no echo detected.
+    window_start_suggestion : float
+        Suggested window start time in (s). Covers only main pulse and margin if no echo detected.
+    window_end_suggestion : float
+        Suggested window end time in (s). Covers only main pulse and margin if no echo detected.
+    n : float | None
+        Estimated mean refractive index from physical constraints due to echo position and amplitude
+    d : float | None
+        Estimated thickness in (m) from physical constraints due to echo position and amplitude
+    alpha : float | None
+        Estimated alpha in (1/m) from physical constraints due to echo position and amplitude
+    """
+    has_echo: bool
+    n_echoes: int
+    echo_times: np.ndarray
+    echo_amplitudes: np.ndarray
+    window_start_suggestion: float
+    window_end_suggestion: float
+    n: float | None
+    d: float | None
+    alpha: float | None
 
 @dataclass
 class OptimizedResult:
@@ -136,6 +169,8 @@ class THzData:
         Cut time domain data.
     interpolated: InterpolatedData | None
         Interpolated data with shared time/frequency axes.
+    echoes: EchoAnalysisResult
+        Stores echo analysis results.
     windowed: InterpolatedData | None
         Windowed time domain data based on interpolated data.
     thickness: ThicknessResult | None
@@ -149,6 +184,7 @@ class THzData:
     raw: TimeDomainData
     cut: TimeDomainData | None = None
     interpolated: InterpolatedData | None = None
+    echoes: EchoAnalysisResult | None = None
     windowed: InterpolatedData | None = None
     thickness: ThicknessResult | None = None
     initial: InitialResult | None = None

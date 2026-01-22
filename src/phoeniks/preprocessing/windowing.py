@@ -49,9 +49,10 @@ def window(
         raise ValueError("Data must have 'interpolated' populated. Run interpolate() first.")
 
     if auto_detect:
-        echo_result = analyze_echoes(data, **kwargs)
-        window_start = echo_result["window_start_suggestion"]
-        window_end = echo_result["window_end_suggestion"]
+        if data.echoes is None:
+            data = analyze_echoes(data, **kwargs)
+        window_start = data.echoes.window_start_suggestion
+        window_end = data.echoes.window_end_suggestion
     else:
         if window_start is None:
             raise ValueError("'window_start' must be provided when 'auto_detect' is False.")

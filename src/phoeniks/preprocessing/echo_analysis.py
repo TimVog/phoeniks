@@ -7,7 +7,7 @@ from scipy.interpolate import CubicSpline
 from scipy.optimize import minimize
 from scipy.signal import hilbert
 
-from ..types import THzData
+from ..types import THzData, EchoAnalysisResult
 from ..utils.signal import measure_pulse_width
 
 logger = logging.getLogger(__name__)
@@ -300,7 +300,7 @@ def  analyze_echoes(
     n_min: float = 1.3,
     n_max: float = 5.0,
     max_echoes: int = 5,
-):
+) -> THzData:
     """Function to detect echoes in sam trace, extracting optical constants from them and
     providing window suggestions.
 
@@ -320,15 +320,8 @@ def  analyze_echoes(
 
     Returns
     -------
-    dict
-        - has_echo: bool, (If echo/echoes were detected)
-        - n_echoes: int, (Number of echoes detected)
-        - last_echo_time: float, (Location in time in (s) of last detected echo)
-        - window_end_suggestion: float (Location in time in (s) where the window should be the last time 100%)
-        # Derived optical constants (if available)
-        - n: float, (Estimated refractive index from physical constraints due to echo position and amplitude)
-        - d: float, (Estimated thickness in (m) from physical constraints due to echo position and amplitude)
-        - alpha: float, (Estimated alpha in (1/m) from physical constraints due to echo position and amplitude)
+    THzData
+        Contains new object 'echoes' of type EchoAnalysisResult
     """
     if data.interpolated is None:
         raise ValueError("Data must have 'interpolated' populated. Run interpolate() first.")
@@ -443,28 +436,29 @@ def  analyze_echoes(
         )
         logger.info(f"Total echoes found: {all_echoes['n_echoes']}")
     else:
-        all_echoes = None
+        all_echoes = {"echo_times": np.array([]), "echo_amplitudes": np.array([]), "n_echoes": 0}
         logger.info(f"No echo detected: {echo_result['reason']}")
     # Determine window start suggestion
     window_start_suggestion = sam_peak_time - extended_margin
     # Determine window end suggestion
-    if all_echoes:
+    if all_echoes["n_echoes"] > 0:
         last_echo_time = all_echoes["echo_times"][-1]
         window_end_suggestion = last_echo_time + extended_margin
         n_echoes = all_echoes["n_echoes"]
     else:
-        last_echo_time = None
         # If no peak detected, suggest window end after main pulse
         window_end_suggestion = sam_peak_time + extended_margin
-        n_echoes = 0
-    return {
-        "has_echo": echo_result["has_echo"],
-        "n_echoes": n_echoes,
-        "last_echo_time": last_echo_time,
-        "window_start_suggestion": window_start_suggestion,
-        "window_end_suggestion": window_end_suggestion,
-        # Derived optical constants (if available), .get() returns None if key does not exist
-        "n": echo_result.get("n"),
-        "d": echo_result.get("d"),
-        "alpha": echo_result.get("alpha"),
-    }
+    data_echoes = EchoAnalysisResult(has_echo=echo_result["has_echo"],
+                                     n_echoes=n_echoes,
+                                     echo_times=all_echoes["echo_times"],
+                                     echo_amplitudes=all_echoes["echo_amplitudes"],
+                                     window_start_suggestion=window_start_suggestion,
+                                     window_end_suggestion=window_end_suggestion,
+                                     n=echo_result.get("n"),
+                                     d=echo_result.get("d"),
+                                     alpha=echo_result.get("alpha"))
+    data = THzData(raw=data.raw,
+                   cut=data.cut,
+                   interpolated=data.interpolated,
+                   echoes=data_echoes)
+    return data
