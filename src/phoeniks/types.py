@@ -119,8 +119,8 @@ class OptimizedResult:
         Imaginary part of refractive index (extinction coefficient)
     alpha : np.ndarray
         Absorption coefficient in (cm^-1)
-    model : str
-        Transfer function model used (e.g. "3_echoes", "infinite")
+    n_echoes : int | str
+        Number of echoes used in transfer function (0 if no echo detected, 'infinite' for infinite echoes).
     error_function : str
         Error function used (e.g. "duvillaret")
     optimization_algorithm : str
@@ -129,7 +129,7 @@ class OptimizedResult:
     n: np.ndarray
     k: np.ndarray
     alpha: np.ndarray
-    model: str
+    n_echoes : int | str
     error_function: str
     optimization_algorithm: str
 
