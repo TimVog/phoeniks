@@ -327,6 +327,7 @@ def extract_thickness_quasi_space(
         return THzData(raw=data.raw,
                        cut=data.cut,
                        interpolated=data.interpolated,
+                       echoes=data.echoes,
                        windowed=data.windowed,
                        thickness=ThicknessResult(value=np.nan, method="quasi_space"))
 
@@ -345,6 +346,7 @@ def extract_thickness_quasi_space(
         raw=data.raw,
         cut=data.cut,
         interpolated=data.interpolated,
+        echoes=data.echoes,
         windowed=data.windowed,
         thickness=thickness_result,
     )

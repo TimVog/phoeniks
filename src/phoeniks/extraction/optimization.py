@@ -62,7 +62,7 @@ def optimize_refractive_index(
         raise ValueError("Data does not contain windowed data. Execute window() first.")
     if data.initial is None:
         raise ValueError("Data does not contain initial refractive indices. Execute compute_initial_nk() first.")
-    if data.thickness is None or data.thickness == np.nan:
+    if data.thickness is None or np.isnan(data.thickness.value):
         raise ValueError("Data does not contain thickness or it is invalid. Execute extract_thickness() first.")
     if data.echoes is None:
         raise ValueError("Data was not tested for echoes yet. Execute analyze_echoes() first.")

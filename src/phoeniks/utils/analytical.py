@@ -136,7 +136,7 @@ def get_initial_refractive_index(data: THzData,
     THzData
         Updates 'windowed' dataset with initial refractive index and absorption coefficient.
     """
-    if data.windowed.circular_frequency is None:
+    if data.windowed is None or data.windowed.circular_frequency is None:
         raise ValueError("Circular frequency not available. Please execute first 'calculate_fft(data)'.")
     if data.thickness is None or data.thickness.value is None:
         raise ValueError("Thickness not available...") # TODO
