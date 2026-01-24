@@ -255,7 +255,7 @@ def extract_thickness_quasi_space(
     Parameters
     ----------
     data : THzData
-        Data with windowed field populated (needs FFT results)
+        Data with windowed field populated (needs FFT results).
     d_initial : float
         Initial thickness guess in (m). Default 100 µm.
     d_tolerance : float
@@ -329,7 +329,10 @@ def extract_thickness_quasi_space(
                        interpolated=data.interpolated,
                        echoes=data.echoes,
                        windowed=data.windowed,
-                       thickness=ThicknessResult(value=np.nan, method="quasi_space"))
+                       thickness=ThicknessResult(value=np.nan, method="quasi_space"),
+                       initial=data.initial,
+                       optimized=data.optimized,
+                       )
 
     # Step 8: Iterative refinement
     d_final, n_mean = _iterative_refinement(peak_quasi,
@@ -349,4 +352,6 @@ def extract_thickness_quasi_space(
         echoes=data.echoes,
         windowed=data.windowed,
         thickness=thickness_result,
+        initial=data.initial,
+        optimized=data.optimized,
     )
