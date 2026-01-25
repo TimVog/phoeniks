@@ -1,7 +1,7 @@
 import logging
 
 import numpy as np
-from scipy.optimize import minimize
+from scipy.optimize import minimize, brentq
 from scipy.constants import c
 from matplotlib.ticker import EngFormatter
 
@@ -362,6 +362,237 @@ def tv_dorney(data: THzData,
         logger.warning(f"Finding thickness with tv_dorney failed. "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_dorney")
+        return THzData(
+            raw=data.raw,
+            cut=data.cut,
+            interpolated=data.interpolated,
+            echoes=data.echoes,
+            windowed=data.windowed,
+            thickness=thickness_result,
+            initial=data.initial,
+            optimized=data.optimized,
+        )
+
+
+def _goumarre_extract_nk_single(omega: float,
+                                H_meas: complex,
+                                d: float) -> tuple[float, float]:
+    """
+    Extract n and k at a single frequency using Goumarre's method.
+
+    Parameters
+    ----------
+    omega: float
+        Angular frequency in (rad/s).
+    H_meas: complex
+        Measured transfer function at this frequency.
+    d: float
+        Sample thickness in (m).
+
+    Returns
+    -------
+    tuple[float, float]
+        (n, k) at this frequency, or (nan, nan) if extraction fails
+    """
+    # Precompute constants
+    phase_H = np.angle(H_meas)
+    H_abs = np.abs(H_meas)
+    optical_delay = omega * d / c  # "optical length in delay" appears everywhere
+
+    # 1. Compute phase bounds for n (Eq. 16-17)
+    n_min = 1 + (phase_H - np.pi) / optical_delay
+    n_max = 1 + (phase_H + np.pi) / optical_delay
+
+    # Ensure n_min < n_max and physical (n > 1)
+    if n_min > n_max:
+        n_min, n_max = n_max, n_min
+    if n_min < 1:
+        n_min = 1.0
+
+    # 2. Helper: compute X(n) = exp(-2 * k * omega * d / c) via quadratic (Eq. 11-14)
+    def compute_X(n):
+        # Fresnel coefficients (Eq. 9, for n_0 = 1)
+        T_as = 2 / (n + 1)
+        T_sa = 2 * n / (n + 1)
+        R_sa = -(n - 1) / (n + 1)
+
+        # Quadratic: R_sa^4 * X^2 - B * X + 1 = 0
+        phase_term = 2 * n * optical_delay
+        B = (T_as * T_sa)**2 / H_abs**2 + 2 * R_sa**2 * np.cos(phase_term)
+
+        # Discriminant (Eq. 12)
+        discriminant = B**2 - 4 * R_sa**4
+
+        if discriminant >= 0:
+            # Minus solution satisfies X <= 1 (Eq. 13-14)
+            X = (B - np.sqrt(discriminant)) / (2 * R_sa**4)
+        else:
+            # Fallback for negative discriminant (Eq. 14)
+            X = 1 / R_sa**2
+
+        return X, R_sa
+
+    # 3. Phase difference function DeltaPhi(n) (Eq. 15)
+    def delta_phi(n):
+        X, R_sa = compute_X(n)
+        phase_term = 2 * n * optical_delay
+
+        # atan2 term from Fabry-Perot
+        atan2_y = R_sa**2 * X * np.sin(phase_term)
+        atan2_x = 1 - R_sa**2 * X * np.cos(phase_term)
+
+        return phase_H - (n - 1) * optical_delay - np.arctan2(atan2_y, atan2_x)
+
+    # 4. Root-find: solve delta_phi(n) = 0
+    try:
+        n_solution, search_result = brentq(delta_phi, n_min, n_max, xtol=1e-10, full_output=True)
+    except ValueError:
+        logger.debug(f"Root-find failed.")
+        return np.nan, np.nan
+    if search_result.converged:
+        logger.debug(f"Root-find successful, found n={n_solution}")
+    else:
+        # brentq failed - function doesn't change sign in interval
+        logger.debug(f"Root-find failed.")
+        return np.nan, np.nan
+
+    # 5. Back-calculate k (Eq. 18)
+    X, _ = compute_X(n_solution)
+    if X > 0:
+        k_solution = -np.log(X) / (2 * optical_delay)
+    else:
+        k_solution = np.nan
+
+    return n_solution, k_solution
+
+def _goumarre_extract_nk(omega: np.ndarray,
+                         H_meas: np.ndarray,
+                         d: float) -> tuple[np.ndarray, np.ndarray]:
+    n = np.full(len(omega), np.nan, dtype=float)
+    k = np.full(len(omega), np.nan, dtype=float)
+    for i, (w, H) in enumerate(zip(omega, H_meas)):
+        n[i], k[i] = _goumarre_extract_nk_single(w, H, d)
+    n_failed = np.sum(np.isnan(n))
+    if n_failed > 0:
+        logger.debug(f"Goumarre extraction: {n_failed}/{len(omega)} frequencies failed")
+    return n, k
+
+def tv_goumarre(data: THzData,
+    d_guess: float,
+    freq_start: float = 0.24e12,
+    freq_end: float = 1.4e12,
+    n_min: float = 1.2,
+    n_max: float = 8.0,
+    tolerance: float = 1e-7) -> THzData:
+    """
+    tv_goumarre is a local thickness extraction algorithm from THz-TDS data.
+    By measuring the introduced oscillation when providing the wrong thickness,
+    one can vary the thickness to minimize these artifacts, leading to the true thickness of the sample.
+
+    Improved implementation from Goumarre of Dorney's total variation method.
+
+    Parameters
+    ----------
+    data: THzData
+        Data with windowed field populated (needs FFT results)
+    d_guess: float
+        User provided initial thickness in (m). Must be provided since this is a local optimization algorithm.
+    freq_start: float
+        Start frequency of the evaluate frequency range to measure total variation in (Hz). Default is 0.24 THz.
+    freq_end: float
+        End frequency of the evaluate frequency range to measure total variation in (Hz). Default is 1.4 THz.
+    n_min: float
+        Min. expected refractive index, which restricts possible thickness values for the sample. Default is 1.2.
+    n_max: float
+        Max. expected refractive index, which restricts possible thickness values for the sample. Default is 8.0.
+    tolerance: float
+        Tolerance of the optimization algorithm (stop condition) in (m). Default is 100 nm.
+
+    Returns
+    -------
+        THzData
+            Data with thickness field populated.
+
+    Note
+    ----
+    This method implicitly assumes infinite Fabry-Perot echoes in the transfer function model.
+    For samples where echoes have been windowed out during preprocessing, consider using tv_dorney()
+    which supports finite echo models.
+
+    Citation
+    --------
+    Goumarre et al.
+    "Methods for fast and accurate material properties estimate with terahertz time-domain spectroscopy
+    in transmission and reflection with optically thick materials"
+    arXiv (2024)
+    https://doi.org/10.48550/arXiv.2403.18531
+    """
+    # Validate input
+    if data.windowed is None or data.windowed.measured_transfer_function is None:
+        raise ValueError("Data must have FFT computed. Run calculate_fft() first.")
+    if d_guess <= 0:
+        raise ValueError("Guessed thickness must be larger than 0.")
+    # Read-out relevant data
+    time = data.windowed.time
+    frequency = data.windowed.frequency
+    omega = data.windowed.circular_frequency
+    H = data.windowed.measured_transfer_function
+    delta_time = np.abs(time[np.argmax(np.abs(data.windowed.ref_time_signal))] -
+                        time[np.argmax(np.abs(data.windowed.sam_time_signal))])
+    # Compute thickness bounds
+    d_min = delta_time * c / (n_max - 1)
+    d_max = delta_time * c / (n_min - 1)
+    if not d_min <= d_guess <= d_max:
+        if d_min > d_guess:
+            logger.warning(f"Guessed thickness d={EngFormatter('m')(d_guess)} outside boundaries, "
+                           f"set to d={EngFormatter('m')(d_min)}.")
+            d_guess = d_min
+        elif d_guess > d_max:
+            logger.warning(f"Guessed thickness d={EngFormatter('m')(d_guess)} outside boundaries, "
+                           f"set to d={EngFormatter('m')(d_max)}.")
+            d_guess = d_max
+    # Construct frequency mask
+    freq_mask = (frequency >= freq_start) & (frequency <= freq_end)
+    if np.sum(freq_mask) < 10:
+        logger.warning("Frequency range too narrow for reliable TV calculation.")
+    H_mask = H[freq_mask]
+    omega_mask = omega[freq_mask]
+
+    # Optimize thickness
+    def objective(d):
+        n, k = _goumarre_extract_nk(omega_mask, H_mask, d[0])
+        valid = ~(np.isnan(n) | np.isnan(k))
+        if np.sum(valid) < 10:
+            logger.warning(f"Too many NaN values ({np.sum(~valid)}/{len(n)}) at d={EngFormatter('m')(d[0])}")
+            return np.inf  # Penalty for bad thickness guess
+        logger.info(f"Optimizing thickness:\t{EngFormatter('m')(d[0])}\t"
+                    f"n_mean={np.nanmean(n):.2f}\tk_mean={np.nanmean(k):.2f}")
+        return _compute_total_variation(n[valid], k[valid], np.ones(np.sum(valid), dtype=bool))
+
+    result = minimize(objective,
+                      x0=np.array([d_guess]),
+                      options={"initial_simplex": np.array([[d_guess], [d_guess + 5e-6]])},
+                      method="Nelder-Mead",
+                      tol=tolerance)
+    if result.success:
+        d_final = result.x[0]
+        logger.info(f"Found solution with tv_goumarre. "
+                    f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
+        thickness_result = ThicknessResult(value=d_final, method="tv_goumarre")
+        return THzData(
+            raw=data.raw,
+            cut=data.cut,
+            interpolated=data.interpolated,
+            echoes=data.echoes,
+            windowed=data.windowed,
+            thickness=thickness_result,
+            initial=data.initial,
+            optimized=data.optimized,
+        )
+    else:
+        logger.warning(f"Finding thickness with tv_goumarre failed. "
+                       f"Initial guess was: {EngFormatter('m')(d_guess)}")
+        thickness_result = ThicknessResult(value=np.nan, method="tv_goumarre")
         return THzData(
             raw=data.raw,
             cut=data.cut,
