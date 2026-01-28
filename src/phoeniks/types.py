@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 
@@ -39,7 +40,7 @@ class InterpolatedData:
     frequency : np.ndarray | None
         Global interpolated frequency, x-axis values (frequency) in frequency domain (Hz)
     circular_frequency : np.ndarray | None
-        Global circular frequency (ω=f*2pi), x-axis values (frequency) in frequency domain (rad/s)
+        Global circular frequency (omega=f*2pi), x-axis values (frequency) in frequency domain (rad/s)
     ref_spectrum : np.ndarray | None
         Reference spectrum (interpolated), y-axis values (complex) in frequency domain (V)
     sam_spectrum : np.ndarray | None
@@ -78,7 +79,7 @@ class EchoAnalysisResult:
 
     Attributes
     ----------
-    has_echo: bool
+    has_echo : bool
         Whether the echo analysis detected at least one echo.
     n_echoes : int
         Number of echoes detected (0 if no echo detected).
@@ -107,6 +108,7 @@ class EchoAnalysisResult:
     d: float | None
     alpha: float | None
 
+
 @dataclass
 class OptimizedResult:
     """Stores the extraction results obtained by numerical optimization.
@@ -118,7 +120,7 @@ class OptimizedResult:
     k : np.ndarray
         Imaginary part of refractive index (extinction coefficient)
     alpha : np.ndarray
-        Absorption coefficient in (cm^-1)
+        Absorption coefficient in (1/cm)
     n_echoes : int | str
         Number of echoes used in transfer function (0 if no echo detected, 'infinite' for infinite echoes).
     error_function : str
@@ -129,7 +131,7 @@ class OptimizedResult:
     n: np.ndarray
     k: np.ndarray
     alpha: np.ndarray
-    n_echoes : int | str
+    n_echoes: int | str
     error_function: str
     optimization_algorithm: str
 
@@ -154,9 +156,62 @@ class InitialResult:
     alpha: np.ndarray
     phase_offset: int | None = None
 
+
+@dataclass
+class Layer:
+    """Defines a single layer in a multi-layer stack.
+
+    Layers with identical names are treated as the same material and share
+    optical constants during extraction. This allows modeling symmetric
+    geometries like cuvettes (quartz-liquid-quartz) where both quartz
+    windows have the same n and k.
+
+    Attributes
+    ----------
+    name : str
+        Material identifier. Layers with identical names share the same n, k.
+        Default "sample" for single-layer convenience.
+    thickness : float | None
+        Layer thickness in (m). Required for multi-layer stacks.
+        For single-layer, None enables automatic thickness extraction.
+    material : Literal["solve"] | THzData | np.ndarray
+        Optical constants specification:
+        - "solve": Unknown material, optimize for n and k (default)
+        - THzData: Use extracted n, k from previous measurement
+        - np.ndarray: User-provided array, shape (len(omega), 2) with columns [n, k]
+    """
+    name: str = "sample"
+    thickness: float | None = None
+    material: Literal["solve"] | "THzData" | np.ndarray = "solve"
+
+
+@dataclass
+class LayerStack:
+    """Configuration for sample geometry.
+
+    Defines the layer structure for extraction. Layers are ordered in beam
+    propagation direction (first layer is where the THz pulse enters).
+
+    For single-layer samples, create a LayerStack with one Layer.
+    Thickness can be omitted to enable automatic extraction.
+
+    For multi-layer samples, all thicknesses must be provided.
+    Exactly one material type (identified by name) can be marked for solving.
+
+    Attributes
+    ----------
+    layers : list[Layer]
+        Ordered list of layers in beam propagation direction.
+    n_ambient : float
+        Refractive index of surrounding medium. Default 1.00027 (air at THz frequencies).
+    """
+    layers: list[Layer]
+    n_ambient: float = 1.00027
+
+
 @dataclass
 class THzData:
-    """Container dataclass for the THz-TDS processing pipeline.
+    """Container for THz-TDS measurement data and processing results.
 
     Only `raw` is required. Other attributes are populated as
     processing progresses and are None until that stage completes.
@@ -167,20 +222,19 @@ class THzData:
         Raw time domain data.
     cut : TimeDomainData | None
         Cut time domain data.
-    interpolated: InterpolatedData | None
+    interpolated : InterpolatedData | None
         Interpolated data with shared time/frequency axes.
-    echoes: EchoAnalysisResult
-        Stores echo analysis results.
-    windowed: InterpolatedData | None
+    echoes : EchoAnalysisResult | None
+        Echo analysis results.
+    windowed : InterpolatedData | None
         Windowed time domain data based on interpolated data.
-    thickness: ThicknessResult | None
+    thickness : ThicknessResult | None
         Thickness determination result.
-    initial: InitialResult | None
-        Initial optical constants with approximate analytical formula.
-    optimized: OptimizedResult | None
+    initial : InitialResult | None
+        Initial optical constants from analytical approximation.
+    optimized : OptimizedResult | None
         Extracted optical constants after numerical optimization.
     """
-
     raw: TimeDomainData
     cut: TimeDomainData | None = None
     interpolated: InterpolatedData | None = None
