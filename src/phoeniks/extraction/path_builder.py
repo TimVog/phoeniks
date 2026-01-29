@@ -1,0 +1,292 @@
+from dataclasses import dataclass
+from typing import Callable
+from itertools import combinations_with_replacement
+import sympy as sp
+import numpy as np
+
+from ..types import LayerStack, Layer, THzData
+
+# Import your PathElement classes
+from .path_elements import PathElement, Transmission, Reflection, Propagation, _get_symbol, c_0
+
+
+@dataclass
+class PathBuilderConfig:
+    """Configuration for path building."""
+    max_echoes: int = 10
+    amplitude_cutoff: float = 1e-5
+    time_cutoff: float | None = None  # None = auto from measurement
+    omega_for_pruning: float = 2 * np.pi * 0.3e12  # Low freq = conservative estimate
+
+@dataclass
+class _TrackedPath:
+    """Internal: a path with metadata for tree building."""
+    elements: list[PathElement]
+    echo_level: int
+
+@dataclass
+class _LayerInfo:
+    """Internal representation of a layer for path building."""
+    n_estimate: float
+    k_estimate: float
+    thickness: float
+    is_solve: bool = False
+
+class PathBuilder:
+    """Builds transfer function from LayerStack by enumerating ray paths."""
+
+    def __init__(self, layer_stack: LayerStack, config: PathBuilderConfig | None = None):
+        self.layer_stack = layer_stack
+        self.config = config or PathBuilderConfig()
+
+        # Internal representation: list where index 0 = entry ambient, 1..N = layers, N+1 = exit ambient
+        self._layers: list[_LayerInfo] = []
+        self._prepare_layers()
+
+        # Paths storage: list of lists of PathElement
+        self.paths: list[_TrackedPath] = []
+
+    def _T(self, from_layer: int, to_layer: int) -> Transmission:
+        """Factory for Transmission elements."""
+        return Transmission(from_layer, to_layer,
+                            self._get_n_complex(from_layer),
+                            self._get_n_complex(to_layer))
+
+    def _R(self, from_layer: int, to_layer: int) -> Reflection:
+        """Factory for Reflection elements."""
+        return Reflection(from_layer, to_layer,
+                          self._get_n_complex(from_layer),
+                          self._get_n_complex(to_layer))
+
+    def _P(self, layer_index: int) -> Propagation:
+        """Factory for Propagation elements."""
+        return Propagation(layer_index,
+                           self._get_n_complex(layer_index),
+                           self._layers[layer_index].thickness,
+                           self.config.omega_for_pruning)
+
+    def _prepare_layers(self) -> None:
+        """Convert LayerStack to internal list of _LayerInfo.
+
+        For the layer to be solved, use reasonable placeholder values (n=2.0, k=0.1).
+        TBD if this is a good approach or rather edge values should be used.
+        """
+        n_layers = len(self.layer_stack.layers)
+        self._layers = [None] * (n_layers + 2)
+
+        # Entry ambient (index 0)
+        self._layers[0] = _LayerInfo(n_estimate=self.layer_stack.n_ambient,
+                                     k_estimate=0,
+                                     thickness=0)
+        # Actual layers (index 1 to N)
+        for i, layer in enumerate(self.layer_stack.layers):
+            if isinstance(layer.material, np.ndarray):
+                self._layers[i + 1] = _LayerInfo(n_estimate=np.mean(layer.material[:, 0]),
+                                                 k_estimate=np.mean(layer.material[:, 1]),
+                                                 thickness=layer.thickness)
+            elif isinstance(layer.material, THzData):
+                self._layers[i + 1] = _LayerInfo(n_estimate=np.mean(layer.material.optimized.n),
+                                                 k_estimate=np.mean(layer.material.optimized.k),
+                                                 thickness=layer.thickness)
+            elif isinstance(layer.material, str) and layer.material == "solve":
+                self._layers[i + 1] = _LayerInfo(n_estimate=2.0,
+                                                 k_estimate=0.1,
+                                                 thickness=layer.thickness,
+                                                 is_solve=True)
+            else:
+                raise NotImplementedError(f"Unknown material type: {type(layer.material)}")
+
+        # Exit ambient (index N+1)
+        self._layers[-1] = _LayerInfo(n_estimate=self.layer_stack.n_ambient,
+                                      k_estimate=0,
+                                      thickness=0)
+
+    def _get_n_complex(self, layer_index: int) -> complex:
+        """Get complex refractive index for a layer (for amplitude estimation)."""
+        return self._layers[layer_index].n_estimate - 1j * self._layers[layer_index].k_estimate
+
+    def _build_direct_path(self) -> list[PathElement]:
+        """Build the direct transmission path (no internal reflections)."""
+        n_layers = len(self.layer_stack.layers)
+        direct_path = [self._T(0, 1)]
+        for i in range(1, n_layers + 1):
+            direct_path.extend([self._P(i), self._T(i, i + 1)])
+        return direct_path
+
+    def _get_echo_combinations(self) -> list[tuple[int, int]]:
+        """Get all possible echo interface pairs."""
+        n_layers = len(self.layer_stack.layers)
+        echoes = list(combinations_with_replacement(range(1, n_layers + 1), 2))
+        # Sort combinations of distance for each tuple (over how many media the echo is reflected)
+        echoes.sort(key=lambda k: abs(k[0] - k[1]))
+        return echoes
+
+    def _add_echo_to_path(self, base_path: list[PathElement], echo: tuple[int, int]) -> list[PathElement]:
+        """Create new path by adding an echo reflection to an existing path."""
+        a, b = echo
+        insert_idx = None
+        for i, element in enumerate(base_path):
+            if isinstance(element, Transmission):
+                if element.from_layer == a - 1 and element.to_layer == a:
+                    insert_idx = i + 2 # After T and P
+                    break
+        if insert_idx is None:
+            raise ValueError(f"Could not find insertion point for echo {echo}")
+        if a == b:
+            # Reflect inside single layer
+            echo_block = [self._R(a, a + 1), self._P(a), self._R(a, a - 1), self._P(a)]
+        elif b > a:
+            # Reflect over multiple layer
+            echo_block = []
+            for i in range(a, b):
+                echo_block.extend([self._T(i, i + 1), self._P(i + 1)])
+            echo_block.extend([self._R(b, b + 1), self._P(b)])
+            for i in range(b, a, -1):
+                echo_block.extend([self._T(i, i - 1), self._P(i - 1)])
+            echo_block.extend([self._R(a, a - 1), self._P(a)])
+        else:
+            raise ValueError(f"a must be smaller or equal to b, but a={a} > {b}=b")
+
+        return base_path[:insert_idx] + echo_block + base_path[insert_idx:]
+
+    def _evaluate_path(self, path: list[PathElement]) -> tuple[float, float]:
+        """Evaluate total amplitude and duration of a path.
+
+        Works because PathElement.__mul__ and __rmul__ handle both
+        PathElement and tuple operands, chaining (amplitude, duration).
+        """
+        return np.prod(path)
+
+    def _is_path_valid(self, path: list[PathElement]) -> bool:
+        """Check if path passes amplitude and time cutoffs."""
+        amplitude, duration = self._evaluate_path(path)
+        if amplitude < self.config.amplitude_cutoff:
+            return False
+        if self.config.time_cutoff is not None and duration > self.config.time_cutoff:
+            return False
+        return True
+
+    def build_paths(self) -> None:
+        """Build all valid paths up to max_echoes."""
+        direct_path = self._build_direct_path()
+        self.paths.append(_TrackedPath(elements=direct_path, echo_level=0))
+        possible_echoes = self._get_echo_combinations()
+
+        for echo_level in range(1, self.config.max_echoes + 1):
+            base_paths = [p for p in self.paths if p.echo_level == echo_level - 1]
+
+            if not base_paths:
+                print(f"No paths at level {echo_level - 1}, stopping.")
+                break
+
+            paths_added = 0
+            for tracked_path in base_paths:
+                for echo in possible_echoes:
+                    new_elements = self._add_echo_to_path(tracked_path.elements, echo)
+                    if self._is_path_valid(new_elements):
+                        self.paths.append(_TrackedPath(elements=new_elements, echo_level=echo_level))
+                        paths_added += 1
+
+            if paths_added == 0:
+                print(f"All paths at level {echo_level} invalid, stopping.")
+                break
+
+    def get_symbolic_expression(self) -> sp.Expr:
+        """Combine all paths into single SymPy expression."""
+        if not self.paths:
+            self.build_paths()
+
+        total = sp.Integer(0)
+        for tracked_path in self.paths:
+            # Product of all elements in this path
+            path_expr = sp.Integer(1)
+            for element in tracked_path.elements:
+                path_expr = path_expr * element.get_equation()
+            total = total + path_expr
+        symbols_str = sorted([str(x) for x in total.free_symbols])
+        return total
+
+    def build_transfer_function(self) -> Callable:
+        """Build and return callable transfer function.
+
+        Returns function with signature:
+            f(omega, n_solve, k_solve) -> H(omega)
+        where n_solve and k_solve are the real/imag parts of the unknown material.
+        """
+        expr = self.get_symbolic_expression()
+        # Substitute speed of light
+        c_sym = _get_symbol("c")
+        expr = expr.subs(c_sym, c_0)
+        # Create placeholder for variable to solve for
+        n_solve = _get_symbol("n_solve")
+        k_solve = _get_symbol("k_solve")
+        # Insert all layer info which is known in advance
+        for i, layer in enumerate(self._layers):
+            if layer.is_solve:
+                # Replace refractive index of specific layer(s) with placeholder
+                expr = expr.subs(_get_symbol(f"n_{i}"), n_solve - 1j * k_solve)
+                # Substitute known thickness for layer to be solved
+                expr = expr.subs(_get_symbol(f"d_{i}"), layer.thickness)
+            else:
+                expr = expr.subs(_get_symbol(f"n_{i}"), layer.n_estimate - 1j * layer.k_estimate)
+                expr = expr.subs(_get_symbol(f"d_{i}"), layer.thickness)
+
+        print("After substitution, free symbols:", expr.free_symbols)
+        # Create callable
+        omega_sym = _get_symbol("omega")
+        func = sp.lambdify([omega_sym, n_solve, k_solve], expr, modules='numpy')
+
+        return func
+
+if __name__ == "__main__":
+    from ..types import Layer, LayerStack
+
+    # 3-layer test
+    stack = LayerStack(layers=[
+        Layer("layer1", thickness=1e-3, material=np.array([[1.5, 0.01]])),
+        Layer("layer2", thickness=0.5e-3, ),
+        Layer("layer3", thickness=1e-3, material=np.array([[1.5, 0.01]])),
+    ])
+    builder = PathBuilder(stack)
+    path = builder._build_direct_path()
+    print("Direct path:", path)
+    amplitude, duration = builder._evaluate_path(path)
+    print(f"Amplitude: {amplitude:.2e}, Duration: {duration * 1e12:.2f} ps")
+    echoes = builder._get_echo_combinations()
+    print("Echo combinations:", echoes)
+    path = builder._build_direct_path()
+    echo_path = builder._add_echo_to_path(path, (1, 1))
+    print("Echo (1,1):", echo_path)
+    echo_path_12 = builder._add_echo_to_path(path, (1, 2))
+    print("Echo (1,2):", echo_path_12)
+    builder = PathBuilder(stack)
+    path = builder._build_direct_path()
+    builder.build_paths()
+    expr = builder.get_symbolic_expression()
+    print("Symbolic expression:")
+    print(expr)
+    print("\nFree symbols:", expr.free_symbols)
+    # Build the transfer function
+    tf = builder.build_transfer_function()
+
+    # Test evaluation
+    omega_test = 2 * np.pi * 1e12  # 1 THz
+    n_test = 2.0
+    k_test = 0.1
+
+    H = tf(omega_test, n_test, k_test)
+    print(f"H(1 THz, n=2.0, k=0.1) = {H}")
+    print(f"|H| = {np.abs(H):.4f}, phase = {np.angle(H):.4f} rad")
+
+    H1 = tf(omega_test, 2.0, 0.1)
+    H2 = tf(omega_test, 2.5, 0.2)
+    H3 = tf(omega_test, 1.5, 0.05)
+
+    print(f"H(n=2.0, k=0.1): |H|={np.abs(H1):.4f}")
+    print(f"H(n=2.5, k=0.2): |H|={np.abs(H2):.4f}")
+    print(f"H(n=1.5, k=0.05): |H|={np.abs(H3):.4f}")
+
+    omega_array = 2 * np.pi * np.linspace(0.3e12, 2e12, 100)
+    H_array = tf(omega_array, 2.0, 0.1)
+    print(f"Shape: {H_array.shape}, dtype: {H_array.dtype}")
+    # Expected: [t01, P1, t12, P2, t23, P3, t34]
