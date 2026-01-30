@@ -5,7 +5,7 @@ from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 from scipy.optimize import minimize
 
-from ..types import THzData, OptimizedResult
+from ..types import THzData, OptimizedResult, LayerStack
 from .error_functions import duvillaret, zhou
 from .transfer_function import transfer_function
 
@@ -21,6 +21,7 @@ def _log_boundary_warning(idx, total, omega_i, name, value, bounds):
 
 def optimize_refractive_index(
     data: THzData,
+    layer_stack: LayerStack | None = None,
     error_function: str = "duvillaret",
     optimizer: str = "TNC",
     tracking: bool = True,
@@ -35,6 +36,8 @@ def optimize_refractive_index(
     ----------
     data: THzData
         Data object of type THzData.
+    layer_stack: LayerStack | None
+        Layer stack of layers to optimize.
     error_function: str
         String of the error function used to calculate difference between H_measured and H_model.
         Default is 'duvillaret'.
