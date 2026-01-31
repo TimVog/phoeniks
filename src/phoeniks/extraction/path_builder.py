@@ -1,20 +1,21 @@
+import logging
+
 from dataclasses import dataclass
 from typing import Callable
 from itertools import combinations_with_replacement
 import sympy as sp
 import numpy as np
 
-from ..types import LayerStack, Layer, THzData
-
-# Import your PathElement classes
+from ..types import LayerStack, THzData
 from .path_elements import PathElement, Transmission, Reflection, Propagation, _get_symbol, c_0
 
+logger = logging.getLogger(__name__)
 
 @dataclass
 class PathBuilderConfig:
     """Configuration for path building."""
-    max_echoes: int = 10
-    amplitude_cutoff: float = 1e-5
+    max_echoes: int = 5
+    amplitude_cutoff: float = 1e-4
     time_cutoff: float | None = None  # None = auto from measurement
     omega_for_pruning: float = 2 * np.pi * 0.3e12  # Low freq = conservative estimate
 
@@ -157,14 +158,21 @@ class PathBuilder:
         """
         return np.prod(path)
 
-    def _is_path_valid(self, path: list[PathElement]) -> bool:
-        """Check if path passes amplitude and time cutoffs."""
+    def _check_path_validity(self, path: list[PathElement]) -> tuple[bool, str | None]:
+        """Check if path passes amplitude and time cutoffs.
+
+        Returns
+        -------
+        tuple[bool, str | None]
+            (is_valid, rejection_reason)
+            rejection_reason is None if valid, otherwise "amplitude" or "time"
+        """
         amplitude, duration = self._evaluate_path(path)
         if amplitude < self.config.amplitude_cutoff:
-            return False
+            return False, "amplitude"
         if self.config.time_cutoff is not None and duration > self.config.time_cutoff:
-            return False
-        return True
+            return False, "time"
+        return True, None
 
     def build_paths(self) -> None:
         """Build all valid paths up to max_echoes."""
@@ -172,30 +180,50 @@ class PathBuilder:
         self.paths.append(_TrackedPath(elements=direct_path, echo_level=0))
         possible_echoes = self._get_echo_combinations()
 
+        # Statistics
+        total_rejected_amplitude = 0
+        total_rejected_time = 0
+
         for echo_level in range(1, self.config.max_echoes + 1):
             base_paths = [p for p in self.paths if p.echo_level == echo_level - 1]
 
             if not base_paths:
-                print(f"No paths at level {echo_level - 1}, stopping.")
+                logger.debug(f"Echo level {echo_level}: no base paths from level {echo_level - 1}, stopping.")
                 break
 
             paths_added = 0
+            rejected_amplitude = 0
+            rejected_time = 0
+
             for tracked_path in base_paths:
                 for echo in possible_echoes:
                     new_elements = self._add_echo_to_path(tracked_path.elements, echo)
-                    if self._is_path_valid(new_elements):
+                    valid, reason = self._check_path_validity(new_elements)
+                    if valid:
                         self.paths.append(_TrackedPath(elements=new_elements, echo_level=echo_level))
                         paths_added += 1
+                    elif reason == "amplitude":
+                        rejected_amplitude += 1
+                    elif reason == "time":
+                        rejected_time += 1
+
+            total_rejected_amplitude += rejected_amplitude
+            total_rejected_time += rejected_time
+
+            logger.debug(f"Echo level {echo_level}: added {paths_added}, "
+                         f"rejected {rejected_amplitude} (amplitude), {rejected_time} (time)")
 
             if paths_added == 0:
-                print(f"All paths at level {echo_level} invalid, stopping.")
+                logger.debug(f"Echo level {echo_level}: all paths invalid, stopping.")
                 break
+
+        logger.debug(f"Path building complete: {len(self.paths)} valid paths, "
+                     f"total rejected: {total_rejected_amplitude} (amplitude), {total_rejected_time} (time)")
 
     def get_symbolic_expression(self) -> sp.Expr:
         """Combine all paths into single SymPy expression."""
         if not self.paths:
             self.build_paths()
-
         total = sp.Integer(0)
         for tracked_path in self.paths:
             # Product of all elements in this path
@@ -203,7 +231,6 @@ class PathBuilder:
             for element in tracked_path.elements:
                 path_expr = path_expr * element.get_equation()
             total = total + path_expr
-        symbols_str = sorted([str(x) for x in total.free_symbols])
         return total
 
     def build_transfer_function(self) -> Callable:
@@ -212,14 +239,36 @@ class PathBuilder:
         Returns function with signature:
             f(omega, n_solve, k_solve) -> H(omega)
         where n_solve and k_solve are the real/imag parts of the unknown material.
+
+        The returned transfer function is RELATIVE to the ambient reference,
+        i.e., H = E_sample / E_reference, which is what THz-TDS measures.
+        The reference is a pulse that traveled through ambient medium (n_ambient)
+        over the total sample thickness.
         """
         expr = self.get_symbolic_expression()
+
         # Substitute speed of light
         c_sym = _get_symbol("c")
         expr = expr.subs(c_sym, c_0)
+
+        # Calculate total sample thickness for reference correction
+        d_total = sum(layer.thickness for layer in self._layers if layer is not None and layer.thickness > 0)
+
+        # Convert absolute to relative transfer function
+        # H_measured = E_sample / E_reference
+        # E_reference = E_0 * exp(-i * omega * d_total * n_ambient / c)
+        # H_absolute = E_sample / E_0
+        # Therefore: H_relative = H_absolute / exp(-i * omega * d_total * n_ambient / c)
+        #                       = H_absolute * exp(+i * omega * d_total * n_ambient / c)
+        omega_sym = _get_symbol("omega")
+        n_ambient = self.layer_stack.n_ambient
+        reference_correction = sp.exp(sp.I * omega_sym * d_total * n_ambient / c_0)
+        expr = expr * reference_correction
+
         # Create placeholder for variable to solve for
         n_solve = _get_symbol("n_solve")
         k_solve = _get_symbol("k_solve")
+
         # Insert all layer info which is known in advance
         for i, layer in enumerate(self._layers):
             if layer.is_solve:
@@ -231,9 +280,9 @@ class PathBuilder:
                 expr = expr.subs(_get_symbol(f"n_{i}"), layer.n_estimate - 1j * layer.k_estimate)
                 expr = expr.subs(_get_symbol(f"d_{i}"), layer.thickness)
 
-        print("After substitution, free symbols:", expr.free_symbols)
+        logger.debug(f"After substitution, free symbols: {expr.free_symbols}")
+
         # Create callable
-        omega_sym = _get_symbol("omega")
         func = sp.lambdify([omega_sym, n_solve, k_solve], expr, modules='numpy')
 
         return func

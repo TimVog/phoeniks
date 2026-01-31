@@ -8,7 +8,7 @@ from scipy.optimize import minimize
 from scipy.signal import hilbert
 
 from ..types import THzData, EchoAnalysisResult
-from ..utils.signal import measure_pulse_width
+from ..utils.signal import measure_pulse_width, find_time_delay
 
 logger = logging.getLogger(__name__)
 
@@ -333,11 +333,8 @@ def  analyze_echoes(
     logger.info(f"Measured pulse width:\t{EngFormatter('s')(pulse_width)}.")
 
     sam_peak_idx = np.argmax(np.abs(sam))
-    sam_peak_time = time[sam_peak_idx]
     sam_peak_amplitude = np.abs(sam[sam_peak_idx])
-    ref_peak_idx = np.argmax(np.abs(ref))
-    ref_peak_time = time[ref_peak_idx]
-    delta_time = ref_peak_time - sam_peak_time
+    delta_time, ref_peak_time, sam_peak_time = find_time_delay(time, ref, sam)
     logger.info(f"Delta time between ref peak and sam peak is: {EngFormatter('s')(delta_time)}.")
     if delta_time < 0:
         raise ValueError(

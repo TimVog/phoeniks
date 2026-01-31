@@ -6,6 +6,7 @@ from scipy.signal import get_window
 
 from ..types import InterpolatedData, THzData
 from .echo_analysis import analyze_echoes
+from ..utils.signal import find_time_delay
 
 logger = logging.getLogger(__name__)
 
@@ -62,9 +63,11 @@ def window(
     time = data.interpolated.time
 
     # Calculate delta time between ref and sam main pulse
-    sam_peak_idx = np.argmax(np.abs(data.interpolated.sam_time_signal))
-    ref_peak_idx = np.argmax(np.abs(data.interpolated.ref_time_signal))
-    roll_samples = ref_peak_idx - sam_peak_idx
+    delta_time, _, _ = find_time_delay(data.interpolated.time,
+                                         data.interpolated.ref_time_signal,
+                                         data.interpolated.sam_time_signal)
+    dt = data.interpolated.time[1] - data.interpolated.time[0]
+    roll_samples = int(round(delta_time / dt))
 
     # # Calculate Tukey alpha parameter
     # 100% flat region length:
@@ -119,5 +122,9 @@ def window(
         measured_transfer_function=None,
     )
     return THzData(
-        raw=data.raw, cut=data.cut, interpolated=data.interpolated, windowed=windowed_data
+        raw=data.raw,
+        cut=data.cut,
+        interpolated=data.interpolated,
+        echoes=data.echoes,
+        windowed=windowed_data,
     )

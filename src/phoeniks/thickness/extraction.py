@@ -4,6 +4,7 @@ import numpy as np
 
 from phoeniks.types import THzData, ThicknessResult
 from .quasi_space import extract_thickness_quasi_space
+from .total_variation import tv_analytical
 
 logger = logging.getLogger(__name__)
 
@@ -62,8 +63,8 @@ def extract_thickness(data: THzData,
     if method=="quasi_space":
         return extract_thickness_quasi_space(data, **kwargs)
     elif method=="total_variation":
-        # TODO: Implement total_variation
-        raise NotImplementedError("'total_variation' is not yet implemented.")
+        # TODO: Implement all total_variation methods
+        return tv_analytical(data, **kwargs)
     elif method=="auto":
         result = extract_thickness_quasi_space(data, **kwargs)
         if np.isnan(result.thickness.value):

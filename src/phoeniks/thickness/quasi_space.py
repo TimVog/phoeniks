@@ -12,11 +12,9 @@ from scipy.signal import get_window, find_peaks
 from scipy.constants import c
 
 from phoeniks.types import THzData, ThicknessResult
-from phoeniks.thickness.common import (
-    detect_frequency_band,
-    calculate_physical_constraints,
-)
+from phoeniks.thickness.common import calculate_physical_constraints
 from phoeniks.utils.analytical import compute_initial_nk
+from phoeniks.utils.signal import detect_frequency_band
 
 logger = logging.getLogger(__name__)
 

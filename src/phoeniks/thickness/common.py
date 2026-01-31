@@ -4,101 +4,9 @@ import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 
+from phoeniks.utils.signal import find_time_delay
+
 logger = logging.getLogger(__name__)
-
-def _contiguous_regions(condition: np.ndarray) -> np.ndarray:
-    """Finds contiguous True regions of the boolean array "condition".
-    Authors: Joe Kington & David Parks
-    Source:  https://stackoverflow.com/a/4495197
-
-    Parameters
-    ----------
-    condition : np.ndarray
-        Boolean array which separates e.g. a signal array according to an amplitude threshold
-
-    Returns
-    -------
-    np.ndarray
-    2D array where first column is the start index of the region and the second column is the end index.
-    """
-    d = np.diff(condition)
-    (idx,) = d.nonzero()
-    idx += 1
-    if condition[0]:
-        idx = np.r_[0, idx]
-    if condition[-1]:
-        idx = np.r_[idx, condition.size]
-    idx.shape = (-1, 2)
-    return idx
-
-def detect_frequency_band(frequency: np.ndarray, sam_freq: np.ndarray) -> tuple[float, float]:
-    """Detect high-amplitude frequency band using statistical thresholds.
-
-    Parameters
-    ----------
-    frequency : np.ndarray
-        Array of frequencies in (Hz)
-    sam_freq : np.ndarray
-        Sample spectrum in frequency domain (complex). Magnitude is computed internally.
-
-    Returns
-    -------
-    tuple[float, float]
-        start and end frequency of contiguous high-amplitude frequency band in (Hz)
-    """
-    if len(frequency) != len(sam_freq):
-        raise ValueError("frequency and sam_freq must have same length.")
-    spectrum_amplitude = np.abs(sam_freq)
-
-    # Statistical threshold: median + 1σ for broader, more stable selection
-    condition = spectrum_amplitude > (np.median(spectrum_amplitude) + np.std(spectrum_amplitude))
-
-    # Find largest contiguous region
-    range_idx = 0
-    start_freq, stop_freq = None, None
-
-    for start, stop in _contiguous_regions(condition):
-        if stop - start > range_idx:
-            range_idx = stop - start
-            start_freq = frequency[start]
-            stop_freq = frequency[stop - 1]
-
-    if range_idx == 0:
-        logger.warning("Could not find high amplitude region, using fallback.")
-        # Fallback to traditional range
-        start_freq, stop_freq = 0.5e12, 2e12
-
-    logger.info(f"Detected frequency band: {EngFormatter('Hz')(start_freq)} to {EngFormatter('Hz')(stop_freq)} "
-              f"({EngFormatter('Hz')(stop_freq - start_freq)} range)")
-
-    return start_freq, stop_freq
-
-
-def _find_time_delay(time: np.ndarray,
-                     ref_time_signal: np.ndarray,
-                     sam_time_signal: np.ndarray) -> tuple[float, float, float]:
-    """Find time delay and peak times between ref and sam.
-
-    Parameters
-    ----------
-    time: np.ndarray
-        Time array in (s)
-    ref_time_signal: np.ndarray
-        Reference array in time domain in (V)
-    sam_time_signal: np.ndarray
-        Sample array in time domain in (V)
-
-    Returns
-    -------
-    tuple[float, float, float]
-        (delta_time, ref_peak_time, sam_peak_time) all in (s)
-    """
-    ref_peak_idx = np.argmax(np.abs(ref_time_signal))
-    sam_peak_idx = np.argmax(np.abs(sam_time_signal))
-    ref_peak_time = time[ref_peak_idx]
-    sam_peak_time = time[sam_peak_idx]
-    delta_time = ref_peak_time - sam_peak_time
-    return delta_time, ref_peak_time, sam_peak_time
 
 def calculate_physical_constraints(time: np.ndarray,
                                    ref_time_signal: np.ndarray,
@@ -133,7 +41,7 @@ def calculate_physical_constraints(time: np.ndarray,
         - Maximum quasi-space frequency in (s)
         - Time delay between reference and sample main pulse in (s)
     """
-    delta_time, ref_peak_time, sam_peak_time = _find_time_delay(time, ref_time_signal, sam_time_signal)
+    delta_time, ref_peak_time, sam_peak_time = find_time_delay(time, ref_time_signal, sam_time_signal)
     logger.info(f"Measured delay: {EngFormatter('s')(delta_time)}.")
 
     # Time domain geometric constraint: first echo must fit in window
