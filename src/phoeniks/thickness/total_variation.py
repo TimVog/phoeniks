@@ -9,7 +9,6 @@ from ..types import THzData, ThicknessResult, LayerStack, Layer
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
 from ..extraction.optimization import _optimize_nk_loop, OptimizationConfig
 from ..utils.signal import find_time_delay
-from ..extraction.transfer_function import transfer_function
 
 logger = logging.getLogger(__name__)
 
@@ -176,14 +175,22 @@ def _dorney_initialize_nk(time: np.ndarray,
     delta_time, _, _ = find_time_delay(time, ref, sam)
     n_initial = (delta_time * c / d_guess) + n_0
 
+    # Build transfer function using PathBuilder
+    if n_echoes == "infinite":
+        max_echoes = 10  # Approximate infinite with high count
+    else:
+        max_echoes = int(n_echoes)
+
+    layer_stack = LayerStack([Layer("sample", thickness=d_guess)], n_ambient=n_0)
+    config = PathBuilderConfig(max_echoes=max_echoes)
+    builder = PathBuilder(layer_stack, config)
+    builder.build_paths()
+    H_model_func = builder.build_transfer_function()
     k_initial = 0.0
-    n_array = np.full_like(omega, n_initial)
-    k_array = np.full_like(omega, k_initial)
-    H_model_abs = np.abs(transfer_function(n_array, k_array, d_guess, omega, n_echoes, n_0))
+    H_model_abs = np.abs(H_model_func(omega, n_initial, k_initial))
     while np.all(H_model_abs >= np.abs(H)) and k_initial < k_max:
         k_initial += K_STEP
-        k_array = np.full_like(omega, k_initial)
-        H_model_abs = np.abs(transfer_function(n_array, k_array, d_guess, omega, n_echoes, n_0))
+        H_model_abs = np.abs(H_model_func(omega, n_initial, k_initial))
     return n_initial, k_initial, delta_time
 
 def _dorney_gradient_descent(omega: np.ndarray,
@@ -225,6 +232,18 @@ def _dorney_gradient_descent(omega: np.ndarray,
         tuple[np.ndarray, np.ndarray]
             Optimized n(omega) and k(omega) arrays.
     """
+    # Build transfer function using PathBuilder
+    if n_echoes == "infinite":
+        max_echoes = 10
+    else:
+        max_echoes = int(n_echoes)
+
+    layer_stack = LayerStack([Layer("sample", thickness=d_guess)], n_ambient=n_0)
+    config = PathBuilderConfig(max_echoes=max_echoes)
+    builder = PathBuilder(layer_stack, config)
+    builder.build_paths()
+    H_model_func = builder.build_transfer_function()
+
     # Initialize n, k as constant arrays
     n = np.full_like(omega, n_initial, dtype=float)
     k = np.full_like(omega, k_initial, dtype=float)
@@ -236,7 +255,7 @@ def _dorney_gradient_descent(omega: np.ndarray,
     prev_error = np.inf
     for iteration in range(max_iter):
         # Compute model for current n(omega), k(omega)
-        H_model = transfer_function(n, k, d_guess, omega, n_echoes, n_0)
+        H_model = np.array([H_model_func(omega[i], n[i], k[i]) for i in range(len(omega))])
         phase_model = np.unwrap(np.angle(H_model))
 
         # Errors (use log for magnitude to handle FP oscillations better)
