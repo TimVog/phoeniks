@@ -4,7 +4,6 @@ import numpy as np
 
 from phoeniks.types import THzData, ThicknessResult
 from .quasi_space import extract_thickness_quasi_space
-from .total_variation import tv_analytical
 
 logger = logging.getLogger(__name__)
 

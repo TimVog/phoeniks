@@ -1,5 +1,7 @@
 import logging
 
+from dataclasses import dataclass
+from typing import Callable
 import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.constants import c
@@ -15,6 +17,28 @@ logger = logging.getLogger(__name__)
 ERROR_FUNCTIONS = {"duvillaret": duvillaret,
                    "zhou": zhou}
 
+@dataclass
+class OptimizationConfig:
+    """Configuration for n,k optimization loop.
+
+    Attributes
+    ----------
+    error_function : str
+        Error function for comparing H_measured vs. H_model. Default "duvillaret".
+    optimizer : str
+        Scipy optimizer algorithm. Default "TNC".
+    tracking : bool
+        Use previous frequency result as starting point for next. Default True.
+    n_bounds : tuple[float, float]
+        Bounds for refractive index n. Default (1.3, 5.0).
+    k_bounds : tuple[float, float]
+        Bounds for extinction coefficient k. Default (0.0, inf).
+    """
+    error_function: str = "duvillaret"
+    optimizer: str = "TNC"
+    tracking: bool = True
+    n_bounds: tuple[float, float] = (1.3, 5.0)
+    k_bounds: tuple[float, float] = (0.0, np.inf)
 
 def _log_boundary_warning(idx, total, omega_i, name, value, bounds):
     logger.warning(f"Idx: {idx} of {total} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
@@ -144,179 +168,169 @@ def _correct_phase_using_analytical(omega: np.ndarray,
     return H_corrected, -offset_cycles
 
 
-def optimize_refractive_index(
+def _optimize_nk_loop(
     data: THzData,
-    layer_stack: LayerStack | None = None,
-    freq_range: tuple[float, float] | None = None,
-    max_echoes: int = 5,
-    error_function: str = "duvillaret",
-    optimizer: str = "TNC",
-    tracking: bool = True,
-    n_bounds: tuple[float, float] = (1.3, 5.0),
-    k_bounds: tuple[float, float] = (0.0, np.inf),
-) -> THzData:
-    """
-    Uses numerical optimization to find an n and k value for a given frequency
-    by minimizing the error between the measured transfer function and the synthetic model one.
+    transfer_function: Callable,
+    d: float | None = None,
+    config: OptimizationConfig | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Core optimization loop for n,k extraction.
 
     Parameters
     ----------
-    data: THzData
-        Data object of type THzData.
-    layer_stack: LayerStack | None
-        Layer stack of layers to optimize. Default is None, then a single layer in the Layer stack will be created.
-    freq_range: tuple[float, float] | None
-        Frequency range (Hz) to optimize over. Default is None, then auto-detected from signal amplitude.
-    max_echoes: int
-        Maximum number of echoes for multi-layer mode. Default is 5.
-        For single-layer (layer_stack=None), uses data.echoes.n_echoes instead.
-    error_function: str
-        String of the error function used to calculate difference between H_measured and H_model.
-        Default is 'duvillaret'.
-    optimizer: str
-        Optimization algorithm to find n and k which minimizes error.
-        Default is 'TNC'.
-    tracking
-        Using optimized result from previous frequency as starting value for current optimization.
-        Default is True.
-    n_bounds
-        Boundaries for n for the optimization algorithm.
-        Default is (1.3, 5.0).
-    k_bounds
-        Boundaries for k for the optimization algorithm.
-        Default is (0.0, np.inf)
+    data : THzData
+        Must have windowed (with freq_range) and initial populated.
+    transfer_function : Callable
+        H(omega, n, k) if d is None, or H(omega, n, k, d) if d is provided.
+    d : float | None
+        Thickness in (m). If provided, passed as 4th argument to transfer_function.
+    config : OptimizationConfig | None
+        Optimization settings. Uses defaults if None.
 
     Returns
     -------
-    THzData (THzData object containing 'optimized')
+    tuple[np.ndarray, np.ndarray]
+        (n_optimal, k_optimal) arrays over the valid frequency range.
     """
-    # Input validation
-    if not isinstance(data, THzData):
-        raise ValueError("Provided data is not of the type THzData.")
-    if data.windowed is None:
-        raise ValueError("Data does not contain windowed data. Execute window() first.")
-    if data.initial is None:
-        raise ValueError("Data does not contain initial refractive indices. Execute compute_initial_nk() first.")
-    if data.windowed.circular_frequency is None or data.windowed.measured_transfer_function is None:
-        raise ValueError("Windowed data missing frequency domain. Execute fft() and compute_transfer_function() first.")
-    if error_function not in ERROR_FUNCTIONS.keys():
-        raise NotImplementedError(f"Error function {error_function} not implemented. "
-                                  f"Only available: {ERROR_FUNCTIONS.keys()}")
+    if config is None:
+        config = OptimizationConfig()
 
-    # Auto-create LayerStack if not provided (single-layer mode)
-    if layer_stack is None:
-        # These are only required for single-layer auto mode
-        if data.thickness is None or np.isnan(data.thickness.value):
-            raise ValueError("Data does not contain thickness or it is invalid. Execute extract_thickness() first.")
-        if data.echoes is None:
-            raise ValueError("Data was not tested for echoes yet. Execute analyze_echoes() first.")
-        layer_stack = LayerStack(layers=[
-            Layer("sample", thickness=data.thickness.value)
-        ])
-        n_echoes_to_use = data.echoes.n_echoes
-    else:
-        # Multi-layer: validate the provided LayerStack
-        if not validate_layer_stack(layer_stack):
-            raise ValueError("Invalid LayerStack configuration.")
-        n_echoes_to_use = max_echoes
-
-    # Build transfer function once
-    time_cutoff = data.windowed.time[-1] - data.windowed.time[np.argmax(np.abs(data.windowed.sam_time_signal))]
-    config = PathBuilderConfig(max_echoes=n_echoes_to_use,
-                               time_cutoff=time_cutoff)
-    builder = PathBuilder(layer_stack, config)
-    transfer_function = builder.build_transfer_function()
-
-    # Determine frequency range
-    if freq_range is None:
-        # Auto-detect from sample signal
-        freq_range = data.windowed.freq_range
-
-    # Create mask for valid frequencies
+    # Build frequency mask from stored range
+    freq_range = data.windowed.freq_range
     freq = data.windowed.frequency
     freq_mask = (freq >= freq_range[0]) & (freq <= freq_range[1])
 
-    # Only optimize within valid range
+    # Extract masked arrays
     omega = data.windowed.circular_frequency[freq_mask]
     H_measured = data.windowed.measured_transfer_function[freq_mask]
     n_init = data.initial.n[freq_mask]
     k_init = data.initial.k[freq_mask]
 
-    # Correct phase offset using analytical n as anchor
-    H_measured, phase_offset = _correct_phase_using_analytical(
-        omega, H_measured, n_init, data.thickness.value
-    )
+    # Get error function
+    error_func = ERROR_FUNCTIONS[config.error_function]
 
-    # Retrieve callable function from string
-    error_func = ERROR_FUNCTIONS[error_function]
+    # Setup start values
+    n_start = np.copy(n_init)
+    k_start = np.copy(k_init)
 
-    # Setup arrays for start values
-    if tracking:
-        n_start = np.full_like(omega, np.nan)
-        k_start = np.full_like(omega, np.nan)
-        n_start[0], k_start[0] = n_init[0], k_init[0]
-    else:
-        n_start, k_start = n_init, k_init
-
-    # Setup arrays for saving result
+    # Output arrays
     n_optimal = np.full_like(omega, np.nan)
     k_optimal = np.full_like(omega, np.nan)
 
     for idx in range(len(omega)):
-        # Values at the current iteration
         omega_i = omega[idx]
-        H_meas_i = H_measured[idx]
 
-        # Check if tracking is true, reusing previous solution for next start value
-        if tracking and idx > 0:
-            if n_bounds[0] < result.x[0] < n_bounds[1]:
+        # Tracking: update start from previous result
+        if config.tracking and idx > 0:
+            if config.n_bounds[0] <= result.x[0] <= config.n_bounds[1]:
                 n_start[idx] = result.x[0]
             else:
-                n_start[idx] = n_init[idx]
                 logger.warning(f"Idx: {idx} of {len(omega)} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
-                               f"Tracking active but last result n={result.x[0]} was "
-                               f"outside boundaries [{n_bounds[0]:.2f}, {n_bounds[1]:.2f}], "
-                               f"using instead analytical result {n_init[idx]:.2f} as start value.")
-
-            if k_bounds[0] < result.x[1] < k_bounds[1]:
+                               f"Tracking active but last result n={result.x[0]:.2f} was outside bounds, "
+                               f"using analytical value {n_init[idx]:.2f}.")
+            if config.k_bounds[0] <= result.x[1] <= config.k_bounds[1]:
                 k_start[idx] = result.x[1]
             else:
-                k_start[idx] = k_init[idx]
                 logger.warning(f"Idx: {idx} of {len(omega)} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
-                               f"Tracking active but last result k={result.x[1]} was "
-                               f"outside boundaries [{k_bounds[0]:.2f}, {k_bounds[1]:.2f}], "
-                               f"using instead analytical result {k_init[idx]:.2f} as start value.")
+                               f"Tracking active but last result k={result.x[1]:.4f} was outside bounds, "
+                               f"using analytical value {k_init[idx]:.4f}.")
 
-        n_i = n_start[idx]
-        k_i = k_start[idx]
+        n_i, k_i = n_start[idx], k_start[idx]
 
-        # Ensure initial values are within bounds
-        if np.isnan(n_i) or n_i < n_bounds[0] or n_i > n_bounds[1]:
-            n_i = 0.5 * (n_bounds[0] + n_bounds[1])  # Midpoint fallback
-            logger.debug(f"Idx {idx}: n_init invalid, using fallback {n_i:.2f}")
-        if np.isnan(k_i) or k_i < k_bounds[0] or k_i > k_bounds[1]:
-            k_i = 0.01  # Small positive fallback
-            logger.debug(f"Idx {idx}: k_init invalid, using fallback {k_i:.2f}")
+        # Fallback for invalid values
+        if np.isnan(n_i) or not (config.n_bounds[0] < n_i < config.n_bounds[1]):
+            n_i = 0.5 * (config.n_bounds[0] + config.n_bounds[1])
+            logger.debug(f"Idx {idx}: n_start invalid, using midpoint fallback {n_i:.2f}")
+        if np.isnan(k_i) or not (config.k_bounds[0] < k_i < config.k_bounds[1]):
+            k_i = 0.01
+            logger.debug(f"Idx {idx}: k_start invalid, using fallback {k_i:.4f}")
 
-        # In-line objective function to reduce number of parameters
         def objective(x):
-            n, k = x
-            H_model_i = transfer_function(omega_i, n, k)
-            return error_func(H_meas_i, H_model_i)
+            if d is None:
+                H_model_i = transfer_function(omega_i, x[0], x[1])
+            else:
+                H_model_i = transfer_function(omega_i, x[0], x[1], d)
+            return error_func(H_measured[idx], H_model_i)
 
-        # Search for optimal n and k for given parameter (values, error function, algorithm)
-        result = minimize(objective,
-                          x0=(n_i, k_i),
-                          method=optimizer,
-                          bounds=((n_bounds[0], n_bounds[1]),
-                                  (k_bounds[0], k_bounds[1])))
-        n_optimal[idx] = result.x[0]
-        k_optimal[idx] = result.x[1]
+        result = minimize(objective, x0=(n_i, k_i), method=config.optimizer,
+                          bounds=(config.n_bounds, config.k_bounds))
+        n_optimal[idx], k_optimal[idx] = result.x
 
-        if np.isclose(result.x[0], n_bounds[0]) or np.isclose(result.x[0], n_bounds[1]):
-            _log_boundary_warning(idx, len(omega), omega_i, "n", result.x[0], n_bounds)
-        if np.isclose(result.x[1], k_bounds[0]) or np.isclose(result.x[1], k_bounds[1]):
-            _log_boundary_warning(idx, len(omega), omega_i, "k", result.x[1], k_bounds)
+        # Boundary warnings - only warn for concerning cases
+        # n at either bound is concerning
+        if np.isclose(result.x[0], config.n_bounds[0]) or np.isclose(result.x[0], config.n_bounds[1]):
+            _log_boundary_warning(idx, len(omega), omega_i, "n", result.x[0], config.n_bounds)
+        # k at upper bound is concerning; k=0 (lower bound) is normal for transparent materials
+        if np.isclose(result.x[1], config.k_bounds[1]) and not np.isinf(config.k_bounds[1]):
+            _log_boundary_warning(idx, len(omega), omega_i, "k", result.x[1], config.k_bounds)
+
+    return n_optimal, k_optimal, freq_mask
+
+
+def optimize_refractive_index(
+    data: THzData,
+    layer_stack: LayerStack | None = None,
+    max_echoes: int = 5,
+    config: OptimizationConfig | None = None,
+) -> THzData:
+    """
+    Uses numerical optimization to find n and k values across frequency range
+    by minimizing the error between measured and modeled transfer function.
+
+    Parameters
+    ----------
+    data : THzData
+        Data object. Must have windowed (with freq_range) and initial populated.
+    layer_stack : LayerStack | None
+        Layer stack to optimize. Default None creates single-layer from data.thickness.
+    max_echoes : int
+        Maximum echoes for multi-layer mode. For single-layer, uses data.echoes.n_echoes.
+    config : OptimizationConfig | None
+        Optimization settings. Uses defaults if None.
+
+    Returns
+    -------
+    THzData
+        Data with optimized field populated.
+    """
+    if config is None:
+        config = OptimizationConfig()
+
+    # Input validation
+    if not isinstance(data, THzData):
+        raise ValueError("Provided data is not of the type THzData.")
+    if data.windowed is None or data.windowed.freq_range is None:
+        raise ValueError("Data missing windowed data with freq_range. Run window() and calculate_fft() first.")
+    if data.initial is None:
+        raise ValueError("Data missing initial values. Run get_initial_refractive_index() first.")
+    if config.error_function not in ERROR_FUNCTIONS:
+        raise ValueError(f"Unknown error function '{config.error_function}'. "
+                         f"Available: {list(ERROR_FUNCTIONS.keys())}")
+
+    # Auto-create LayerStack if not provided (single-layer mode)
+    if layer_stack is None:
+        if data.thickness is None or np.isnan(data.thickness.value):
+            raise ValueError("Data missing thickness. Run extract_thickness() first.")
+        if data.echoes is None:
+            raise ValueError("Data missing echo analysis. Run analyze_echoes() first.")
+        layer_stack = LayerStack(layers=[
+            Layer("sample", thickness=data.thickness.value)
+        ])
+        n_echoes_to_use = data.echoes.n_echoes
+    else:
+        if not validate_layer_stack(layer_stack):
+            raise ValueError("Invalid LayerStack configuration.")
+        n_echoes_to_use = max_echoes
+
+    # Build transfer function
+    time_cutoff = data.windowed.time[-1] - data.windowed.time[np.argmax(np.abs(data.windowed.sam_time_signal))]
+    builder_config = PathBuilderConfig(max_echoes=n_echoes_to_use, time_cutoff=time_cutoff)
+    builder = PathBuilder(layer_stack, builder_config)
+    builder.build_paths()
+    transfer_function = builder.build_transfer_function()
+
+    # Run optimization loop
+    n_optimal, k_optimal, freq_mask = _optimize_nk_loop(data, transfer_function, d=None, config=config)
 
     # Store result - full arrays with NaN outside valid range
     n_full = np.full(len(data.windowed.frequency), np.nan)
@@ -324,20 +338,22 @@ def optimize_refractive_index(
     n_full[freq_mask] = n_optimal
     k_full[freq_mask] = k_optimal
 
-    data_optimized = OptimizedResult(n=n_full,
-                                     k=k_full,
-                                     alpha=0.01 * 2 * data.windowed.circular_frequency * k_full / c,
-                                     n_echoes=n_echoes_to_use,
-                                     error_function=error_function,
-                                     optimization_algorithm=optimizer)
+    data_optimized = OptimizedResult(
+        n=n_full,
+        k=k_full,
+        alpha=0.01 * 2 * data.windowed.circular_frequency * k_full / c,
+        n_echoes=n_echoes_to_use,
+        error_function=config.error_function,
+        optimization_algorithm=config.optimizer
+    )
 
-    data = THzData(raw=data.raw,
-                   cut=data.cut,
-                   interpolated=data.interpolated,
-                   echoes=data.echoes,
-                   windowed=data.windowed,
-                   thickness=data.thickness,
-                   initial=data.initial,
-                   optimized=data_optimized,
-                   )
-    return data
+    return THzData(
+        raw=data.raw,
+        cut=data.cut,
+        interpolated=data.interpolated,
+        echoes=data.echoes,
+        windowed=data.windowed,
+        thickness=data.thickness,
+        initial=data.initial,
+        optimized=data_optimized,
+    )

@@ -252,7 +252,20 @@ class PathBuilder:
         expr = expr.subs(c_sym, c_0)
 
         # Calculate total sample thickness for reference correction
-        d_total = sum(layer.thickness for layer in self._layers if layer is not None and layer.thickness > 0)
+        d_total = 0
+        has_parametric_thickness = False
+
+        for layer in self._layers:
+            if layer is None:
+                continue
+            if layer.is_solve and layer.thickness is None:
+                has_parametric_thickness = True
+            elif layer.thickness is not None and layer.thickness > 0:
+                d_total += layer.thickness
+
+        if has_parametric_thickness:
+            # Single layer with unknown thickness: d_total becomes symbolic
+            d_total = _get_symbol("d_solve")
 
         # Convert absolute to relative transfer function
         # H_measured = E_sample / E_reference

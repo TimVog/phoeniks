@@ -5,8 +5,9 @@ from scipy.optimize import minimize, brentq
 from scipy.constants import c
 from matplotlib.ticker import EngFormatter
 
-from ..types import THzData, ThicknessResult
-from ..utils.analytical import compute_initial_nk
+from ..types import THzData, ThicknessResult, LayerStack, Layer
+from ..extraction.path_builder import PathBuilder, PathBuilderConfig
+from ..extraction.optimization import _optimize_nk_loop, OptimizationConfig
 from ..utils.signal import find_time_delay
 from ..extraction.transfer_function import transfer_function
 
@@ -48,92 +49,83 @@ def _compute_total_variation(n: np.ndarray,
         raise ValueError(f"order must be 1 or 2, got {order}")
 
 
-def tv_analytical(data: THzData,
-                       d_initial: float,
-                       freq_start: float = 0.24e12,
-                       freq_end: float = 1.4e12,
-                       tolerance: float = 1e-7,
-                       n_0: float = 1.00027,
-                       correct_phase: bool = True) -> THzData:
-    """
-    tv_analytical is a local thickness extraction algorithm from THz-TDS data.
-    By measuring the introduced oscillation when providing the wrong thickness,
-    one can vary the thickness to minimize these artifacts, leading to the true thickness of the sample.
-
-    Analytical implementation of Dorney's total variation method, constructed during the development of phoeniks.
-    Uses internal analytical formula for phase extraction, makes iterative downhill optimization no longer necessary.
-    Uses Nelder-Mead optimization algorithm, only few different thicknesses have to be tried before finding local solution.
+def tv_pathbuilder(
+    data: THzData,
+    d_initial: float,
+    tolerance: float = 1e-7,
+    config: OptimizationConfig | None = None,
+) -> THzData:
+    """TV thickness extraction using FP-aware transfer function.
 
     Parameters
     ----------
-    data: THzData
-        Data with windowed field populated (needs FFT results)
-    d_initial: float
-        User provided initial thickness in (m). Must be provided since this is a local optimization algorithm.
-    freq_start: float
-        Start frequency of the evaluate frequency range to measure total variation in (Hz). Default is 0.24 THz.
-    freq_end: float
-        End frequency of the evaluate frequency range to measure total variation in (Hz). Default is 1.4 THz.
-    tolerance: float
-        Tolerance of the optimization algorithm (stop condition) in (m). Default is 100 nm.
-    n_0: float
-        Refractive index of air/vacuum which was before at the sample's position. Default is 1.00027.
-    correct_phase: bool
-        Especially for large optical thickness, the extracted phase can show 1/x behavior.
-        When true, this gets automatically corrected. Default is true.
-
+    data : THzData
+        Must have windowed (with freq_range), initial, and echoes populated.
+    d_initial : float
+        Initial thickness guess in (m).
+    tolerance : float
+        Nelder-Mead convergence tolerance in (m). Default 100 nm.
+    config : OptimizationConfig | None
+        Optimization settings for n,k extraction. Uses defaults if None.
 
     Returns
     -------
-        THzData
-            Data with thickness field populated.
+    THzData
+        Data with thickness field populated.
     """
-    # Validate input
-    if data.windowed is None or data.windowed.measured_transfer_function is None:
-        raise ValueError("Data must have FFT computed. Run calculate_fft() first.")
-    omega = data.windowed.circular_frequency
-    frequency = data.windowed.frequency
-    freq_mask = (frequency >= freq_start) & (frequency <= freq_end)
-    if np.sum(freq_mask) < 10:
-        logger.warning("Frequency range too narrow for reliable TV calculation.")
-    H = data.windowed.measured_transfer_function
-    def objective(d):
-        n, k, _ = compute_initial_nk(omega, d[0], H, n_0, correct_phase, (freq_start, freq_end))
-        return _compute_total_variation(n, k, freq_mask)
-    result = minimize(objective,
-                      x0=np.array([d_initial]),
-                      options={"initial_simplex": np.array([[d_initial], [d_initial + 5e-6]])},
-                      method="Nelder-Mead",
-                      tol=tolerance)
+    # Validation
+    if data.windowed is None or data.windowed.freq_range is None:
+        raise ValueError("Data missing windowed data. Run window() and calculate_fft() first.")
+    if data.initial is None:
+        raise ValueError("Data missing initial values. Run get_initial_refractive_index() first.")
+    if data.echoes is None:
+        raise ValueError("Data missing echo analysis. Run analyze_echoes() first.")
+
+    # Build transfer function with parametric thickness
+    layer_stack = LayerStack([Layer("sample", thickness=None, material="solve")])
+    builder_config = PathBuilderConfig(max_echoes=data.echoes.n_echoes)
+    builder = PathBuilder(layer_stack, builder_config)
+    builder.build_paths()
+    H_model = builder.build_transfer_function()
+
+    logger.info(f"Starting tv_pathbuilder with d_initial={EngFormatter('m')(d_initial)}")
+
+    iteration_count = [0]  # Mutable container for closure
+
+    def tv_objective(d_arr):
+        d = d_arr[0]
+        iteration_count[0] += 1
+        n_opt, k_opt, freq_mask = _optimize_nk_loop(data, H_model, d=d, config=config)
+        tv = _compute_total_variation(n_opt, k_opt, np.ones(len(n_opt), dtype=bool))
+        logger.info(f"Iteration {iteration_count[0]}: d={EngFormatter('m')(d)}, TV={tv:.4f}")
+        return tv
+
+    result = minimize(
+        tv_objective,
+        x0=[d_initial],
+        method="Nelder-Mead",
+        tol=tolerance,
+        options={"initial_simplex": [[d_initial], [d_initial + 5e-6]]}
+    )
+
     if result.success:
         d_final = result.x[0]
-        logger.info(f"Found solution with tv_analytical. "
-                    f"Initial: {EngFormatter('m')(d_initial)}, Optimized: {EngFormatter('m')(d_final)}")
-        thickness_result = ThicknessResult(value=d_final, method="tv_analytical")
-        return THzData(
-            raw=data.raw,
-            cut=data.cut,
-            interpolated=data.interpolated,
-            echoes=data.echoes,
-            windowed=data.windowed,
-            thickness=thickness_result,
-            initial=data.initial,
-            optimized=data.optimized,
-        )
+        logger.info(f"tv_pathbuilder converged: {EngFormatter('m')(d_initial)} -> {EngFormatter('m')(d_final)}")
+        thickness_result = ThicknessResult(value=d_final, method="tv_pathbuilder")
     else:
-        logger.warning(f"Finding thickness with tv_analytical failed. "
-                       f"Initial guess was: {EngFormatter('m')(d_initial)}")
-        thickness_result = ThicknessResult(value=np.nan, method="tv_analytical")
-        return THzData(
-            raw=data.raw,
-            cut=data.cut,
-            interpolated=data.interpolated,
-            echoes=data.echoes,
-            windowed=data.windowed,
-            thickness=thickness_result,
-            initial=data.initial,
-            optimized=data.optimized,
-        )
+        logger.warning(f"tv_pathbuilder failed to converge. Initial: {EngFormatter('m')(d_initial)}")
+        thickness_result = ThicknessResult(value=np.nan, method="tv_pathbuilder")
+
+    return THzData(
+        raw=data.raw,
+        cut=data.cut,
+        interpolated=data.interpolated,
+        echoes=data.echoes,
+        windowed=data.windowed,
+        thickness=thickness_result,
+        initial=data.initial,
+        optimized=data.optimized,
+    )
 
 
 def _dorney_initialize_nk(time: np.ndarray,
