@@ -120,6 +120,7 @@ def window(
         ref_spectrum=None,
         sam_spectrum=None,
         measured_transfer_function=None,
+        freq_range=None,
     )
     return THzData(
         raw=data.raw,

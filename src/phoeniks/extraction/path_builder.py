@@ -274,8 +274,12 @@ class PathBuilder:
             if layer.is_solve:
                 # Replace refractive index of specific layer(s) with placeholder
                 expr = expr.subs(_get_symbol(f"n_{i}"), n_solve - 1j * k_solve)
-                # Substitute known thickness for layer to be solved
-                expr = expr.subs(_get_symbol(f"d_{i}"), layer.thickness)
+                # Substitute known thickness for layer to be solved, otherwise rename to d_solve
+                if layer.thickness is not None:
+                    expr = expr.subs(_get_symbol(f"d_{i}"), layer.thickness)
+                else:
+
+                    expr = expr.subs(_get_symbol(f"d_{i}"), _get_symbol("d_solve"))
             else:
                 expr = expr.subs(_get_symbol(f"n_{i}"), layer.n_estimate - 1j * layer.k_estimate)
                 expr = expr.subs(_get_symbol(f"d_{i}"), layer.thickness)
@@ -283,8 +287,11 @@ class PathBuilder:
         logger.debug(f"After substitution, free symbols: {expr.free_symbols}")
 
         # Create callable
-        func = sp.lambdify([omega_sym, n_solve, k_solve], expr, modules='numpy')
-
+        d_solve = _get_symbol("d_solve")
+        if d_solve in expr.free_symbols:
+            func = sp.lambdify([omega_sym, n_solve, k_solve, d_solve], expr, modules='numpy')
+        else:
+            func = sp.lambdify([omega_sym, n_solve, k_solve], expr, modules='numpy')
         return func
 
 if __name__ == "__main__":

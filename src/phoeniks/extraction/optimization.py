@@ -9,7 +9,6 @@ from ..types import THzData, OptimizedResult, LayerStack, Layer
 from .error_functions import duvillaret, zhou
 from .path_builder import PathBuilder, PathBuilderConfig
 from ..utils.validation import validate_layer_stack
-from ..utils.signal import detect_frequency_band
 
 logger = logging.getLogger(__name__)
 
@@ -230,11 +229,8 @@ def optimize_refractive_index(
 
     # Determine frequency range
     if freq_range is None:
-        # Auto-detect from signal
-        freq_range = detect_frequency_band(
-            data.windowed.frequency,
-            data.windowed.sam_spectrum
-        )
+        # Auto-detect from sample signal
+        freq_range = data.windowed.freq_range
 
     # Create mask for valid frequencies
     freq = data.windowed.frequency

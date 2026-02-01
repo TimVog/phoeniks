@@ -75,12 +75,17 @@ class Reflection(PathElement):
 class Propagation(PathElement):
     """Propagation through a layer."""
 
-    def __init__(self, layer_index: int, n: complex, thickness: float, omega_for_pruning: float):
+    def __init__(self, layer_index: int, n: complex, thickness: float | None, omega_for_pruning: float):
         super().__init__()
         self.layer_index = layer_index
         self.thickness = thickness
-        self.amplitude = np.abs(np.exp(-1j * omega_for_pruning * thickness * n / c_0))
-        self.duration = n.real * thickness / c_0
+        # Unknown thickness: skip amplitude/time pruning for this layer
+        if thickness is None:
+            self.amplitude = 1.0
+            self.duration = 0.0
+        else:
+            self.amplitude = np.abs(np.exp(-1j * omega_for_pruning * thickness * n / c_0))
+            self.duration = n.real * thickness / c_0
 
     def get_equation(self) -> sp.Expr:
         omega = _get_symbol("omega")

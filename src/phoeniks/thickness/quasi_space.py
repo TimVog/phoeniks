@@ -14,7 +14,6 @@ from scipy.constants import c
 from phoeniks.types import THzData, ThicknessResult
 from phoeniks.thickness.common import calculate_physical_constraints
 from phoeniks.utils.analytical import compute_initial_nk
-from phoeniks.utils.signal import detect_frequency_band
 
 logger = logging.getLogger(__name__)
 
@@ -293,8 +292,8 @@ def extract_thickness_quasi_space(
     ref_signal = data.windowed.ref_time_signal
     sam_signal = data.windowed.sam_time_signal
 
-    # Step 1: Detect usable frequency band
-    freq_start, freq_end = detect_frequency_band(frequency, data.windowed.sam_spectrum)
+    # Step 1: Read out usable frequency band
+    freq_start, freq_end = data.windowed.freq_range
 
     # Step 2: Calculate physical constraints for quasi-space window
     min_quasi_time, max_quasi_time, delta_time = calculate_physical_constraints(

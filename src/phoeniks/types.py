@@ -47,6 +47,8 @@ class InterpolatedData:
         Sample spectrum (interpolated), y-axis values (complex) in frequency domain (V)
     measured_transfer_function : np.ndarray | None
         Measured transfer function (H = sam / ref), y-axis values (complex) in frequency domain
+    freq_range : tuple[float, float] | None
+        Frequency range of sample's amplitude in frequency domain above the noise floor, start and end frequency in (Hz)
     """
     time: np.ndarray
     ref_time_signal: np.ndarray
@@ -56,6 +58,7 @@ class InterpolatedData:
     ref_spectrum: np.ndarray | None = None
     sam_spectrum: np.ndarray | None = None
     measured_transfer_function: np.ndarray | None = None
+    freq_range: tuple[float, float] | None = None
 
 
 @dataclass

@@ -142,7 +142,9 @@ def _dorney_initialize_nk(time: np.ndarray,
                           omega: np.ndarray,
                           H: np.ndarray,
                           n_echoes: int | str,
-                          d_guess: float, n_0: float = 1.00027, k_max: float = 0.5) -> tuple[float, float, float]:
+                          d_guess: float,
+                          n_0: float = 1.00027,
+                          k_max: float = 0.5) -> tuple[float, float, float]:
     """Returns estimate on the average refractive index by checking for the peak of the impulse response in time domain.
 
     Parameters
@@ -168,8 +170,6 @@ def _dorney_initialize_nk(time: np.ndarray,
         n_initial (Initial real part of the refractive index)
         k_initial (Initial imaginary part of the refractive index)
         delta_time (Time difference of main pulse in ref and sam, derived from impulse response in (s).)
-        :param ref:
-        :param sam:
     """
     K_STEP = 0.01
     # Delta time from impulse response (somehow) did now work, use classic way in time domain
