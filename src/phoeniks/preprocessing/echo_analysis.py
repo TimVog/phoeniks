@@ -443,6 +443,7 @@ def  analyze_echoes(
         window_end_suggestion = last_echo_time + extended_margin
         n_echoes = all_echoes["n_echoes"]
     else:
+        n_echoes = 0
         # If no peak detected, suggest window end after main pulse
         window_end_suggestion = sam_peak_time + extended_margin
     data_echoes = EchoAnalysisResult(has_echo=echo_result["has_echo"],

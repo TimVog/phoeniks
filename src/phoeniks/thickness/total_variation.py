@@ -7,13 +7,16 @@ from matplotlib.ticker import EngFormatter
 
 from ..types import THzData, ThicknessResult
 from ..utils.analytical import compute_initial_nk
+from ..utils.signal import find_time_delay
 from ..extraction.transfer_function import transfer_function
 
 logger = logging.getLogger(__name__)
 
+
 def _compute_total_variation(n: np.ndarray,
                              k: np.ndarray,
-                             freq_mask: np.ndarray) -> float:
+                             freq_mask: np.ndarray,
+                             order: int = 1) -> float:
     """
     Calculates the total variation over a given (masked) frequency range.
 
@@ -25,15 +28,25 @@ def _compute_total_variation(n: np.ndarray,
         Imaginary part of the refractive index.
     freq_mask: np.ndarray
         Bool array masking the frequency range where the total variation should be calculated.
+    order: int
+        1 for standard TV (Dorney TV1), 2 for variation-of-variation (Dorney TV2).
 
     Returns
     -------
-        float
-            Amount of total variation in n and k for masked frequency range.
+    float
+        Total variation value.
     """
     n_masked = n[freq_mask]
     k_masked = k[freq_mask]
-    return np.sum(np.abs(n_masked[:-1] - n_masked[1:]) + np.abs(k_masked[:-1] - k_masked[1:]))
+    D = np.abs(np.diff(n_masked)) + np.abs(np.diff(k_masked))
+
+    if order == 1:
+        return np.sum(D)
+    elif order == 2:
+        return np.sum(np.abs(np.diff(D)))
+    else:
+        raise ValueError(f"order must be 1 or 2, got {order}")
+
 
 def tv_analytical(data: THzData,
                        d_initial: float,
@@ -124,12 +137,12 @@ def tv_analytical(data: THzData,
 
 
 def _dorney_initialize_nk(time: np.ndarray,
+                          ref: np.ndarray,
+                          sam: np.ndarray,
                           omega: np.ndarray,
                           H: np.ndarray,
                           n_echoes: int | str,
-                          d_guess: float,
-                          n_0: float = 1.00027,
-                          k_max: float = 0.5) -> tuple[float, float, float]:
+                          d_guess: float, n_0: float = 1.00027, k_max: float = 0.5) -> tuple[float, float, float]:
     """Returns estimate on the average refractive index by checking for the peak of the impulse response in time domain.
 
     Parameters
@@ -155,20 +168,30 @@ def _dorney_initialize_nk(time: np.ndarray,
         n_initial (Initial real part of the refractive index)
         k_initial (Initial imaginary part of the refractive index)
         delta_time (Time difference of main pulse in ref and sam, derived from impulse response in (s).)
+        :param ref:
+        :param sam:
     """
     K_STEP = 0.01
+    # Delta time from impulse response (somehow) did now work, use classic way in time domain
     # We have to specify the number of points used for the FFT to recover the original time axis,
     # otherwise the time axis would be longer due to the added zero-padding,
     # which is not bringing any benefit for finding the peak in the impulse response
-    H_time_domain = np.fft.irfft(H, n=len(time))
-    delta_time = time[np.argmax(np.abs(H_time_domain))]
+    # H_time_domain = np.fft.irfft(H, n=len(time))
+    # Create proper time axis for irfft output (starts at 0!)
+    # dt = time[1] - time[0]
+    # t_irfft = np.arange(len(H_time_domain)) * dt
+    # delta_time = t_irfft[np.argmax(np.abs(H_time_domain))]
+    delta_time, _, _ = find_time_delay(time, ref, sam)
     n_initial = (delta_time * c / d_guess) + n_0
 
     k_initial = 0.0
-    H_model_abs = np.abs(transfer_function(n_initial, k_initial, d_guess, omega, n_echoes, n_0))
+    n_array = np.full_like(omega, n_initial)
+    k_array = np.full_like(omega, k_initial)
+    H_model_abs = np.abs(transfer_function(n_array, k_array, d_guess, omega, n_echoes, n_0))
     while np.all(H_model_abs >= np.abs(H)) and k_initial < k_max:
         k_initial += K_STEP
-        H_model_abs = np.abs(transfer_function(n_initial, k_initial, d_guess, omega, n_echoes, n_0))
+        k_array = np.full_like(omega, k_initial)
+        H_model_abs = np.abs(transfer_function(n_array, k_array, d_guess, omega, n_echoes, n_0))
     return n_initial, k_initial, delta_time
 
 def _dorney_gradient_descent(omega: np.ndarray,
@@ -178,7 +201,7 @@ def _dorney_gradient_descent(omega: np.ndarray,
                              k_initial: float,
                              n_echoes: int | str,
                              n_0: float = 1.00027,
-                             epsilon: float = 0.01,
+                             epsilon: float = 0.001,
                              max_iter: int = 100) -> tuple[np.ndarray, np.ndarray]:
     """
     Iterative gradient descent to find n(omega) and k(omega).
@@ -223,9 +246,11 @@ def _dorney_gradient_descent(omega: np.ndarray,
         # Compute model for current n(omega), k(omega)
         H_model = transfer_function(n, k, d_guess, omega, n_echoes, n_0)
         phase_model = np.unwrap(np.angle(H_model))
-        # Errors
-        magnitude_error = H_meas_abs - np.abs(H_model)
+
+        # Errors (use log for magnitude to handle FP oscillations better)
+        magnitude_error = np.log(H_meas_abs) - np.log(np.abs(H_model))  # CHANGED: log scale
         phase_error = phase_meas - phase_model
+
         # Total error for convergence
         total_error = np.sum(np.abs(magnitude_error) + np.abs(phase_error))
         logger.debug(f"i:{iteration:3d}\tTotal error: {total_error:.3E}")
@@ -237,10 +262,18 @@ def _dorney_gradient_descent(omega: np.ndarray,
         prev_error = total_error
 
         # Update (for each frequency in the array)
-        n = n + epsilon * phase_error
-        k = k + epsilon * magnitude_error
+        # Earlier error had plus instead of minus
+        n = n - epsilon * phase_error
+        k = k - epsilon * magnitude_error
+
+        # ADDED: Constrain k to be non-negative (physical)
+        #k = np.maximum(k, 0.0)
+
+        # ADDED: Constrain n to be > 1 (physical for most materials)
+        n = np.maximum(n, 1.001)
+
     if iteration == max_iter - 1:
-        logger.warning(f"Exhausted max_itr={max_iter} during gradient descent.")
+        logger.warning(f"Exhausted max_iter={max_iter} during gradient descent.")
 
     return n, k
 
@@ -309,7 +342,7 @@ def tv_dorney(data: THzData,
     omega = data.windowed.circular_frequency
     H = data.windowed.measured_transfer_function
     n_echoes = data.echoes.n_echoes
-    n_initial, k_initial, delta_time = _dorney_initialize_nk(time, omega, H, n_echoes, d_guess, n_0, k_max)
+    n_initial, k_initial, delta_time = _dorney_initialize_nk(time, data.windowed.ref_time_signal, data.windowed.sam_time_signal, omega, H, n_echoes, d_guess, n_0, k_max)
     # Compute thickness bounds
     d_min = delta_time * c / (n_max - n_0)
     d_max = delta_time * c / (n_min - n_0)
@@ -322,7 +355,7 @@ def tv_dorney(data: THzData,
             logger.warning(f"Guessed thickness d={EngFormatter('m')(d_guess)} outside boundaries, "
                            f"set to d={EngFormatter('m')(d_max)}.")
             d_guess = d_max
-        n_initial, k_initial, delta_time = _dorney_initialize_nk(time, omega, H, n_echoes, d_guess, n_0,
+        n_initial, k_initial, delta_time = _dorney_initialize_nk(time, data.windowed.ref_time_signal, data.windowed.sam_time_signal, omega, H, n_echoes, d_guess, n_0,
                                                                  k_max)
     logger.info(f"Initial values for d={EngFormatter('m')(d_guess)}: n={n_initial:.2f}, k={k_initial:.2f}.")
     # Construct frequency mask
@@ -376,7 +409,10 @@ def tv_dorney(data: THzData,
 
 def _goumarre_extract_nk_single(omega: float,
                                 H_meas: complex,
-                                d: float) -> tuple[float, float]:
+                                d: float,
+                                n_min: float = 1.2,
+                                n_max: float = 8.0,
+                                phase_H: float | None = None) -> tuple[float, float]:
     """
     Extract n and k at a single frequency using Goumarre's method.
 
@@ -394,14 +430,19 @@ def _goumarre_extract_nk_single(omega: float,
     tuple[float, float]
         (n, k) at this frequency, or (nan, nan) if extraction fails
     """
+    # Use provided unwrapped phase, or fall back to wrapped
+    if phase_H is None:
+        phase_H = np.angle(H_meas)
     # Precompute constants
-    phase_H = np.angle(H_meas)
     H_abs = np.abs(H_meas)
     optical_delay = omega * d / c  # "optical length in delay" appears everywhere
 
     # 1. Compute phase bounds for n (Eq. 16-17)
-    n_min = 1 + (phase_H - np.pi) / optical_delay
-    n_max = 1 + (phase_H + np.pi) / optical_delay
+    # DOES NOT WORK due to wrapped phase
+    # n_min = 1 + (phase_H - np.pi) / optical_delay
+    # n_max = 1 + (phase_H + np.pi) / optical_delay
+    if n_min < 1.0:
+        n_min = 1.0
 
     # Ensure n_min < n_max and physical (n > 1)
     if n_min > n_max:
@@ -441,7 +482,8 @@ def _goumarre_extract_nk_single(omega: float,
         atan2_y = R_sa**2 * X * np.sin(phase_term)
         atan2_x = 1 - R_sa**2 * X * np.cos(phase_term)
 
-        return phase_H - (n - 1) * optical_delay - np.arctan2(atan2_y, atan2_x)
+        # Earlier error (wrong sign!): phase_H - (n - 1) * optical_delay - np.arctan2(atan2_y, atan2_x)
+        return phase_H + (n - 1) * optical_delay - np.arctan2(atan2_y, atan2_x)
 
     # 4. Root-find: solve delta_phi(n) = 0
     try:
@@ -467,14 +509,17 @@ def _goumarre_extract_nk_single(omega: float,
 
 def _goumarre_extract_nk(omega: np.ndarray,
                          H_meas: np.ndarray,
-                         d: float) -> tuple[np.ndarray, np.ndarray]:
+                         d: float,
+                         n_min: float = 1.2,
+                         n_max: float = 8.0)-> tuple[np.ndarray, np.ndarray]:
     n = np.full(len(omega), np.nan, dtype=float)
     k = np.full(len(omega), np.nan, dtype=float)
-    for i, (w, H) in enumerate(zip(omega, H_meas)):
-        n[i], k[i] = _goumarre_extract_nk_single(w, H, d)
-    n_failed = np.sum(np.isnan(n))
-    if n_failed > 0:
-        logger.debug(f"Goumarre extraction: {n_failed}/{len(omega)} frequencies failed")
+
+    # Unwrap phase across the full spectrum BEFORE the loop
+    phase_unwrapped = np.unwrap(np.angle(H_meas))
+
+    for i, (w, H, phase_i) in enumerate(zip(omega, H_meas, phase_unwrapped)):
+        n[i], k[i] = _goumarre_extract_nk_single(w, H, d, n_min, n_max, phase_i)
     return n, k
 
 def tv_goumarre(data: THzData,
@@ -557,16 +602,24 @@ def tv_goumarre(data: THzData,
         logger.warning("Frequency range too narrow for reliable TV calculation.")
     H_mask = H[freq_mask]
     omega_mask = omega[freq_mask]
+    # Track failures across iterations (for final summary)
+    _iteration_count = [0]  # Using list to allow mutation in nested function
+    _last_nan_count = [0]
 
-    # Optimize thickness
     def objective(d):
-        n, k = _goumarre_extract_nk(omega_mask, H_mask, d[0])
+        _iteration_count[0] += 1
+        n, k = _goumarre_extract_nk(omega_mask, H_mask, d[0], n_min, n_max)
         valid = ~(np.isnan(n) | np.isnan(k))
+        nan_count = np.sum(~valid)
+        _last_nan_count[0] = nan_count
+
         if np.sum(valid) < 10:
-            logger.warning(f"Too many NaN values ({np.sum(~valid)}/{len(n)}) at d={EngFormatter('m')(d[0])}")
-            return np.inf  # Penalty for bad thickness guess
-        logger.info(f"Optimizing thickness:\t{EngFormatter('m')(d[0])}\t"
-                    f"n_mean={np.nanmean(n):.2f}\tk_mean={np.nanmean(k):.2f}")
+            # Only log first occurrence at DEBUG level
+            if _iteration_count[0] <= 3:
+                logger.debug(
+                    f"Iteration {_iteration_count[0]}: {nan_count}/{len(n)} NaN values at d={d[0] * 1e3:.4f} mm")
+            return np.inf
+
         return _compute_total_variation(n[valid], k[valid], np.ones(np.sum(valid), dtype=bool))
 
     result = minimize(objective,
@@ -574,6 +627,10 @@ def tv_goumarre(data: THzData,
                       options={"initial_simplex": np.array([[d_guess], [d_guess + 5e-6]])},
                       method="Nelder-Mead",
                       tol=tolerance)
+    # Log summary after optimization completes
+    if _last_nan_count[0] > len(omega_mask) * 0.5:
+        logger.warning(f"tv_goumarre: High NaN rate ({_last_nan_count[0]}/{len(omega_mask)}) - "
+                      f"likely phase unwrapping issue for this thickness range.")
     if result.success:
         d_final = result.x[0]
         logger.info(f"Found solution with tv_goumarre. "
