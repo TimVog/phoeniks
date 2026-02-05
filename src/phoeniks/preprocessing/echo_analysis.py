@@ -105,6 +105,9 @@ def _extract_first_echo(
 
     # Find peak in search window
     noise_floor = np.median(envelope_window)
+    if noise_floor < 1e-15:
+        return {"has_echo": False, "reason": "Noise floor effectively zero (masked region?)"}
+
     max_idx = np.argmax(envelope_window)
     max_amplitude = envelope_window[max_idx]
     max_time = time_window[max_idx]
@@ -342,6 +345,35 @@ def  analyze_echoes(
             "hence delta time should be positive.\n"
             "Did you inverse the time axis?"
         )
+
+    # Thin-sample detection: if the echo round-trip time fits within the pulse,
+    # echoes overlap with the main pulse and cannot be individually resolved.
+    thin_sample_factor = 2
+    if abs(delta_time) < thin_sample_factor * pulse_width:
+        logger.info(
+            f"Thin sample detected: delta_time={EngFormatter('s')(delta_time)} "
+            f"< {thin_sample_factor}x pulse_width={EngFormatter('s')(pulse_width)}. "
+            f"Echoes unresolvable, assuming n_echoes={max_echoes}."
+        )
+        extended_margin = mask_factor * pulse_width / 2
+        data_echoes = EchoAnalysisResult(
+            has_echo=True,
+            n_echoes=max_echoes,
+            echo_times=np.array([]),
+            echo_amplitudes=np.array([]),
+            window_start_suggestion=sam_peak_time - extended_margin,
+            window_end_suggestion=sam_peak_time + extended_margin,
+            n=None,
+            d=None,
+            alpha=None,
+        )
+        return THzData(
+            raw=data.raw,
+            cut=data.cut,
+            interpolated=data.interpolated,
+            echoes=data_echoes,
+        )
+
     # We extend the FWHM pulse width to mask also the wings of the main pulse in ref/sam.
     extended_margin = mask_factor * pulse_width / 2
     main_pulse_mask = (time >= sam_peak_time - extended_margin) & (

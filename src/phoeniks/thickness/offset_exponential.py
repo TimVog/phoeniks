@@ -1,51 +1,18 @@
 import logging
 
 import numpy as np
-from scipy.optimize import minimize, curve_fit
+from scipy.optimize import minimize_scalar, differential_evolution, curve_fit
 from scipy.constants import c
 from matplotlib.ticker import EngFormatter
 
 
-from ..types import THzData, ThicknessResult
-from ..utils.analytical import compute_initial_nk
+from ..types import THzData, ThicknessResult, Layer, LayerStack
+from ..utils.analytical import get_initial_refractive_index
+from ..extraction.optimization import _optimize_nk_loop, OptimizationConfig
+from ..extraction.path_builder import PathBuilder, PathBuilderConfig
 
 logger = logging.getLogger(__name__)
 
-
-def _estimate_oe_initial_params(omega_scaled: np.ndarray,
-                                data: np.ndarray)-> tuple[float, float, float]:
-    """Estimate initial parameters for OE function: f(ω) = a * exp(b * ω) + c
-
-    Parameters
-    ----------
-    omega_scaled : np.ndarray
-        Angular frequency array (already scaled for numerical stability)
-    data : np.ndarray
-        Data to fit (n or k values)
-
-    Returns
-    -------
-    tuple[float, float, float]
-        Initial guesses for (a, b, c)
-    """
-    # c: offset, slightly below minimum to give exponential room
-    data_min = np.min(data)
-    data_range = np.max(data) - data_min
-    c_init = data_min - 0.01 * data_min
-
-    # a: amplitude of variation above offset
-    a_init = np.mean(data) - c_init
-    if np.abs(a_init) < 1e-10:
-        a_init = 0.1  # Fallback for nearly constant data
-
-    # b: rate, scaled so exp(b * omega_max) doesn't explode
-    omega_range = omega_scaled[-1] - omega_scaled[0]
-    if omega_range > 0:
-        b_init = 1.0 / omega_range
-    else:
-        b_init = 0.0
-
-    return a_init, b_init, c_init
 
 def _oe_function(omega: np.ndarray,
                  a: float,
@@ -67,6 +34,75 @@ def _oe_function(omega: np.ndarray,
         ydata of the function of type float.
     """
     return a * np.exp(b * omega) + c
+
+
+class OEFitter:
+    """Two-stage OE fitter: DE on first call, curve_fit with warm start after.
+
+    Creates a stateful fitter that remembers the previous fit parameters.
+    First evaluation uses differential_evolution (robust global search).
+    Subsequent evaluations use curve_fit seeded with previous parameters
+    (fast local refinement). Falls back to DE if curve_fit fails.
+    """
+
+    def __init__(self, fit_k: bool = True):
+        self.fit_k = fit_k
+        self._params_n: np.ndarray | None = None
+        self._params_k: np.ndarray | None = None
+        self.de_calls: int = 0
+        self.cf_calls: int = 0
+
+    def __call__(self, n: np.ndarray, k: np.ndarray, omega: np.ndarray) -> float:
+        """Compute OE fitness (total RMSE) for given n, k, omega."""
+        omega_scaled = omega * 1e-12
+
+        self._params_n, rmse_n = self._fit_single(omega_scaled, n, self._params_n)
+
+        if self.fit_k:
+            self._params_k, rmse_k = self._fit_single(omega_scaled, k, self._params_k)
+            return rmse_n + rmse_k
+        return rmse_n
+
+    def _fit_single(self, omega_scaled: np.ndarray, data: np.ndarray,
+                    prev_params: np.ndarray | None) -> tuple[np.ndarray, float]:
+        """Fit OE to one dataset. DE if no previous params, curve_fit otherwise."""
+        bounds_lo = np.array([-10, -5, np.min(data) - 1])
+        bounds_hi = np.array([10, 5, np.max(data) + 1])
+
+        if prev_params is not None:
+            try:
+                p0 = np.clip(prev_params, bounds_lo, bounds_hi)
+                params, _ = curve_fit(_oe_function, omega_scaled, data,
+                                      p0=p0,
+                                      bounds=(bounds_lo, bounds_hi),
+                                      maxfev=2000)
+                rmse = np.sqrt(np.mean((_oe_function(omega_scaled, *params) - data) ** 2))
+                self.cf_calls += 1
+                return params, rmse
+            except RuntimeError:
+                logger.debug("curve_fit failed, falling back to DE")
+
+        def residual(p):
+            return np.mean((_oe_function(omega_scaled, *p) - data) ** 2)
+
+        de_bounds = list(zip(bounds_lo, bounds_hi))
+        result = differential_evolution(residual, bounds=de_bounds,
+                                        tol=1e-6, maxiter=500, seed=42)
+        params = result.x
+        rmse = np.sqrt(result.fun)
+        self.de_calls += 1
+        logger.debug(f"DE fit: a={params[0]:.4e}, b={params[1]:.4f}, c={params[2]:.6f}")
+        return params, rmse
+
+    @property
+    def params_n(self) -> np.ndarray | None:
+        """Last fit parameters for n: (a, b, c)."""
+        return self._params_n
+
+    @property
+    def params_k(self) -> np.ndarray | None:
+        """Last fit parameters for k: (a, b, c)."""
+        return self._params_k
 
 
 def _compute_oe_fitness(n: np.ndarray,
@@ -92,39 +128,24 @@ def _compute_oe_fitness(n: np.ndarray,
     -------
     float
         root mean square error between fit and data.
+
+    Notes
+    -----
+    Stateless convenience wrapper around OEFitter (always uses DE).
+    For repeated evaluations, use OEFitter directly for warm-start acceleration.
     """
-    # Scale omega for numerical stability in curve_fit
-    omega_scaled = omega * 1e-12
-    try:
-        p0_n = _estimate_oe_initial_params(omega_scaled, n)
-        popt_n, _ = curve_fit(_oe_function, omega_scaled, n, p0=p0_n)
-        rmse_n = np.sqrt(np.mean((_oe_function(omega_scaled, *popt_n) - n) ** 2))
-    except RuntimeError:
-        logger.debug("OE fit failed for n, returning inf")
-        return np.inf
-    if fit_k:
-        try:
-            p0_k = _estimate_oe_initial_params(omega_scaled, k)
-            popt_k, _ = curve_fit(_oe_function, omega_scaled, k, p0=p0_k)
-            rmse_k = np.sqrt(np.mean((_oe_function(omega_scaled, *popt_k) - k) ** 2))
-        except RuntimeError:
-            logger.debug("OE fit failed for k, returning inf")
-            return np.inf
-        rmse = rmse_n + rmse_k
-    else:
-        rmse = rmse_n
-    return rmse
+    fitter = OEFitter(fit_k=fit_k)
+    return fitter(n, k, omega)
 
 def oe_thickness(data: THzData,
                  d_guess: float,
-                 tolerance:float = 1e-7,
+                 tolerance: float = 1e-7,
                  n_min: float = 1.3,
                  n_max: float = 5.0,
+                 search_range: float = 0.10,
                  fit_k: bool = True,
-                 freq_start: float = 0.24e12,
-                 freq_end: float = 1.4e12,
-                 n_0: float = 1.00027,
-                 correct_phase: bool = True,
+                 freq_start: float | None = None,
+                 freq_end: float | None = None,
                  ) -> THzData:
     """
     Offset-exponential-based thickness extraction. Wrong thicknesses lead to inflection points in n and k,
@@ -132,10 +153,13 @@ def oe_thickness(data: THzData,
     which does not contain inflection points, to the extracted data and optimize for the lowest
     root mean square error (RMSE), we can find the optimal thickness.
 
+    Uses PathBuilder transfer function with TNC optimization to extract n,k at each trial
+    thickness. The echo-aware model provides sharp d-sensitivity within the search range.
+
     Parameters
     ----------
     data: THzData
-        Data with windowed field populated (needs FFT results).
+        Data with windowed field populated (needs FFT results and echo analysis).
     d_guess: float
         Initial thickness guess in (m).
     tolerance: float
@@ -144,18 +168,16 @@ def oe_thickness(data: THzData,
         Minimum expected refractive index. Default 1.3.
     n_max: float
         Maximum expected refractive index. Default 5.0.
+    search_range: float
+        Fractional search range around d_guess. Brent searches d_guess * (1 +- search_range).
+        Default 0.10 (+-10%).
     fit_k: bool
         If the imaginary refractive index should also be evaluated for RMSE.
         Set to False if material contains absorption peak in evaluated frequency range. Default is True.
-    freq_start: float
-        Start frequency for offset_exponential fitness evaluation in (Hz). Default is 0.24 THz.
-    freq_end: float
-        End frequency for offset_exponential fitness evaluation in (Hz). Default is 1.4 THz.
-    n_0: float
-        Refractive index of air which was before at the sample's position. Default is 1.00027.
-    correct_phase: bool
-        Especially for large optical thickness, the extracted phase can show 1/x behavior.
-        When true, this gets automatically corrected. Default is true.
+    freq_start: float | None
+        Start frequency for OE fitness evaluation in (Hz). Default None uses data.windowed.freq_range.
+    freq_end: float | None
+        End frequency for OE fitness evaluation in (Hz). Default None uses data.windowed.freq_range.
 
     Returns
     -------
@@ -172,39 +194,78 @@ def oe_thickness(data: THzData,
     # Validate input
     if data.windowed is None or data.windowed.measured_transfer_function is None:
         raise ValueError("Data must have FFT computed. Run calculate_fft() first.")
+    if data.echoes is None:
+        raise ValueError("Data missing echo analysis. Run analyze_echoes() first.")
+    if data.windowed.freq_range is None:
+        raise ValueError("Data missing freq_range. Run calculate_fft() first.")
+
+    if freq_start is None:
+        freq_start = data.windowed.freq_range[0]
+    if freq_end is None:
+        freq_end = data.windowed.freq_range[1]
+
     time = data.windowed.time
-    omega = data.windowed.circular_frequency
     frequency = data.windowed.frequency
-    freq_mask = (frequency >= freq_start) & (frequency <= freq_end)
-    if np.sum(freq_mask) < 10:
-        logger.warning("Frequency range too narrow for reliable offset_exponential calculation.")
-    H = data.windowed.measured_transfer_function
     delta_time = np.abs(time[np.argmax(np.abs(data.windowed.ref_time_signal))] -
                         time[np.argmax(np.abs(data.windowed.sam_time_signal))])
-    # Compute thickness bounds
-    d_min = delta_time * c / (n_max - 1)
-    d_max = delta_time * c / (n_min - 1)
+
+    # Compute thickness bounds: search_range around d_guess, clamped to physical limits
+    d_phys_min = delta_time * c / (n_max - 1)
+    d_phys_max = delta_time * c / (n_min - 1)
+    d_min = max(d_phys_min, d_guess * (1 - search_range))
+    d_max = min(d_phys_max, d_guess * (1 + search_range))
     if not d_min <= d_guess <= d_max:
-        if d_min > d_guess:
-            logger.warning(f"Guessed thickness d={EngFormatter('m')(d_guess)} outside boundaries, "
-                           f"set to d={EngFormatter('m')(d_min)}.")
-            d_guess = d_min
-        elif d_guess > d_max:
-            logger.warning(f"Guessed thickness d={EngFormatter('m')(d_guess)} outside boundaries, "
-                           f"set to d={EngFormatter('m')(d_max)}.")
-            d_guess = d_max
+        logger.warning(f"Guessed thickness d={EngFormatter('m')(d_guess)} outside physical boundaries "
+                       f"[{EngFormatter('m')(d_phys_min)}, {EngFormatter('m')(d_phys_max)}], "
+                       f"clamping to nearest bound.")
+        d_guess = np.clip(d_guess, d_phys_min, d_phys_max)
+        d_min = max(d_phys_min, d_guess * (1 - search_range))
+        d_max = min(d_phys_max, d_guess * (1 + search_range))
+
+    # Compute initial n,k at d_guess (TNC starting values)
+    data_with_initial = THzData(
+        raw=data.raw, cut=data.cut, interpolated=data.interpolated,
+        echoes=data.echoes, windowed=data.windowed,
+        thickness=ThicknessResult(value=d_guess, method="guess"),
+    )
+    data_with_initial = get_initial_refractive_index(data_with_initial)
+
+    # Build PathBuilder with thickness=None (d_solve mode)
+    layer_stack = LayerStack(layers=[Layer("sample", thickness=None, material="solve")])
+    n_echoes = data.echoes.n_echoes
+    time_cutoff = time[-1] - time[np.argmax(np.abs(data.windowed.sam_time_signal))]
+    builder = PathBuilder(layer_stack, PathBuilderConfig(max_echoes=n_echoes, time_cutoff=time_cutoff))
+    builder.build_paths()
+    transfer_function = builder.build_transfer_function()
+
+    # Physics-informed frequency decimation
+    nd_max = n_min / (n_min - 1) * delta_time * c
+    fp_period_hz = c / (2 * nd_max)
+    df = frequency[1] - frequency[0]
+    freq_step = max(1, int(fp_period_hz / df / 5))
+    opt_config = OptimizationConfig(freq_step=freq_step)
+
+    # OE objective using PathBuilder + TNC
+    freq_all = data.windowed.frequency
+    omega_all = data.windowed.circular_frequency
+    fitter = OEFitter(fit_k=fit_k)
 
     def objective(d):
-        n, k, _ = compute_initial_nk(omega, d[0], H, n_0, correct_phase, (freq_start, freq_end))
-        return _compute_oe_fitness(n[freq_mask], k[freq_mask], omega[freq_mask], fit_k)
+        n_opt, k_opt, tnc_mask = _optimize_nk_loop(
+            data_with_initial, transfer_function, d=d, config=opt_config
+        )
+        freq_tnc = freq_all[tnc_mask]
+        omega_tnc = omega_all[tnc_mask]
+        oe_mask = (freq_tnc >= freq_start) & (freq_tnc <= freq_end)
+        valid = oe_mask & ~np.isnan(n_opt) & ~np.isnan(k_opt)
+        if np.sum(valid) < 10:
+            return np.inf
+        return fitter(n_opt[valid], k_opt[valid], omega_tnc[valid])
 
-    result = minimize(objective,
-                      x0=np.array([d_guess]),
-                      options={"initial_simplex": np.array([[d_guess], [d_guess + 5e-6]])},
-                      method="Nelder-Mead",
-                      tol=tolerance)
+    result = minimize_scalar(objective, bounds=(d_min, d_max),
+                             method="bounded", options={"xatol": tolerance})
     if result.success:
-        d_final = result.x[0]
+        d_final = result.x
         logger.info(f"Found solution with offset_exponential. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="offset_exponential")

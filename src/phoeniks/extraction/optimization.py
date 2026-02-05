@@ -39,6 +39,7 @@ class OptimizationConfig:
     tracking: bool = True
     n_bounds: tuple[float, float] = (1.3, 5.0)
     k_bounds: tuple[float, float] = (0.0, np.inf)
+    freq_step: int = 1
 
 def _log_boundary_warning(idx, total, omega_i, name, value, bounds):
     logger.warning(f"Idx: {idx} of {total} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
@@ -199,6 +200,15 @@ def _optimize_nk_loop(
     freq_range = data.windowed.freq_range
     freq = data.windowed.frequency
     freq_mask = (freq >= freq_range[0]) & (freq <= freq_range[1])
+
+    # Frequency decimation (e.g. for OE thickness where full resolution isn't needed)
+    if config.freq_step > 1:
+        n_full = int(np.sum(freq_mask))
+        true_indices = np.where(freq_mask)[0][::config.freq_step]
+        freq_mask = np.zeros_like(freq_mask, dtype=bool)
+        freq_mask[true_indices] = True
+        logger.info(f"Frequency decimation: step={config.freq_step}, "
+                    f"{n_full} -> {len(true_indices)} points")
 
     # Extract masked arrays
     omega = data.windowed.circular_frequency[freq_mask]

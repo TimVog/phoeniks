@@ -255,7 +255,7 @@ def _dorney_gradient_descent(omega: np.ndarray,
     prev_error = np.inf
     for iteration in range(max_iter):
         # Compute model for current n(omega), k(omega)
-        H_model = np.array([H_model_func(omega[i], n[i], k[i]) for i in range(len(omega))])
+        H_model = H_model_func(omega, n, k)
         phase_model = np.unwrap(np.angle(H_model))
 
         # Errors (use log for magnitude to handle FP oscillations better)
