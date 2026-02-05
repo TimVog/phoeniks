@@ -1,7 +1,7 @@
 import logging
 
 import numpy as np
-from scipy.optimize import minimize, brentq
+from scipy.optimize import minimize, minimize_scalar, brentq
 from scipy.constants import c
 from matplotlib.ticker import EngFormatter
 
@@ -9,6 +9,7 @@ from ..types import THzData, ThicknessResult, LayerStack, Layer
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
 from ..extraction.optimization import _optimize_nk_loop, OptimizationConfig
 from ..utils.signal import find_time_delay
+from ..utils.analytical import get_initial_refractive_index
 
 logger = logging.getLogger(__name__)
 
@@ -50,69 +51,135 @@ def _compute_total_variation(n: np.ndarray,
 
 def tv_pathbuilder(
     data: THzData,
-    d_initial: float,
+    d_guess: float,
     tolerance: float = 1e-7,
+    n_min: float = 1.3,
+    n_max: float = 5.0,
+    search_range: float = 0.10,
+    freq_start: float | None = None,
+    freq_end: float | None = None,
     config: OptimizationConfig | None = None,
 ) -> THzData:
-    """TV thickness extraction using FP-aware transfer function.
+    """TV thickness extraction using FP-aware transfer function with Brent optimization.
+
+    Uses PathBuilder transfer function with TNC optimization to extract n,k at each trial
+    thickness, then minimizes total variation (TV) over d using Brent's bounded method.
+    The echo-aware model provides sharp d-sensitivity within the search range.
 
     Parameters
     ----------
     data : THzData
-        Must have windowed (with freq_range), initial, and echoes populated.
-    d_initial : float
+        Must have windowed (with freq_range) and echoes populated.
+    d_guess : float
         Initial thickness guess in (m).
     tolerance : float
-        Nelder-Mead convergence tolerance in (m). Default 100 nm.
+        Brent convergence tolerance in (m). Default 0.1 um.
+    n_min : float
+        Minimum expected refractive index. Default 1.3.
+    n_max : float
+        Maximum expected refractive index. Default 5.0.
+    search_range : float
+        Fractional search range around d_guess. Brent searches d_guess * (1 +- search_range).
+        Default 0.10 (+-10%).
+    freq_start : float | None
+        Start frequency for TV evaluation in (Hz). Default None uses data.windowed.freq_range.
+    freq_end : float | None
+        End frequency for TV evaluation in (Hz). Default None uses data.windowed.freq_range.
     config : OptimizationConfig | None
-        Optimization settings for n,k extraction. Uses defaults if None.
+        Optimization settings for n,k extraction. If None, uses defaults with physics-informed
+        freq_step computed from FP period.
 
     Returns
     -------
     THzData
         Data with thickness field populated.
     """
-    # Validation
-    if data.windowed is None or data.windowed.freq_range is None:
-        raise ValueError("Data missing windowed data. Run window() and calculate_fft() first.")
-    if data.initial is None:
-        raise ValueError("Data missing initial values. Run get_initial_refractive_index() first.")
+    # Validate input
+    if data.windowed is None or data.windowed.measured_transfer_function is None:
+        raise ValueError("Data must have FFT computed. Run calculate_fft() first.")
     if data.echoes is None:
         raise ValueError("Data missing echo analysis. Run analyze_echoes() first.")
+    if data.windowed.freq_range is None:
+        raise ValueError("Data missing freq_range. Run calculate_fft() first.")
 
-    # Build transfer function with parametric thickness
-    layer_stack = LayerStack([Layer("sample", thickness=None, material="solve")])
-    builder_config = PathBuilderConfig(max_echoes=data.echoes.n_echoes)
-    builder = PathBuilder(layer_stack, builder_config)
-    builder.build_paths()
-    H_model = builder.build_transfer_function()
+    if freq_start is None:
+        freq_start = data.windowed.freq_range[0]
+    if freq_end is None:
+        freq_end = data.windowed.freq_range[1]
 
-    logger.info(f"Starting tv_pathbuilder with d_initial={EngFormatter('m')(d_initial)}")
+    time = data.windowed.time
+    frequency = data.windowed.frequency
+    delta_time = np.abs(time[np.argmax(np.abs(data.windowed.ref_time_signal))] -
+                        time[np.argmax(np.abs(data.windowed.sam_time_signal))])
 
-    iteration_count = [0]  # Mutable container for closure
+    # Compute thickness bounds: search_range around d_guess, clamped to physical limits
+    d_phys_min = delta_time * c / (n_max - 1)
+    d_phys_max = delta_time * c / (n_min - 1)
+    d_min = max(d_phys_min, d_guess * (1 - search_range))
+    d_max = min(d_phys_max, d_guess * (1 + search_range))
+    if not d_min <= d_guess <= d_max:
+        logger.warning(f"Guessed thickness d={EngFormatter('m')(d_guess)} outside physical boundaries "
+                       f"[{EngFormatter('m')(d_phys_min)}, {EngFormatter('m')(d_phys_max)}], "
+                       f"clamping to nearest bound.")
+        d_guess = np.clip(d_guess, d_phys_min, d_phys_max)
+        d_min = max(d_phys_min, d_guess * (1 - search_range))
+        d_max = min(d_phys_max, d_guess * (1 + search_range))
 
-    def tv_objective(d_arr):
-        d = d_arr[0]
-        iteration_count[0] += 1
-        n_opt, k_opt, freq_mask = _optimize_nk_loop(data, H_model, d=d, config=config)
-        tv = _compute_total_variation(n_opt, k_opt, np.ones(len(n_opt), dtype=bool))
-        logger.info(f"Iteration {iteration_count[0]}: d={EngFormatter('m')(d)}, TV={tv:.4f}")
-        return tv
-
-    result = minimize(
-        tv_objective,
-        x0=[d_initial],
-        method="Nelder-Mead",
-        tol=tolerance,
-        options={"initial_simplex": [[d_initial], [d_initial + 5e-6]]}
+    # Compute initial n,k at d_guess (TNC starting values)
+    data_with_initial = THzData(
+        raw=data.raw, cut=data.cut, interpolated=data.interpolated,
+        echoes=data.echoes, windowed=data.windowed,
+        thickness=ThicknessResult(value=d_guess, method="guess"),
     )
+    data_with_initial = get_initial_refractive_index(data_with_initial)
+
+    # Build PathBuilder with thickness=None (d_solve mode)
+    layer_stack = LayerStack(layers=[Layer("sample", thickness=None, material="solve")])
+    n_echoes = data.echoes.n_echoes
+    time_cutoff = time[-1] - time[np.argmax(np.abs(data.windowed.sam_time_signal))]
+    builder = PathBuilder(layer_stack, PathBuilderConfig(max_echoes=n_echoes, time_cutoff=time_cutoff))
+    builder.build_paths()
+    transfer_function = builder.build_transfer_function()
+
+    # Physics-informed frequency decimation
+    nd_max = n_min / (n_min - 1) * delta_time * c
+    fp_period_hz = c / (2 * nd_max)
+    df = frequency[1] - frequency[0]
+    freq_step = max(1, int(fp_period_hz / df / 5))
+    if config is None:
+        opt_config = OptimizationConfig(freq_step=freq_step)
+    else:
+        opt_config = config
+
+    # TV objective using PathBuilder + TNC
+    freq_all = data.windowed.frequency
+
+    logger.info(f"Starting tv_pathbuilder: d_guess={EngFormatter('m')(d_guess)}, "
+                f"bounds=[{EngFormatter('m')(d_min)}, {EngFormatter('m')(d_max)}], "
+                f"freq_step={opt_config.freq_step}")
+
+    def objective(d):
+        n_opt, k_opt, tnc_mask = _optimize_nk_loop(
+            data_with_initial, transfer_function, d=d, config=opt_config
+        )
+        freq_tnc = freq_all[tnc_mask]
+        tv_mask = (freq_tnc >= freq_start) & (freq_tnc <= freq_end)
+        valid = tv_mask & ~np.isnan(n_opt) & ~np.isnan(k_opt)
+        if np.sum(valid) < 10:
+            return np.inf
+        return _compute_total_variation(n_opt[valid], k_opt[valid], np.ones(np.sum(valid), dtype=bool))
+
+    result = minimize_scalar(objective, bounds=(d_min, d_max),
+                             method="bounded", options={"xatol": tolerance})
 
     if result.success:
-        d_final = result.x[0]
-        logger.info(f"tv_pathbuilder converged: {EngFormatter('m')(d_initial)} -> {EngFormatter('m')(d_final)}")
+        d_final = result.x
+        logger.info(f"Found solution with tv_pathbuilder. "
+                    f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_pathbuilder")
     else:
-        logger.warning(f"tv_pathbuilder failed to converge. Initial: {EngFormatter('m')(d_initial)}")
+        logger.warning(f"Finding thickness with tv_pathbuilder failed. "
+                       f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_pathbuilder")
 
     return THzData(
