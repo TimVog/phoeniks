@@ -29,6 +29,11 @@ class OptimizationConfig:
         Scipy optimizer algorithm. Default "TNC".
     tracking : bool
         Use previous frequency result as starting point for next. Default True.
+    filter_starts : bool
+        Lowpass-filter analytical n,k to remove FP wiggles before optimization.
+        When True, tracking is implicitly disabled. Requires n_eff and d. Default False.
+    n_eff : float | None
+        Effective refractive index for FSR calculation when filter_starts=True.
     n_bounds : tuple[float, float]
         Bounds for refractive index n. Default (1.3, 5.0).
     k_bounds : tuple[float, float]
@@ -37,6 +42,8 @@ class OptimizationConfig:
     error_function: str = "duvillaret"
     optimizer: str = "TNC"
     tracking: bool = True
+    filter_starts: bool = False
+    n_eff: float | None = None
     n_bounds: tuple[float, float] = (1.3, 5.0)
     k_bounds: tuple[float, float] = (0.0, np.inf)
     freq_step: int = 1
@@ -219,9 +226,24 @@ def _optimize_nk_loop(
     # Get error function
     error_func = ERROR_FUNCTIONS[config.error_function]
 
-    # Setup start values
-    n_start = np.copy(n_init)
-    k_start = np.copy(k_init)
+    # Setup start values: filtered-analytical or raw analytical
+    if config.filter_starts and config.n_eff is not None and d is not None:
+        from ..utils.filtering import butter_filter
+        fsr_hz = c / (2.0 * config.n_eff * d)
+        df = (omega[1] - omega[0]) / (2 * np.pi)
+        sampling_freq = 1.0 / df
+        highcut = 1.0 / (2.0 * fsr_hz)
+        n_start = butter_filter(n_init, sampling_freq, highcut=highcut, order=3)
+        k_start = butter_filter(np.nan_to_num(k_init, nan=0.01),
+                                sampling_freq, highcut=highcut, order=3)
+        k_start = np.maximum(k_start, 0.0)
+        use_tracking = False
+        logger.info(f"Filtered-analytical start: FSR={fsr_hz/1e9:.1f} GHz, "
+                    f"highcut={highcut:.4f}, tracking disabled")
+    else:
+        n_start = np.copy(n_init)
+        k_start = np.copy(k_init)
+        use_tracking = config.tracking
 
     # Output arrays
     n_optimal = np.full_like(omega, np.nan)
@@ -231,7 +253,7 @@ def _optimize_nk_loop(
         omega_i = omega[idx]
 
         # Tracking: update start from previous result
-        if config.tracking and idx > 0:
+        if use_tracking and idx > 0:
             if config.n_bounds[0] <= result.x[0] <= config.n_bounds[1]:
                 n_start[idx] = result.x[0]
             else:

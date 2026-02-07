@@ -1,4 +1,5 @@
 import logging
+from dataclasses import dataclass
 
 import numpy as np
 from matplotlib.ticker import EngFormatter
@@ -114,4 +115,126 @@ def calculate_physical_constraints(time: np.ndarray,
         f"Quasi-frequency bounds: {EngFormatter('s')(min_quasi_freq)} to {EngFormatter('s')(max_quasi_freq)}."
     )
     return min_quasi_freq, max_quasi_freq, delta_time
+
+
+@dataclass
+class ThicknessSearchBounds:
+    """Unified thickness search bounds derived from echo analysis or fallback physics.
+
+    Attributes
+    ----------
+    d_min : float
+        Lower thickness bound in (m).
+    d_max : float
+        Upper thickness bound in (m).
+    d_guess : float
+        Thickness guess, clamped to [d_min, d_max] if necessary.
+    freq_step : int
+        Physics-informed frequency decimation step for n,k optimization.
+    n_low : float
+        Lower refractive index bound used to derive d_max.
+    n_high : float
+        Upper refractive index bound used to derive d_min.
+    """
+    d_min: float
+    d_max: float
+    d_guess: float
+    freq_step: int
+    n_low: float
+    n_high: float
+
+
+def compute_search_bounds(
+    delta_time: float,
+    frequency: np.ndarray,
+    d_guess: float,
+    echoes_n: float | None,
+    search_range: float = 0.10,
+    n_min: float = 1.3,
+    n_max: float = 5.0,
+) -> ThicknessSearchBounds:
+    """Compute thickness search bounds and freq decimation from a single set of physics.
+
+    When echo analysis provides an estimate of n (``echoes_n``), the search range is
+    applied as a fractional margin on the excess refractive index (n-1), giving
+    consistent d bounds for any material.  When ``echoes_n`` is unavailable, falls
+    back to d_guess +/- search_range clamped to the wide n_min/n_max physical bounds.
+
+    Parameters
+    ----------
+    delta_time : float
+        Time delay between reference and sample main pulses in (s).
+    frequency : np.ndarray
+        Frequency array in (Hz), used for computing freq decimation step.
+    d_guess : float
+        Initial thickness guess in (m).
+    echoes_n : float | None
+        Estimated mean refractive index from echo analysis.  None or NaN triggers
+        the fallback path.
+    search_range : float
+        Fractional margin applied to (n-1).  Default 0.10 (+-10%).
+    n_min : float
+        Safety-rail minimum refractive index.  Default 1.3.
+    n_max : float
+        Safety-rail maximum refractive index.  Default 5.0.
+
+    Returns
+    -------
+    ThicknessSearchBounds
+    """
+    has_echo_n = echoes_n is not None and not np.isnan(echoes_n)
+
+    if has_echo_n:
+        # Echo-aware path: margin on (n-1)
+        excess = echoes_n - 1.0
+        n_low = 1.0 + excess * (1.0 - search_range)
+        n_high = 1.0 + excess * (1.0 + search_range)
+        # Clamp to safety rails
+        n_low = max(n_low, n_min)
+        n_high = min(n_high, n_max)
+        logger.info(f"Echo-aware bounds: n_echo={echoes_n:.3f}, "
+                    f"n_low={n_low:.3f}, n_high={n_high:.3f}")
+    else:
+        # Fallback: wide physical bounds
+        n_low = n_min
+        n_high = n_max
+        logger.info(f"No echo n available, using safety-rail bounds: "
+                    f"n_low={n_low:.3f}, n_high={n_high:.3f}")
+
+    # d = delta_time * c / (n - 1)  =>  lower n → higher d
+    d_max_from_n = delta_time * c / (n_low - 1.0)
+    d_min_from_n = delta_time * c / (n_high - 1.0)
+
+    if has_echo_n:
+        d_min = max(d_min_from_n, d_guess * (1.0 - search_range))
+        d_max = min(d_max_from_n, d_guess * (1.0 + search_range))
+    else:
+        # Fallback: intersect physical bounds with d_guess +/- search_range
+        d_min = max(d_min_from_n, d_guess * (1.0 - search_range))
+        d_max = min(d_max_from_n, d_guess * (1.0 + search_range))
+
+    # Clamp d_guess
+    if not d_min <= d_guess <= d_max:
+        logger.warning(
+            f"d_guess={EngFormatter('m')(d_guess)} outside bounds "
+            f"[{EngFormatter('m')(d_min)}, {EngFormatter('m')(d_max)}], clamping.")
+        d_guess = float(np.clip(d_guess, d_min, d_max))
+
+    # Freq decimation: FP period from conservative n_low
+    nd_max = n_low / (n_low - 1.0) * delta_time * c
+    fp_period_hz = c / (2.0 * nd_max)
+    df = frequency[1] - frequency[0]
+    freq_step = max(1, int(fp_period_hz / df / 4))
+
+    logger.info(f"Search bounds: d in [{EngFormatter('m')(d_min)}, {EngFormatter('m')(d_max)}], "
+                f"freq_step={freq_step}")
+
+    return ThicknessSearchBounds(
+        d_min=d_min,
+        d_max=d_max,
+        d_guess=d_guess,
+        freq_step=freq_step,
+        n_low=n_low,
+        n_high=n_high,
+    )
 

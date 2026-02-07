@@ -1,8 +1,7 @@
 import logging
 
 import numpy as np
-from scipy.optimize import minimize_scalar, differential_evolution, curve_fit
-from scipy.constants import c
+from scipy.optimize import minimize, differential_evolution, curve_fit
 from matplotlib.ticker import EngFormatter
 
 
@@ -10,6 +9,7 @@ from ..types import THzData, ThicknessResult, Layer, LayerStack
 from ..utils.analytical import get_initial_refractive_index
 from ..extraction.optimization import _optimize_nk_loop, OptimizationConfig
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
+from .bounds import compute_search_bounds
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +169,7 @@ def oe_thickness(data: THzData,
     n_max: float
         Maximum expected refractive index. Default 5.0.
     search_range: float
-        Fractional search range around d_guess. Brent searches d_guess * (1 +- search_range).
+        Fractional search range around d_guess. COBYLA searches d_guess * (1 +- search_range).
         Default 0.10 (+-10%).
     fit_k: bool
         If the imaginary refractive index should also be evaluated for RMSE.
@@ -209,26 +209,19 @@ def oe_thickness(data: THzData,
     delta_time = np.abs(time[np.argmax(np.abs(data.windowed.ref_time_signal))] -
                         time[np.argmax(np.abs(data.windowed.sam_time_signal))])
 
-    # Compute thickness bounds: search_range around d_guess, clamped to physical limits
-    d_phys_min = delta_time * c / (n_max - 1)
-    d_phys_max = delta_time * c / (n_min - 1)
-    d_min = max(d_phys_min, d_guess * (1 - search_range))
-    d_max = min(d_phys_max, d_guess * (1 + search_range))
-    if not d_min <= d_guess <= d_max:
-        logger.warning(f"Guessed thickness d={EngFormatter('m')(d_guess)} outside physical boundaries "
-                       f"[{EngFormatter('m')(d_phys_min)}, {EngFormatter('m')(d_phys_max)}], "
-                       f"clamping to nearest bound.")
-        d_guess = np.clip(d_guess, d_phys_min, d_phys_max)
-        d_min = max(d_phys_min, d_guess * (1 - search_range))
-        d_max = min(d_phys_max, d_guess * (1 + search_range))
-
-    # Compute initial n,k at d_guess (TNC starting values)
-    data_with_initial = THzData(
-        raw=data.raw, cut=data.cut, interpolated=data.interpolated,
-        echoes=data.echoes, windowed=data.windowed,
-        thickness=ThicknessResult(value=d_guess, method="guess"),
+    # Unified search bounds (echo-aware when available, fallback otherwise)
+    echoes_n = data.echoes.n if data.echoes is not None else None
+    bounds = compute_search_bounds(
+        delta_time, frequency, d_guess,
+        echoes_n=echoes_n, search_range=search_range,
+        n_min=n_min, n_max=n_max,
     )
-    data_with_initial = get_initial_refractive_index(data_with_initial)
+    d_min, d_max, d_guess = bounds.d_min, bounds.d_max, bounds.d_guess
+    opt_config = OptimizationConfig(
+        freq_step=bounds.freq_step,
+        filter_starts=True,
+        n_eff=echoes_n,
+    )
 
     # Build PathBuilder with thickness=None (d_solve mode)
     layer_stack = LayerStack(layers=[Layer("sample", thickness=None, material="solve")])
@@ -238,21 +231,21 @@ def oe_thickness(data: THzData,
     builder.build_paths()
     transfer_function = builder.build_transfer_function()
 
-    # Physics-informed frequency decimation
-    nd_max = n_min / (n_min - 1) * delta_time * c
-    fp_period_hz = c / (2 * nd_max)
-    df = frequency[1] - frequency[0]
-    freq_step = max(1, int(fp_period_hz / df / 5))
-    opt_config = OptimizationConfig(freq_step=freq_step)
-
     # OE objective using PathBuilder + TNC
     freq_all = data.windowed.frequency
     omega_all = data.windowed.circular_frequency
-    fitter = OEFitter(fit_k=fit_k)
 
     def objective(d):
+        d = float(np.ravel(d)[0])
+        # Recompute analytical initial n,k at trial d (correct 2π phase branch)
+        data_at_d = THzData(
+            raw=data.raw, cut=data.cut, interpolated=data.interpolated,
+            echoes=data.echoes, windowed=data.windowed,
+            thickness=ThicknessResult(value=d, method="trial"),
+        )
+        data_at_d = get_initial_refractive_index(data_at_d)
         n_opt, k_opt, tnc_mask = _optimize_nk_loop(
-            data_with_initial, transfer_function, d=d, config=opt_config
+            data_at_d, transfer_function, d=d, config=opt_config
         )
         freq_tnc = freq_all[tnc_mask]
         omega_tnc = omega_all[tnc_mask]
@@ -260,12 +253,18 @@ def oe_thickness(data: THzData,
         valid = oe_mask & ~np.isnan(n_opt) & ~np.isnan(k_opt)
         if np.sum(valid) < 10:
             return np.inf
+        fitter = OEFitter(fit_k=fit_k)
         return fitter(n_opt[valid], k_opt[valid], omega_tnc[valid])
 
-    result = minimize_scalar(objective, bounds=(d_min, d_max),
-                             method="bounded", options={"xatol": tolerance})
+    constraints = [
+        {"type": "ineq", "fun": lambda x: x[0] - d_min},
+        {"type": "ineq", "fun": lambda x: d_max - x[0]},
+    ]
+    result = minimize(objective, x0=np.array([d_guess]),
+                      method="COBYLA", constraints=constraints,
+                      options={"rhobeg": 50e-6, "maxiter": 100, "catol": tolerance})
     if result.success:
-        d_final = result.x
+        d_final = result.x[0]
         logger.info(f"Found solution with offset_exponential. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="offset_exponential")

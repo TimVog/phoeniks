@@ -69,8 +69,9 @@ class PathBuilder:
     def _prepare_layers(self) -> None:
         """Convert LayerStack to internal list of _LayerInfo.
 
-        For the layer to be solved, use reasonable placeholder values (n=2.0, k=0.1).
-        TBD if this is a good approach or rather edge values should be used.
+        For the layer to be solved, use conservative placeholder values (n=2.0, k=0.0).
+        k=0 ensures echo paths are never pruned due to fake absorption. The worst
+        case for path pruning is a lossless material where echoes persist longest.
         """
         n_layers = len(self.layer_stack.layers)
         self._layers = [None] * (n_layers + 2)
@@ -91,7 +92,7 @@ class PathBuilder:
                                                  thickness=layer.thickness)
             elif isinstance(layer.material, str) and layer.material == "solve":
                 self._layers[i + 1] = _LayerInfo(n_estimate=2.0,
-                                                 k_estimate=0.1,
+                                                 k_estimate=0.0,
                                                  thickness=layer.thickness,
                                                  is_solve=True)
             else:
@@ -178,6 +179,13 @@ class PathBuilder:
         """Build all valid paths up to max_echoes."""
         direct_path = self._build_direct_path()
         self.paths.append(_TrackedPath(elements=direct_path, echo_level=0))
+
+        # Log direct path info for diagnostics
+        direct_amp, direct_dur = self._evaluate_path(direct_path)
+        self._direct_duration = direct_dur
+        tc_str = f"{self.config.time_cutoff*1e12:.1f} ps" if self.config.time_cutoff is not None else "None"
+        logger.debug(f"Direct path: amplitude={direct_amp:.3e}, duration={direct_dur*1e12:.1f} ps, "
+                     f"time_cutoff={tc_str}")
         possible_echoes = self._get_echo_combinations()
 
         # Statistics
@@ -217,8 +225,8 @@ class PathBuilder:
                 logger.debug(f"Echo level {echo_level}: all paths invalid, stopping.")
                 break
 
-        logger.debug(f"Path building complete: {len(self.paths)} valid paths, "
-                     f"total rejected: {total_rejected_amplitude} (amplitude), {total_rejected_time} (time)")
+        logger.info(f"Path building complete: {len(self.paths)} valid paths, "
+                    f"total rejected: {total_rejected_amplitude} (amplitude), {total_rejected_time} (time)")
 
     def get_symbolic_expression(self) -> sp.Expr:
         """Combine all paths into single SymPy expression."""

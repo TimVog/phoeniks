@@ -12,7 +12,7 @@ from scipy.signal import get_window, find_peaks
 from scipy.constants import c
 
 from phoeniks.types import THzData, ThicknessResult
-from phoeniks.thickness.common import calculate_physical_constraints
+from phoeniks.thickness.bounds import calculate_physical_constraints
 from phoeniks.utils.analytical import compute_initial_nk
 
 logger = logging.getLogger(__name__)
