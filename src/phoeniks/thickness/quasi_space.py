@@ -203,7 +203,9 @@ def _iterative_refinement(peak_quasi_time: float,
     fringe_spacing = 1 / peak_quasi_time
     frequency = omega / (2 * np.pi)
     selected_frequency = (frequency > freq_start) & (frequency < freq_end)
-    
+    omega_sel = omega[selected_frequency]
+    domega = omega_sel[1] - omega_sel[0]
+
     n, k, phase_offset = compute_initial_nk(omega,
                                             d,
                                             H,
@@ -212,8 +214,9 @@ def _iterative_refinement(peak_quasi_time: float,
                                             correct_phase_range=(freq_start, freq_end))
     n = n[selected_frequency]
     logger.debug(f"Initial mean value: {np.mean(n):.3f}, phase offset: {phase_offset} x 2pi.")
-    # Iterative refinement
-    d = c / (np.mean(n) * 2 * fringe_spacing)
+    # Iterative refinement using group index: FSR = c/(2·n_g·d), not c/(2·n·d)
+    n_g = n + omega_sel * np.gradient(n, domega)
+    d = c / (np.mean(n_g) * 2 * fringe_spacing)
     delta_d = np.inf
     iterations_done = 0
     for iterations_done in range(1, max_iterations + 1):
@@ -226,8 +229,9 @@ def _iterative_refinement(peak_quasi_time: float,
                                      correct_phase=True,
                                      correct_phase_range=(freq_start, freq_end))
         n = n[selected_frequency]
+        n_g = n + omega_sel * np.gradient(n, domega)
         d_old = np.copy(d)
-        d = c / (np.mean(n) * 2 * fringe_spacing)
+        d = c / (np.mean(n_g) * 2 * fringe_spacing)
         delta_d = np.abs(d - d_old)
         logger.debug(f"Iteration {iterations_done}: d = {EngFormatter('m')(d)}, Δd = {EngFormatter('m')(delta_d)}.")
 
