@@ -55,7 +55,7 @@ def tv_pathbuilder(
     d_guess: float,
     tolerance: float = 1e-7,
     n_min: float = 1.3,
-    n_max: float = 5.0,
+    n_max: float = 8.0,
     search_range: float = 0.10,
     freq_start: float | None = None,
     freq_end: float | None = None,
@@ -126,6 +126,7 @@ def tv_pathbuilder(
             freq_step=bounds.freq_step,
             filter_starts=True,
             n_eff=echoes_n,
+            n_bounds=(n_min, n_max),
         )
     else:
         opt_config = config

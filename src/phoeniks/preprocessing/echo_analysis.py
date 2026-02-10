@@ -301,7 +301,7 @@ def  analyze_echoes(
     data: THzData,
     mask_factor: float = 3,
     n_min: float = 1.3,
-    n_max: float = 5.0,
+    n_max: float = 8.0,
     max_echoes: int = 5,
 ) -> THzData:
     """Function to detect echoes in sam trace, extracting optical constants from them and

@@ -13,7 +13,7 @@ def calculate_physical_constraints(time: np.ndarray,
                                    ref_time_signal: np.ndarray,
                                    sam_time_signal: np.ndarray,
                                    n_min: float = 1.3,
-                                   n_max: float = 5.0,
+                                   n_max: float = 8.0,
                                    min_thickness: float | None = None,
                                    max_thickness: float | None = None) -> tuple[float, float, float]:
     """Calculate quasi-space window bounds from time domain measurements.
@@ -151,7 +151,7 @@ def compute_search_bounds(
     echoes_n: float | None,
     search_range: float = 0.10,
     n_min: float = 1.3,
-    n_max: float = 5.0,
+    n_max: float = 8.0,
 ) -> ThicknessSearchBounds:
     """Compute thickness search bounds and freq decimation from a single set of physics.
 

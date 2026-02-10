@@ -44,7 +44,7 @@ class OptimizationConfig:
     tracking: bool = True
     filter_starts: bool = False
     n_eff: float | None = None
-    n_bounds: tuple[float, float] = (1.3, 5.0)
+    n_bounds: tuple[float, float] = (1.3, 8.0)
     k_bounds: tuple[float, float] = (0.0, np.inf)
     freq_step: int = 1
 
@@ -227,9 +227,12 @@ def _optimize_nk_loop(
     error_func = ERROR_FUNCTIONS[config.error_function]
 
     # Setup start values: filtered-analytical or raw analytical
-    if config.filter_starts and config.n_eff is not None and d is not None:
+    filter_d = d
+    if filter_d is None and data.thickness is not None:
+        filter_d = data.thickness.value
+    if config.filter_starts and config.n_eff is not None and filter_d is not None:
         from ..utils.filtering import butter_filter
-        fsr_hz = c / (2.0 * config.n_eff * d)
+        fsr_hz = c / (2.0 * config.n_eff * filter_d)
         df = (omega[1] - omega[0]) / (2 * np.pi)
         sampling_freq = 1.0 / df
         highcut = 1.0 / (2.0 * fsr_hz)
@@ -249,52 +252,71 @@ def _optimize_nk_loop(
     n_optimal = np.full_like(omega, np.nan)
     k_optimal = np.full_like(omega, np.nan)
 
-    for idx in range(len(omega)):
-        omega_i = omega[idx]
+    # Bidirectional sweep: start at peak |H| (best SNR), sweep outward
+    peak_idx = int(np.argmax(np.abs(H_measured)))
+    sweep_up = list(range(peak_idx, len(omega)))
+    sweep_down = list(range(peak_idx - 1, -1, -1))
+    logger.info(f"Bidirectional sweep: peak at idx {peak_idx} "
+                f"({EngFormatter('Hz')(omega[peak_idx] / (2 * np.pi))}), "
+                f"{len(omega)} total points")
 
-        # Tracking: update start from previous result
-        if use_tracking and idx > 0:
-            if config.n_bounds[0] <= result.x[0] <= config.n_bounds[1]:
-                n_start[idx] = result.x[0]
-            else:
-                logger.warning(f"Idx: {idx} of {len(omega)} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
-                               f"Tracking active but last result n={result.x[0]:.2f} was outside bounds, "
-                               f"using analytical value {n_init[idx]:.2f}.")
-            if config.k_bounds[0] <= result.x[1] <= config.k_bounds[1]:
-                k_start[idx] = result.x[1]
-            else:
-                logger.warning(f"Idx: {idx} of {len(omega)} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
-                               f"Tracking active but last result k={result.x[1]:.4f} was outside bounds, "
-                               f"using analytical value {k_init[idx]:.4f}.")
+    prev_result = None
+    peak_result = None
 
-        n_i, k_i = n_start[idx], k_start[idx]
+    for phase, indices in enumerate([sweep_up, sweep_down]):
+        if phase == 1 and peak_result is not None:
+            prev_result = peak_result  # seed downward from peak
 
-        # Fallback for invalid values
-        if np.isnan(n_i) or not (config.n_bounds[0] < n_i < config.n_bounds[1]):
-            n_i = 0.5 * (config.n_bounds[0] + config.n_bounds[1])
-            logger.debug(f"Idx {idx}: n_start invalid, using midpoint fallback {n_i:.2f}")
-        if np.isnan(k_i) or not (config.k_bounds[0] < k_i < config.k_bounds[1]):
-            k_i = 0.01
-            logger.debug(f"Idx {idx}: k_start invalid, using fallback {k_i:.4f}")
+        for idx in indices:
+            omega_i = omega[idx]
 
-        def objective(x):
-            if d is None:
-                H_model_i = transfer_function(omega_i, x[0], x[1])
-            else:
-                H_model_i = transfer_function(omega_i, x[0], x[1], d)
-            return error_func(H_measured[idx], H_model_i)
+            # Tracking: update start from previous result in sweep direction
+            if use_tracking and prev_result is not None:
+                if config.n_bounds[0] <= prev_result.x[0] <= config.n_bounds[1]:
+                    n_start[idx] = prev_result.x[0]
+                else:
+                    logger.warning(f"Idx: {idx} of {len(omega)} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
+                                   f"Tracking active but last result n={prev_result.x[0]:.2f} was outside bounds, "
+                                   f"using analytical value {n_init[idx]:.2f}.")
+                if config.k_bounds[0] <= prev_result.x[1] <= config.k_bounds[1]:
+                    k_start[idx] = prev_result.x[1]
+                else:
+                    logger.warning(f"Idx: {idx} of {len(omega)} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
+                                   f"Tracking active but last result k={prev_result.x[1]:.4f} was outside bounds, "
+                                   f"using analytical value {k_init[idx]:.4f}.")
 
-        result = minimize(objective, x0=(n_i, k_i), method=config.optimizer,
-                          bounds=(config.n_bounds, config.k_bounds))
-        n_optimal[idx], k_optimal[idx] = result.x
+            n_i, k_i = n_start[idx], k_start[idx]
 
-        # Boundary warnings - only warn for concerning cases
-        # n at either bound is concerning
-        if np.isclose(result.x[0], config.n_bounds[0]) or np.isclose(result.x[0], config.n_bounds[1]):
-            _log_boundary_warning(idx, len(omega), omega_i, "n", result.x[0], config.n_bounds)
-        # k at upper bound is concerning; k=0 (lower bound) is normal for transparent materials
-        if np.isclose(result.x[1], config.k_bounds[1]) and not np.isinf(config.k_bounds[1]):
-            _log_boundary_warning(idx, len(omega), omega_i, "k", result.x[1], config.k_bounds)
+            # Fallback for invalid values
+            if np.isnan(n_i) or not (config.n_bounds[0] < n_i < config.n_bounds[1]):
+                n_i = 0.5 * (config.n_bounds[0] + config.n_bounds[1])
+                logger.debug(f"Idx {idx}: n_start invalid, using midpoint fallback {n_i:.2f}")
+            if np.isnan(k_i) or not (config.k_bounds[0] < k_i < config.k_bounds[1]):
+                k_i = 0.01
+                logger.debug(f"Idx {idx}: k_start invalid, using fallback {k_i:.4f}")
+
+            def objective(x):
+                if d is None:
+                    H_model_i = transfer_function(omega_i, x[0], x[1])
+                else:
+                    H_model_i = transfer_function(omega_i, x[0], x[1], d)
+                return error_func(H_measured[idx], H_model_i)
+
+            result = minimize(objective, x0=(n_i, k_i), method=config.optimizer,
+                              bounds=(config.n_bounds, config.k_bounds))
+            n_optimal[idx], k_optimal[idx] = result.x
+            prev_result = result
+
+            if idx == peak_idx:
+                peak_result = result
+
+            # Boundary warnings - only warn for concerning cases
+            # n at either bound is concerning
+            if np.isclose(result.x[0], config.n_bounds[0]) or np.isclose(result.x[0], config.n_bounds[1]):
+                _log_boundary_warning(idx, len(omega), omega_i, "n", result.x[0], config.n_bounds)
+            # k at upper bound is concerning; k=0 (lower bound) is normal for transparent materials
+            if np.isclose(result.x[1], config.k_bounds[1]) and not np.isinf(config.k_bounds[1]):
+                _log_boundary_warning(idx, len(omega), omega_i, "k", result.x[1], config.k_bounds)
 
     return n_optimal, k_optimal, freq_mask
 

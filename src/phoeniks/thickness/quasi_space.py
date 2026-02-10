@@ -35,7 +35,9 @@ def _remove_baseline(frequency: np.ndarray,
     magnitude : np.ndarray
         |H(omega)| magnitude array
     method : str
-        "polynomial" or "highpass" (future)
+        "polynomial", "mean", or "highpass" (future).
+        "polynomial" fits and subtracts a polynomial baseline (good for most samples).
+        "mean" subtracts the mean value (better for thin high-n samples with few fringes).
     poly_order : int
         Polynomial order (only for method="polynomial")
     highpass_cutoff : float | None
@@ -50,6 +52,8 @@ def _remove_baseline(frequency: np.ndarray,
         coeffs = np.polyfit(frequency, magnitude, poly_order)
         baseline = np.polyval(coeffs, frequency)
         return magnitude - baseline
+    elif method == "mean":
+        return magnitude - np.mean(magnitude)
     elif method == "highpass":
         raise NotImplementedError("Highpass baseline removal not yet implemented")
     else:
@@ -58,7 +62,8 @@ def _remove_baseline(frequency: np.ndarray,
 
 def _quasi_space_transform(frequency: np.ndarray,
                            magnitude_corrected: np.ndarray,
-                           n_fft: int = 2 ** 20) -> tuple[np.ndarray, np.ndarray]:
+                           n_fft: int = 2 ** 20,
+                           tukey_alpha: float = 0.1) -> tuple[np.ndarray, np.ndarray]:
     """Transform baseline-corrected |H| to quasi-space via FFT.
 
     Parameters
@@ -69,6 +74,9 @@ def _quasi_space_transform(frequency: np.ndarray,
         Baseline-corrected magnitude
     n_fft : int
         FFT size (heavy zero-padding for resolution)
+    tukey_alpha : float
+        Shape parameter of the Tukey window (0 = rectangular, 1 = Hann).
+        Default 0.1 tapers only 5% on each side, preserving nearly all fringes.
 
     Returns
     -------
@@ -78,7 +86,7 @@ def _quasi_space_transform(frequency: np.ndarray,
     """
     df = (frequency[-1] - frequency[0]) / (len(frequency) - 1)
     quasi_freq = np.fft.rfftfreq(n_fft, df)
-    window = get_window("tukey", len(magnitude_corrected))
+    window = get_window(("tukey", tukey_alpha), len(magnitude_corrected))
     quasi_spectrum = np.fft.rfft(window * magnitude_corrected, n=n_fft)
     return quasi_freq, np.abs(quasi_spectrum)
 
@@ -247,9 +255,11 @@ def extract_thickness_quasi_space(
         poly_order: int = 4,
         snr_threshold: float = 3.0,
         n_min: float = 1.3,
-        n_max: float = 5.0,
+        n_max: float = 8.0,
         min_thickness: float | None = None,
         max_thickness: float | None = None,
+        baseline_method: str = "polynomial",
+        tukey_alpha: float = 0.1,
 ) -> THzData:
     """Extract sample thickness using quasi-space Fabry-Perot analysis.
 
@@ -273,6 +283,12 @@ def extract_thickness_quasi_space(
         User constraint on minimum thickness in (m).
     max_thickness : float | None
         User constraint on maximum thickness in (m).
+    baseline_method : str
+        Baseline removal method: "polynomial" (default) or "mean".
+        "mean" is better for thin high-n samples with few Fabry-Perot fringes.
+    tukey_alpha : float
+        Shape parameter of the Tukey window (0 = rectangular, 1 = Hann).
+        Default 0.1 tapers only 5% on each side, preserving nearly all fringes.
 
     Returns
     -------
@@ -313,10 +329,12 @@ def extract_thickness_quasi_space(
     magnitude_selected = magnitude[freq_mask]
 
     # Step 4: Remove baseline
-    magnitude_corrected = _remove_baseline(freq_selected, magnitude_selected, poly_order=poly_order)
+    magnitude_corrected = _remove_baseline(freq_selected, magnitude_selected,
+                                           method=baseline_method, poly_order=poly_order)
 
     # Step 5: Quasi-space transform
-    quasi_time, quasi_spectrum = _quasi_space_transform(freq_selected, magnitude_corrected)
+    quasi_time, quasi_spectrum = _quasi_space_transform(freq_selected, magnitude_corrected,
+                                                        tukey_alpha=tukey_alpha)
 
     # Step 6: Apply physical window
     windowed_spectrum = _apply_physical_window(quasi_time, quasi_spectrum, min_quasi_time, max_quasi_time)
