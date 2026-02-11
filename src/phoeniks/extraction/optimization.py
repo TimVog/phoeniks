@@ -5,7 +5,7 @@ from typing import Callable
 import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.constants import c
-from scipy.optimize import minimize
+from scipy.optimize import minimize, differential_evolution
 
 from ..types import THzData, OptimizedResult, LayerStack, Layer
 from .error_functions import duvillaret, zhou
@@ -45,13 +45,13 @@ class OptimizationConfig:
     filter_starts: bool = False
     n_eff: float | None = None
     n_bounds: tuple[float, float] = (1.3, 8.0)
-    k_bounds: tuple[float, float] = (0.0, np.inf)
+    k_bounds: tuple[float, float] = (-0.1, np.inf)
     freq_step: int = 1
 
 def _log_boundary_warning(idx, total, omega_i, name, value, bounds):
-    logger.warning(f"Idx: {idx} of {total} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
-                   f"Found solution {value:.2f} for {name} is close to boundaries "
-                   f"[{bounds[0]:.2f}, {bounds[1]:.2f}].")
+    logger.debug(f"Idx: {idx} of {total} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
+                 f"Found solution {value:.2f} for {name} is close to boundaries "
+                 f"[{bounds[0]:.2f}, {bounds[1]:.2f}].")
 
 
 def _correct_phase_offset_linear(omega: np.ndarray,
@@ -176,6 +176,49 @@ def _correct_phase_using_analytical(omega: np.ndarray,
     return H_corrected, -offset_cycles
 
 
+def _run_inner_optimizer(objective, n_i, k_i, config):
+    """Dispatch single-frequency (n,k) optimization based on config.optimizer.
+
+    Supports 'TNC', 'L-BFGS-B' (bounded minimize), 'Nelder-Mead' (simplex,
+    derivative-free), and 'differential_evolution' (global search).
+    """
+    method = config.optimizer
+    n_bounds = config.n_bounds
+    k_bounds = config.k_bounds
+
+    if method in ("TNC", "L-BFGS-B"):
+        return minimize(objective, x0=(n_i, k_i), method=method,
+                        bounds=(n_bounds, k_bounds))
+
+    elif method == "Nelder-Mead":
+        # 2D simplex: triangle around (n_i, k_i)
+        simplex = np.array([
+            [n_i, k_i],
+            [n_i + 0.05, k_i],
+            [n_i, k_i + 0.005],
+        ])
+        result = minimize(objective, x0=(n_i, k_i), method="Nelder-Mead",
+                          options={"initial_simplex": simplex, "xatol": 1e-5,
+                                   "fatol": 1e-8})
+        # Enforce bounds manually (Nelder-Mead doesn't support them)
+        result.x[0] = np.clip(result.x[0], n_bounds[0], n_bounds[1])
+        result.x[1] = np.clip(result.x[1], k_bounds[0],
+                               k_bounds[1] if not np.isinf(k_bounds[1]) else 1e6)
+        return result
+
+    elif method == "differential_evolution":
+        k_upper = k_bounds[1] if not np.isinf(k_bounds[1]) else 2.0
+        de_bounds = [n_bounds, (k_bounds[0], k_upper)]
+        result = differential_evolution(objective, bounds=de_bounds,
+                                        x0=(n_i, k_i), tol=1e-4,
+                                        maxiter=100, polish=True, seed=42)
+        return result
+
+    else:
+        raise ValueError(f"Unknown optimizer '{method}'. "
+                         f"Use 'TNC', 'L-BFGS-B', 'Nelder-Mead', or 'differential_evolution'.")
+
+
 def _optimize_nk_loop(
     data: THzData,
     transfer_function: Callable,
@@ -275,15 +318,15 @@ def _optimize_nk_loop(
                 if config.n_bounds[0] <= prev_result.x[0] <= config.n_bounds[1]:
                     n_start[idx] = prev_result.x[0]
                 else:
-                    logger.warning(f"Idx: {idx} of {len(omega)} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
-                                   f"Tracking active but last result n={prev_result.x[0]:.2f} was outside bounds, "
-                                   f"using analytical value {n_init[idx]:.2f}.")
+                    logger.debug(f"Idx: {idx} of {len(omega)} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
+                                  f"Tracking active but last result n={prev_result.x[0]:.2f} was outside bounds, "
+                                  f"using analytical value {n_init[idx]:.2f}.")
                 if config.k_bounds[0] <= prev_result.x[1] <= config.k_bounds[1]:
                     k_start[idx] = prev_result.x[1]
                 else:
-                    logger.warning(f"Idx: {idx} of {len(omega)} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
-                                   f"Tracking active but last result k={prev_result.x[1]:.4f} was outside bounds, "
-                                   f"using analytical value {k_init[idx]:.4f}.")
+                    logger.debug(f"Idx: {idx} of {len(omega)} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
+                                  f"Tracking active but last result k={prev_result.x[1]:.4f} was outside bounds, "
+                                  f"using analytical value {k_init[idx]:.4f}.")
 
             n_i, k_i = n_start[idx], k_start[idx]
 
@@ -302,8 +345,7 @@ def _optimize_nk_loop(
                     H_model_i = transfer_function(omega_i, x[0], x[1], d)
                 return error_func(H_measured[idx], H_model_i)
 
-            result = minimize(objective, x0=(n_i, k_i), method=config.optimizer,
-                              bounds=(config.n_bounds, config.k_bounds))
+            result = _run_inner_optimizer(objective, n_i, k_i, config)
             n_optimal[idx], k_optimal[idx] = result.x
             prev_result = result
 

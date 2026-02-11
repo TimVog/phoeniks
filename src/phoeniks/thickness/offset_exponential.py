@@ -146,6 +146,7 @@ def oe_thickness(data: THzData,
                  fit_k: bool = True,
                  freq_start: float | None = None,
                  freq_end: float | None = None,
+                 config: OptimizationConfig | None = None,
                  ) -> THzData:
     """
     Offset-exponential-based thickness extraction. Wrong thicknesses lead to inflection points in n and k,
@@ -217,12 +218,15 @@ def oe_thickness(data: THzData,
         n_min=n_min, n_max=n_max,
     )
     d_min, d_max, d_guess = bounds.d_min, bounds.d_max, bounds.d_guess
-    opt_config = OptimizationConfig(
-        freq_step=bounds.freq_step,
-        filter_starts=True,
-        n_eff=echoes_n,
-        n_bounds=(n_min, n_max),
-    )
+    if config is None:
+        opt_config = OptimizationConfig(
+            freq_step=bounds.freq_step,
+            filter_starts=True,
+            n_eff=echoes_n,
+            n_bounds=(n_min, n_max),
+        )
+    else:
+        opt_config = config
 
     # Build PathBuilder with thickness=None (d_solve mode)
     layer_stack = LayerStack(layers=[Layer("sample", thickness=None, material="solve")])
