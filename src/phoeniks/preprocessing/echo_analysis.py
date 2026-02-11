@@ -297,23 +297,81 @@ def _find_all_echoes(
     }
 
 
-def  analyze_echoes(
+def _slope_walk(envelope, peak_idx, direction, slope_window, slope_threshold, patience):
+    """Walk from peak on Hilbert envelope, stop when slope is flat for patience samples.
+
+    Returns the index of the last sample where slope exceeded the threshold.
+    """
+    step = -1 if direction == "left" else +1
+    limit = slope_window if direction == "left" else len(envelope) - 1 - slope_window
+    flat_count = 0
+    boundary = peak_idx
+
+    i = peak_idx + step
+    while (direction == "left" and i >= limit) or (direction == "right" and i <= limit):
+        local_slope = abs(envelope[i] - envelope[i - step * slope_window]) / slope_window
+        if local_slope < slope_threshold:
+            flat_count += 1
+            if flat_count >= patience:
+                break
+        else:
+            flat_count = 0
+            boundary = i
+        i += step
+
+    return boundary
+
+
+def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, patience_factor=2):
+    """Estimate signal extent via slope walk on Hilbert envelope.
+
+    Walks left and right from the envelope peak, stopping when the local slope
+    (averaged over 1 FWHM) stays below slope_fraction * peak for patience samples.
+
+    Parameters
+    ----------
+    time : np.ndarray
+        Time axis in seconds.
+    signal : np.ndarray
+        Time-domain signal.
+    pulse_width : float
+        FWHM of reference pulse in seconds.
+    slope_fraction : float
+        Slope threshold as fraction of peak envelope (0.001 = 0.1% per sample).
+    patience_factor : float
+        Patience in FWHM units. Use 0 for single-pulse (ref), >=2 for sam with echoes.
+
+    Returns
+    -------
+    left_idx, right_idx : int
+        Indices of the extent boundaries.
+    """
+    dt = np.mean(np.diff(time))
+    envelope = np.abs(hilbert(signal))
+    peak_idx = np.argmax(envelope)
+
+    slope_window = max(5, int(pulse_width / dt))
+    slope_threshold = slope_fraction * envelope[peak_idx]
+    patience = max(1, int(patience_factor * pulse_width / dt))
+
+    left_idx = _slope_walk(envelope, peak_idx, "left", slope_window, slope_threshold, patience)
+    right_idx = _slope_walk(envelope, peak_idx, "right", slope_window, slope_threshold, patience)
+
+    return left_idx, right_idx
+
+
+def analyze_echoes(
     data: THzData,
-    mask_factor: float = 3,
     n_min: float = 1.3,
     n_max: float = 8.0,
     max_echoes: int = 5,
 ) -> THzData:
-    """Function to detect echoes in sam trace, extracting optical constants from them and
-    providing window suggestions.
+    """Detect echoes in sam trace, extract optical constants and provide window suggestions.
 
     Parameters
     ----------
     data: THzData
         THzData object containing the sub-object 'interpolated', having time, ref, sam traces
-    mask_factor: float
-        Multiplicative factor for the measured pulse width (FWHM) of the ref main pulse,
-        important to also mask wings of the pulse
     n_min: float
         Minimum refractive index determining max. search window to look for echoes
     n_max: float
@@ -346,6 +404,24 @@ def  analyze_echoes(
             "Did you inverse the time axis?"
         )
 
+    # Estimate signal extents using slope walk on Hilbert envelope
+    ref_left_idx, _ = _estimate_signal_extent(time, ref, pulse_width, patience_factor=1)
+    ref_peak_idx_env = np.argmax(np.abs(hilbert(ref)))
+    ref_margin = time[ref_peak_idx_env] - time[ref_left_idx]
+
+    sam_left_idx, sam_right_idx = _estimate_signal_extent(time, sam, pulse_width)
+    sam_extent_left = time[sam_left_idx]
+    sam_extent_right = time[sam_right_idx]
+    # Causality: sam signal can't precede ref noise boundary
+    if sam_extent_left < time[ref_left_idx]:
+        sam_extent_left = time[ref_left_idx]
+
+    logger.info(
+        f"Signal extent (slope walk):\t{EngFormatter('s')(sam_extent_left)} to "
+        f"{EngFormatter('s')(sam_extent_right)} "
+        f"(width: {EngFormatter('s')(sam_extent_right - sam_extent_left)})"
+    )
+
     # Thin-sample detection: if the echo round-trip time fits within the pulse,
     # echoes overlap with the main pulse and cannot be individually resolved.
     thin_sample_factor = 2
@@ -355,14 +431,13 @@ def  analyze_echoes(
             f"< {thin_sample_factor}x pulse_width={EngFormatter('s')(pulse_width)}. "
             f"Echoes unresolvable, assuming n_echoes={max_echoes}."
         )
-        extended_margin = mask_factor * pulse_width / 2
         data_echoes = EchoAnalysisResult(
             has_echo=True,
             n_echoes=max_echoes,
             echo_times=np.array([]),
             echo_amplitudes=np.array([]),
-            window_start_suggestion=sam_peak_time - extended_margin,
-            window_end_suggestion=sam_peak_time + extended_margin,
+            window_start_suggestion=sam_extent_left,
+            window_end_suggestion=sam_extent_right,
             n=None,
             d=None,
             alpha=None,
@@ -374,14 +449,10 @@ def  analyze_echoes(
             echoes=data_echoes,
         )
 
-    # We extend the FWHM pulse width to mask also the wings of the main pulse in ref/sam.
-    extended_margin = mask_factor * pulse_width / 2
-    main_pulse_mask = (time >= sam_peak_time - extended_margin) & (
-        time <= sam_peak_time + extended_margin
-    )
+    main_pulse_mask = (time >= sam_extent_left) & (time <= sam_extent_right)
     logger.info(
-        f"Masked region:\t\t{EngFormatter('s')(sam_peak_time - extended_margin)} to "
-        f"{EngFormatter('s')(sam_peak_time + extended_margin)}"
+        f"Masked region:\t\t{EngFormatter('s')(sam_extent_left)} to "
+        f"{EngFormatter('s')(sam_extent_right)}"
     )
     # We have to scale the time axis from picosecond to second,
     # otherwise the optimizer cannot search for proper solutions
@@ -468,16 +539,16 @@ def  analyze_echoes(
         all_echoes = {"echo_times": np.array([]), "echo_amplitudes": np.array([]), "n_echoes": 0}
         logger.info(f"No echo detected: {echo_result['reason']}")
     # Determine window start suggestion
-    window_start_suggestion = sam_peak_time - extended_margin
+    window_start_suggestion = sam_extent_left
     # Determine window end suggestion
     if all_echoes["n_echoes"] > 0:
         last_echo_time = all_echoes["echo_times"][-1]
-        window_end_suggestion = last_echo_time + extended_margin
+        window_end_suggestion = last_echo_time + ref_margin
         n_echoes = all_echoes["n_echoes"]
     else:
         n_echoes = 0
         # If no peak detected, suggest window end after main pulse
-        window_end_suggestion = sam_peak_time + extended_margin
+        window_end_suggestion = sam_extent_right
     data_echoes = EchoAnalysisResult(has_echo=echo_result["has_echo"],
                                      n_echoes=n_echoes,
                                      echo_times=all_echoes["echo_times"],
