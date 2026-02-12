@@ -7,7 +7,8 @@ from scipy.interpolate import CubicSpline
 from scipy.optimize import minimize
 from scipy.signal import hilbert
 
-from ..types import THzData, EchoAnalysisResult
+from ..types import THzData, EchoAnalysisResult, EchoAnalysisDebug
+from ..utils.filtering import butter_filter
 from ..utils.signal import measure_pulse_width, find_time_delay
 
 logger = logging.getLogger(__name__)
@@ -297,20 +298,19 @@ def _find_all_echoes(
     }
 
 
-def _slope_walk(envelope, peak_idx, direction, slope_window, slope_threshold, patience):
-    """Walk from peak on Hilbert envelope, stop when slope is flat for patience samples.
+def _slope_walk(slope, peak_idx, direction, slope_threshold, patience):
+    """Walk from peak on slope array, stop when slope stays below threshold for patience samples.
 
     Returns the index of the last sample where slope exceeded the threshold.
     """
     step = -1 if direction == "left" else +1
-    limit = slope_window if direction == "left" else len(envelope) - 1 - slope_window
+    limit = 0 if direction == "left" else len(slope) - 1
     flat_count = 0
     boundary = peak_idx
 
     i = peak_idx + step
     while (direction == "left" and i >= limit) or (direction == "right" and i <= limit):
-        local_slope = abs(envelope[i] - envelope[i - step * slope_window]) / slope_window
-        if local_slope < slope_threshold:
+        if slope[i] < slope_threshold:
             flat_count += 1
             if flat_count >= patience:
                 break
@@ -323,10 +323,11 @@ def _slope_walk(envelope, peak_idx, direction, slope_window, slope_threshold, pa
 
 
 def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, patience_factor=2):
-    """Estimate signal extent via slope walk on Hilbert envelope.
+    """Estimate signal extent via slope walk on smoothed Hilbert envelope.
 
-    Walks left and right from the envelope peak, stopping when the local slope
-    (averaged over 1 FWHM) stays below slope_fraction * peak for patience samples.
+    Smooths the envelope with a lowpass filter (cutoff = 1 / (2 * pulse_width)),
+    computes the absolute gradient, then walks left and right from the peak
+    stopping when the slope stays below slope_fraction * peak for patience samples.
 
     Parameters
     ----------
@@ -337,27 +338,38 @@ def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, pat
     pulse_width : float
         FWHM of reference pulse in seconds.
     slope_fraction : float
-        Slope threshold as fraction of peak envelope (0.001 = 0.1% per sample).
+        Slope threshold as fraction of peak envelope per sample (0.001 = 0.1%).
     patience_factor : float
         Patience in FWHM units. Use 0 for single-pulse (ref), >=2 for sam with echoes.
 
     Returns
     -------
-    left_idx, right_idx : int
-        Indices of the extent boundaries.
+    left_idx : int
+        Left boundary index.
+    right_idx : int
+        Right boundary index.
+    slope : np.ndarray
+        Absolute gradient of the smoothed envelope (V/sample).
+    slope_threshold : float
+        Threshold used for the walk (V/sample).
     """
     dt = np.mean(np.diff(time))
     envelope = np.abs(hilbert(signal))
     peak_idx = np.argmax(envelope)
 
-    slope_window = max(5, int(pulse_width / dt))
+    # Gradient first, then smooth to suppress noise
+    sampling_frequency = 1.0 / dt
+    cutoff = 1.0 / (2.0 * pulse_width)
+    raw_slope = np.abs(np.gradient(envelope))
+    slope = butter_filter(raw_slope, sampling_frequency, highcut=cutoff)
+
     slope_threshold = slope_fraction * envelope[peak_idx]
     patience = max(1, int(patience_factor * pulse_width / dt))
 
-    left_idx = _slope_walk(envelope, peak_idx, "left", slope_window, slope_threshold, patience)
-    right_idx = _slope_walk(envelope, peak_idx, "right", slope_window, slope_threshold, patience)
+    left_idx = _slope_walk(slope, peak_idx, "left", slope_threshold, patience)
+    right_idx = _slope_walk(slope, peak_idx, "right", slope_threshold, patience)
 
-    return left_idx, right_idx
+    return left_idx, right_idx, slope, slope_threshold
 
 
 def analyze_echoes(
@@ -405,11 +417,12 @@ def analyze_echoes(
         )
 
     # Estimate signal extents using slope walk on Hilbert envelope
-    ref_left_idx, _ = _estimate_signal_extent(time, ref, pulse_width, patience_factor=1)
+    ref_left_idx, _, _, _ = _estimate_signal_extent(time, ref, pulse_width, patience_factor=1)
     ref_peak_idx_env = np.argmax(np.abs(hilbert(ref)))
     ref_margin = time[ref_peak_idx_env] - time[ref_left_idx]
 
-    sam_left_idx, sam_right_idx = _estimate_signal_extent(time, sam, pulse_width)
+    sam_left_idx, sam_right_idx, sam_slope, sam_slope_threshold = _estimate_signal_extent(time, sam, pulse_width)
+    sam_envelope = np.abs(hilbert(sam))
     sam_extent_left = time[sam_left_idx]
     sam_extent_right = time[sam_right_idx]
     # Causality: sam signal can't precede ref noise boundary
@@ -431,6 +444,17 @@ def analyze_echoes(
             f"< {thin_sample_factor}x pulse_width={EngFormatter('s')(pulse_width)}. "
             f"Echoes unresolvable, assuming n_echoes={max_echoes}."
         )
+        debug = EchoAnalysisDebug(
+            sam_envelope=sam_envelope,
+            sam_slope=sam_slope,
+            sam_slope_threshold=sam_slope_threshold,
+            sam_left_idx=sam_left_idx,
+            sam_right_idx=sam_right_idx,
+            ref_margin=ref_margin,
+            pulse_width=pulse_width,
+            sam_peak_time=sam_peak_time,
+            delta_time=delta_time,
+        )
         data_echoes = EchoAnalysisResult(
             has_echo=True,
             n_echoes=max_echoes,
@@ -441,6 +465,7 @@ def analyze_echoes(
             n=None,
             d=None,
             alpha=None,
+            debug=debug,
         )
         return THzData(
             raw=data.raw,
@@ -536,7 +561,8 @@ def analyze_echoes(
         )
         logger.info(f"Total echoes found: {all_echoes['n_echoes']}")
     else:
-        all_echoes = {"echo_times": np.array([]), "echo_amplitudes": np.array([]), "n_echoes": 0}
+        all_echoes = {"echo_times": np.array([]), "echo_amplitudes": np.array([]), "n_echoes": 0,
+                      "rejected_peaks": []}
         logger.info(f"No echo detected: {echo_result['reason']}")
     # Determine window start suggestion
     window_start_suggestion = sam_extent_left
@@ -549,6 +575,28 @@ def analyze_echoes(
         n_echoes = 0
         # If no peak detected, suggest window end after main pulse
         window_end_suggestion = sam_extent_right
+    debug = EchoAnalysisDebug(
+        sam_envelope=sam_envelope,
+        sam_slope=sam_slope,
+        sam_slope_threshold=sam_slope_threshold,
+        sam_left_idx=sam_left_idx,
+        sam_right_idx=sam_right_idx,
+        ref_margin=ref_margin,
+        pulse_width=pulse_width,
+        sam_peak_time=sam_peak_time,
+        delta_time=delta_time,
+        residual=residual,
+        envelope=envelope_hilbert,
+        time_search=time_search,
+        search_start=search_start,
+        search_end_first=search_end_first,
+        search_end_full=search_end_full,
+        optimal_time_shift=optimal_time_shift,
+        optimal_scale=optimal_scale,
+        main_pulse_mask=main_pulse_mask,
+        expected_spacing=echo_result.get("expected_echo_spacing"),
+        rejected_peaks=all_echoes["rejected_peaks"],
+    )
     data_echoes = EchoAnalysisResult(has_echo=echo_result["has_echo"],
                                      n_echoes=n_echoes,
                                      echo_times=all_echoes["echo_times"],
@@ -557,7 +605,8 @@ def analyze_echoes(
                                      window_end_suggestion=window_end_suggestion,
                                      n=echo_result.get("n"),
                                      d=echo_result.get("d"),
-                                     alpha=echo_result.get("alpha"))
+                                     alpha=echo_result.get("alpha"),
+                                     debug=debug)
     data = THzData(raw=data.raw,
                    cut=data.cut,
                    interpolated=data.interpolated,

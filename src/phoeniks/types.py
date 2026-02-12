@@ -75,6 +75,80 @@ class ThicknessResult:
     value: float
     method: str
 
+@dataclass
+class EchoAnalysisDebug:
+    """Intermediate data from echo analysis, stored for diagnostic plotting.
+
+    Fields are split into two groups. The slope-walk fields (sam_envelope through
+    pulse_width) are always available. The echo-search fields (residual through
+    rejected_peaks) are None for thin samples where echoes overlap with the main
+    pulse and no search is performed.
+
+    Attributes
+    ----------
+    sam_envelope : np.ndarray
+        Hilbert envelope of the full sample signal (V)
+    sam_slope : np.ndarray
+        Absolute gradient of the lowpass-filtered sample envelope (V/sample)
+    sam_slope_threshold : float
+        Slope threshold used for extent detection (V/sample)
+    sam_left_idx : int
+        Left boundary index from slope-walk extent detection on sample
+    sam_right_idx : int
+        Right boundary index from slope-walk extent detection on sample
+    ref_margin : float
+        Margin derived from reference pulse extent, used for echo tail padding (s)
+    pulse_width : float
+        Measured FWHM of the reference pulse (s)
+    sam_peak_time : float
+        Time position of the sample main pulse peak (s)
+    delta_time : float
+        Time delay between reference and sample main pulse peaks (s)
+    residual : np.ndarray | None
+        Sample minus scaled and shifted reference in time domain (V).
+        Suppresses the main pulse to reveal echoes.
+    envelope : np.ndarray | None
+        Hilbert envelope of the residual in the echo search region (V)
+    time_search : np.ndarray | None
+        Time axis for the echo search region (s)
+    search_start : float | None
+        Start of the echo search window, determined by n_max (s)
+    search_end_first : float | None
+        End of the first-echo search window, determined by n_min (s)
+    search_end_full : float | None
+        End of the full search window covering max_echoes (s)
+    optimal_time_shift : float | None
+        Fitted time shift aligning reference to sample main pulse (s)
+    optimal_scale : float | None
+        Fitted amplitude scale factor for reference-to-sample alignment (unitless)
+    main_pulse_mask : np.ndarray | None
+        Boolean mask excluding the main pulse region during echo search
+    expected_spacing : float | None
+        Expected time between subsequent echoes, derived from first echo (s)
+    rejected_peaks : list | None
+        Information about echo candidates that failed validation checks
+    """
+    sam_envelope: np.ndarray
+    sam_slope: np.ndarray
+    sam_slope_threshold: float
+    sam_left_idx: int
+    sam_right_idx: int
+    ref_margin: float
+    pulse_width: float
+    sam_peak_time: float
+    delta_time: float
+    residual: np.ndarray | None = None
+    envelope: np.ndarray | None = None
+    time_search: np.ndarray | None = None
+    search_start: float | None = None
+    search_end_first: float | None = None
+    search_end_full: float | None = None
+    optimal_time_shift: float | None = None
+    optimal_scale: float | None = None
+    main_pulse_mask: np.ndarray | None = None
+    expected_spacing: float | None = None
+    rejected_peaks: list | None = None
+
 
 @dataclass
 class EchoAnalysisResult:
@@ -100,6 +174,9 @@ class EchoAnalysisResult:
         Estimated thickness in (m) from physical constraints due to echo position and amplitude
     alpha : float | None
         Estimated alpha in (1/m) from physical constraints due to echo position and amplitude
+    debug : EchoAnalysisDebug | None
+        Intermediate data for diagnostic plotting. None for thin samples where
+        echoes overlap with the main pulse and no search is performed.
     """
     has_echo: bool
     n_echoes: int
@@ -110,6 +187,7 @@ class EchoAnalysisResult:
     n: float | None
     d: float | None
     alpha: float | None
+    debug: EchoAnalysisDebug | None = None
 
 
 @dataclass
