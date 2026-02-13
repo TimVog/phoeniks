@@ -352,7 +352,7 @@ def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, pat
     slope_threshold : float
         Threshold used for the walk (V/sample).
     slope_noise_floor : float
-        Noise floor estimate: 2 * median(slope) (V/sample).
+        Noise floor estimate: 3 * median(slope) (V/sample).
     """
     dt = np.mean(np.diff(time))
     envelope = np.abs(hilbert(signal))
@@ -360,7 +360,7 @@ def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, pat
 
     slope = np.abs(np.gradient(envelope))
 
-    slope_noise_floor = 2.0 * np.median(slope)
+    slope_noise_floor = 3.0 * np.median(slope)
     slope_threshold = max(slope_noise_floor, slope_fraction * envelope[peak_idx])
     patience = max(1, int(patience_factor * pulse_width / dt))
 
@@ -578,6 +578,7 @@ def analyze_echoes(
         sam_envelope=sam_envelope,
         sam_slope=sam_slope,
         sam_slope_threshold=sam_slope_threshold,
+        sam_slope_noise_floor=sam_slope_noise_floor,
         sam_left_idx=sam_left_idx,
         sam_right_idx=sam_right_idx,
         ref_margin=ref_margin,

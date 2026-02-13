@@ -88,8 +88,9 @@ def zoom_main(data: THzData, figsize: tuple[float, float] | None =None) -> tuple
                data.interpolated.time[data.echoes.debug.sam_right_idx],
                alpha=0.3, color="gold")
     ax.semilogy(data.interpolated.time[mask], data.echoes.debug.sam_slope[mask], color="tab:orange",
-                label="Filtered slope of sample envelope")
+                label="Slope of sample envelope")
     ax.axhline(data.echoes.debug.sam_slope_threshold, alpha=0.7, color="tab:red", linestyle="--", label="Slope threshold")
+    ax.axhline(data.echoes.debug.sam_slope_noise_floor, alpha=0.7, color="tab:purple", linestyle="--", label="3 x Median")
     ax.grid(True)
     ax.set_xlabel("Time")
     ax.xaxis.set_major_formatter(EngFormatter(unit='s'))
