@@ -8,7 +8,6 @@ from scipy.optimize import minimize
 from scipy.signal import hilbert
 
 from ..types import THzData, EchoAnalysisResult, EchoAnalysisDebug
-from ..utils.filtering import butter_filter
 from ..utils.signal import measure_pulse_width, find_time_delay
 
 logger = logging.getLogger(__name__)
@@ -323,11 +322,11 @@ def _slope_walk(slope, peak_idx, direction, slope_threshold, patience):
 
 
 def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, patience_factor=2):
-    """Estimate signal extent via slope walk on smoothed Hilbert envelope.
+    """Estimate signal extent via slope walk on Hilbert envelope gradient.
 
-    Smooths the envelope with a lowpass filter (cutoff = 1 / (2 * pulse_width)),
-    computes the absolute gradient, then walks left and right from the peak
-    stopping when the slope stays below slope_fraction * peak for patience samples.
+    Computes the absolute gradient of the Hilbert envelope, then walks left
+    and right from the peak stopping when the slope stays below
+    slope_fraction * peak for patience samples.
 
     Parameters
     ----------
@@ -349,27 +348,26 @@ def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, pat
     right_idx : int
         Right boundary index.
     slope : np.ndarray
-        Absolute gradient of the smoothed envelope (V/sample).
+        Absolute gradient of the envelope (V/sample).
     slope_threshold : float
         Threshold used for the walk (V/sample).
+    slope_noise_floor : float
+        Noise floor estimate: 2 * median(slope) (V/sample).
     """
     dt = np.mean(np.diff(time))
     envelope = np.abs(hilbert(signal))
     peak_idx = np.argmax(envelope)
 
-    # Gradient first, then smooth to suppress noise
-    sampling_frequency = 1.0 / dt
-    cutoff = 1.0 / (2.0 * pulse_width)
-    raw_slope = np.abs(np.gradient(envelope))
-    slope = butter_filter(raw_slope, sampling_frequency, highcut=cutoff)
+    slope = np.abs(np.gradient(envelope))
 
-    slope_threshold = slope_fraction * envelope[peak_idx]
+    slope_noise_floor = 2.0 * np.median(slope)
+    slope_threshold = max(slope_noise_floor, slope_fraction * envelope[peak_idx])
     patience = max(1, int(patience_factor * pulse_width / dt))
 
     left_idx = _slope_walk(slope, peak_idx, "left", slope_threshold, patience)
     right_idx = _slope_walk(slope, peak_idx, "right", slope_threshold, patience)
 
-    return left_idx, right_idx, slope, slope_threshold
+    return left_idx, right_idx, slope, slope_threshold, slope_noise_floor
 
 
 def analyze_echoes(
@@ -417,11 +415,11 @@ def analyze_echoes(
         )
 
     # Estimate signal extents using slope walk on Hilbert envelope
-    ref_left_idx, _, _, _ = _estimate_signal_extent(time, ref, pulse_width, patience_factor=1)
+    ref_left_idx, _, _, _, _ = _estimate_signal_extent(time, ref, pulse_width, patience_factor=1)
     ref_peak_idx_env = np.argmax(np.abs(hilbert(ref)))
     ref_margin = time[ref_peak_idx_env] - time[ref_left_idx]
 
-    sam_left_idx, sam_right_idx, sam_slope, sam_slope_threshold = _estimate_signal_extent(time, sam, pulse_width)
+    sam_left_idx, sam_right_idx, sam_slope, sam_slope_threshold, sam_slope_noise_floor = _estimate_signal_extent(time, sam, pulse_width)
     sam_envelope = np.abs(hilbert(sam))
     sam_extent_left = time[sam_left_idx]
     sam_extent_right = time[sam_right_idx]
@@ -448,6 +446,7 @@ def analyze_echoes(
             sam_envelope=sam_envelope,
             sam_slope=sam_slope,
             sam_slope_threshold=sam_slope_threshold,
+            sam_slope_noise_floor=sam_slope_noise_floor,
             sam_left_idx=sam_left_idx,
             sam_right_idx=sam_right_idx,
             ref_margin=ref_margin,

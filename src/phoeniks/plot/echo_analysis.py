@@ -31,12 +31,13 @@ def overview(data: THzData, figsize: tuple[float, float] | None = None) -> tuple
     ax.axvspan(data.interpolated.time[data.echoes.debug.sam_left_idx],
                data.interpolated.time[data.echoes.debug.sam_right_idx],
                alpha=0.3, color="gold", label="Detected main pulse")
-    ax.axvspan(data.echoes.debug.search_start,
-               data.echoes.debug.search_end_first,
-               alpha=0.3, color="tab:green", label="Search window, 1st echo")
-    if data.echoes.debug.search_end_full < max(data.interpolated.time):
-        ax.axvline(data.echoes.debug.search_end_full, alpha=0.5,
-                   linestyle="--", color="tab:green", label="Max. search for all echoes")
+    if data.echoes.debug.search_start is not None:
+        ax.axvspan(data.echoes.debug.search_start,
+                   data.echoes.debug.search_end_first,
+                   alpha=0.3, color="tab:green", label="Search window, 1st echo")
+        if data.echoes.debug.search_end_full < max(data.interpolated.time):
+            ax.axvline(data.echoes.debug.search_end_full, alpha=0.5,
+                       linestyle="--", color="tab:green", label="Max. search for all echoes")
     for echo_position in data.echoes.echo_times:
         ax.axvline(echo_position, alpha=0.7, color="black", linestyle="--")
     if len(data.echoes.echo_times) > 0:

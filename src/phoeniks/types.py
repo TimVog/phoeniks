@@ -89,9 +89,12 @@ class EchoAnalysisDebug:
     sam_envelope : np.ndarray
         Hilbert envelope of the full sample signal (V)
     sam_slope : np.ndarray
-        Absolute gradient of the lowpass-filtered sample envelope (V/sample)
+        Absolute gradient of the sample envelope (V/sample)
     sam_slope_threshold : float
-        Slope threshold used for extent detection (V/sample)
+        Slope threshold used for extent detection (V/sample).
+        max(sam_slope_noise_floor, slope_fraction * peak_envelope).
+    sam_slope_noise_floor : float
+        Noise floor estimate for the slope: 2 * median(sam_slope) (V/sample)
     sam_left_idx : int
         Left boundary index from slope-walk extent detection on sample
     sam_right_idx : int
@@ -131,6 +134,7 @@ class EchoAnalysisDebug:
     sam_envelope: np.ndarray
     sam_slope: np.ndarray
     sam_slope_threshold: float
+    sam_slope_noise_floor: float
     sam_left_idx: int
     sam_right_idx: int
     ref_margin: float
