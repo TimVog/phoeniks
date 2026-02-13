@@ -353,6 +353,7 @@ def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, pat
         Threshold used for the walk (V/sample).
     slope_noise_floor : float
         Noise floor estimate: 3 * median(slope) (V/sample).
+        Threshold is floored to this value for low-SNR robustness.
     """
     dt = np.mean(np.diff(time))
     envelope = np.abs(hilbert(signal))
@@ -427,6 +428,16 @@ def analyze_echoes(
     if sam_extent_left < time[ref_left_idx]:
         sam_extent_left = time[ref_left_idx]
 
+    dt = np.mean(np.diff(time))
+    patience_samples = max(1, int(2 * pulse_width / dt))
+    floored = sam_slope_threshold == sam_slope_noise_floor
+    logger.info(
+        f"Slope walk params:\t\tthreshold={sam_slope_threshold:.4e} "
+        f"(noise floor={sam_slope_noise_floor:.4e}"
+        f"{', FLOORED' if floored else ''}), "
+        f"patience={patience_samples} samples "
+        f"({EngFormatter('s')(patience_samples * dt)})"
+    )
     logger.info(
         f"Signal extent (slope walk):\t{EngFormatter('s')(sam_extent_left)} to "
         f"{EngFormatter('s')(sam_extent_right)} "
