@@ -169,6 +169,66 @@ def _detect_fp_peak(quasi_time: np.ndarray,
         logger.warning("Insufficient SNR - multiple peaks with similar amplitudes")
         return None
 
+def _direct_thickness(peak_quasi_time: float,
+                      omega: np.ndarray,
+                      H: np.ndarray,
+                      freq_start: float,
+                      freq_end: float,
+                      delta_time: float,
+                      pulse_width: float) -> tuple[float, float]:
+    """Compute thickness directly from FSR and group delay (closed-form).
+
+    Two branches:
+    - Thin samples (delta_time < 2 * pulse_width): d = c/(2·FSR) − c·Δt
+    - Normal samples: d = c/(2·FSR) + c·⟨Φ'⟩
+
+    Parameters
+    ----------
+    peak_quasi_time : float
+        Detected FP peak position in quasi-space (s)
+    omega : np.ndarray
+        Circular frequency in (rad/s)
+    H : np.ndarray
+        Complex transfer function
+    freq_start : float
+        Start frequency of usable band (Hz)
+    freq_end : float
+        End frequency of usable band (Hz)
+    delta_time : float
+        Peak-to-peak time delay between reference and sample (s)
+    pulse_width : float
+        FWHM of reference pulse (s)
+
+    Returns
+    -------
+    tuple[float, float]
+        - Thickness in (m)
+        - Mean group index n_g
+    """
+    fsr = 1.0 / peak_quasi_time
+    half_fsr_inv = c / (2.0 * fsr)  # = n_g · d
+
+    if delta_time < 2.0 * pulse_width:
+        # Thin sample: few FP fringes, Δt more reliable than ⟨Φ'⟩
+        d = half_fsr_inv - c * delta_time
+        logger.info(f"Direct thickness (thin-sample branch, Δt): {EngFormatter('m')(d)}")
+    else:
+        # Normal: use mean group delay from transfer function phase
+        frequency = omega / (2 * np.pi)
+        freq_mask = (frequency > freq_start) & (frequency < freq_end)
+        omega_sel = omega[freq_mask]
+        domega = omega_sel[1] - omega_sel[0]
+        phase = np.unwrap(np.angle(H[freq_mask]))
+        mean_group_delay = np.mean(np.gradient(phase, domega))
+        d = half_fsr_inv + c * mean_group_delay
+        logger.info(f"Direct thickness (group delay branch, ⟨Φ'⟩): {EngFormatter('m')(d)}")
+
+    n_g_mean = c / (2.0 * fsr * d)
+    logger.info(f"Mean group index: {n_g_mean:.3f}")
+    return d, n_g_mean
+
+
+# Legacy: equivalent to _direct_thickness(), kept for backwards compatibility
 def _iterative_refinement(peak_quasi_time: float,
                           omega: np.ndarray,
                           H: np.ndarray,
@@ -353,14 +413,25 @@ def extract_thickness_quasi_space(
                        optimized=data.optimized,
                        )
 
-    # Step 8: Iterative refinement
-    d_final, n_mean = _iterative_refinement(peak_quasi,
-                                            omega,
-                                            H,
-                                            freq_start,
-                                            freq_end,
-                                            d_initial,
-                                            d_tolerance)
+    # Step 8: Direct thickness from FSR and group delay
+    if data.echoes is not None and data.echoes.debug is not None:
+        pulse_width = data.echoes.debug.pulse_width
+    else:
+        # Fallback: estimate FWHM from reference pulse
+        from scipy.signal import peak_widths
+        ref_envelope = np.abs(ref_signal)
+        peak_idx = np.argmax(ref_envelope)
+        widths, _, _, _ = peak_widths(ref_envelope, [peak_idx], rel_height=0.5)
+        dt = time[1] - time[0]
+        pulse_width = widths[0] * dt
+
+    d_final, n_g_mean = _direct_thickness(peak_quasi,
+                                          omega,
+                                          H,
+                                          freq_start,
+                                          freq_end,
+                                          delta_time,
+                                          pulse_width)
 
     # Step 9: Build result
     thickness_result = ThicknessResult(value=d_final, method="quasi_space")
