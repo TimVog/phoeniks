@@ -33,45 +33,194 @@ def _contiguous_regions(condition: np.ndarray) -> np.ndarray:
     idx.shape = (-1, 2)
     return idx
 
-def _detect_frequency_band(frequency: np.ndarray, sam_freq: np.ndarray) -> tuple[float, float]:
-    """Detect high-amplitude frequency band using statistical thresholds.
+def _largest_contiguous(condition: np.ndarray, frequency: np.ndarray
+                        ) -> tuple[float | None, float | None]:
+    """Return (f_start, f_stop) of the largest contiguous True region."""
+    regions = _contiguous_regions(condition)
+    if len(regions) == 0:
+        return None, None
+    lengths = regions[:, 1] - regions[:, 0]
+    best = np.argmax(lengths)
+    return frequency[regions[best, 0]], frequency[regions[best, 1] - 1]
+
+
+def _ref_spectrum_fwhm(frequency: np.ndarray, ref_spectrum: np.ndarray
+                       ) -> tuple[float, float, float]:
+    """FWHM of |S_ref| by walking left/right from peak to half-max.
+
+    Returns (fwhm_hz, f_left_hz, f_right_hz).
+    """
+    amp = np.abs(ref_spectrum)
+    peak_idx = np.argmax(amp)
+    half_max = amp[peak_idx] / 2
+
+    left = peak_idx
+    while left > 0 and amp[left] > half_max:
+        left -= 1
+    right = peak_idx
+    while right < len(amp) - 1 and amp[right] > half_max:
+        right += 1
+
+    return frequency[right] - frequency[left], frequency[left], frequency[right]
+
+
+def _detect_snr_band(frequency: np.ndarray, ref_spectrum: np.ndarray,
+                     sam_spectrum: np.ndarray, snr_min: float = 3.0
+                     ) -> tuple[float | None, float | None]:
+    """SNR-based bandwidth: |S_sam| > snr_min × noise floor.
+
+    Noise floor = max(|S_ref|) in [f_max/2, f_max]. This upper half of the
+    spectrum is guaranteed to be well above the Nyquist limit of any THz-TDS
+    system, so it contains only instrument noise.
+    """
+    f_max = frequency[-1]
+    noise_mask = frequency >= f_max / 2
+    noise_floor = np.max(np.abs(ref_spectrum[noise_mask]))
+    condition = np.abs(sam_spectrum) > snr_min * noise_floor
+    return _largest_contiguous(condition, frequency)
+
+
+def _detect_gd_smoothness(frequency: np.ndarray,
+                          transfer_function: np.ndarray,
+                          ref_spectrum: np.ndarray,
+                          delta_time: float,
+                          snr_min: float = 3.0,
+                          ) -> tuple[float | None, float | None]:
+    """GD-smoothness bandwidth: local STD of group delay in adaptive window.
+
+    The group delay dφ/dω of the transfer function is locally smooth where
+    the signal is good, and wildly fluctuating in the noise region. A sliding
+    window computes local STD, which is then compared to a threshold derived
+    from two calibration regions:
+
+      - Signal calibration: FWHM of |S_ref| → guaranteed good signal
+      - Noise calibration:  [f_max/2, f_max]  → guaranteed noise
+
+    Threshold = geometric mean: sqrt(STD_signal × STD_noise).
+    No arbitrary weighting — on a log scale this is exactly the midpoint.
+
+    Window size adapts to sample thickness via the time delay between ref
+    and sam pulses:
+
+      window = clip(1/Δt, 25 GHz, FWHM/3)
+
+    Small Δt means thin sample → large Fabry-Perot FSR → need wider window
+    to average over the FP oscillations in GD. The lower bound (25 GHz)
+    covers thick samples where FP fringes are dense. The upper bound
+    (FWHM/3) prevents edge effects that occur when the window approaches
+    the scale of the spectral envelope itself.
+    """
+    phase = np.unwrap(np.angle(transfer_function))
+    df = frequency[1] - frequency[0]
+    dw = 2 * np.pi * df
+    group_delay = np.gradient(phase, dw)
+
+    # Adaptive window: clip(1/Δt, 25 GHz, FWHM/3)
+    fwhm_hz, fwhm_left, fwhm_right = _ref_spectrum_fwhm(frequency, ref_spectrum)
+    window_max_ghz = fwhm_hz * 1e-9 / snr_min
+    abs_dt = abs(delta_time)
+    if abs_dt < 1e-15:
+        win_ghz = window_max_ghz
+    else:
+        win_ghz = float(np.clip(1e-9 / abs_dt, 25.0, window_max_ghz))
+    window_pts = max(int(win_ghz * 1e9 / df), 10)
+
+    # Local STD in sliding window
+    n = len(group_delay)
+    half_w = window_pts // 2
+    local_std = np.empty(n)
+    for i in range(n):
+        lo = max(0, i - half_w)
+        hi = min(n, i + half_w + 1)
+        local_std[i] = np.std(group_delay[lo:hi])
+
+    # Calibration: signal (FWHM) and noise ([f_max/2, f_max])
+    fwhm_mask = (frequency >= fwhm_left) & (frequency <= fwhm_right)
+    std_signal = np.median(local_std[fwhm_mask])
+
+    f_max = frequency[-1]
+    noise_mask = frequency >= f_max / 2
+    std_noise = np.median(local_std[noise_mask])
+
+    threshold = np.sqrt(std_signal * std_noise)
+
+    smooth_mask = local_std < threshold
+    return _largest_contiguous(smooth_mask, frequency)
+
+
+def _detect_frequency_band(
+    frequency: np.ndarray,
+    ref_spectrum: np.ndarray,
+    sam_spectrum: np.ndarray,
+    transfer_function: np.ndarray,
+    delta_time: float,
+    snr_min: float = 3.0,
+) -> tuple[float, float]:
+    """Detect usable frequency band via intersection of two criteria.
+
+    A) GD smoothness — local STD of group delay must stay below a threshold
+       calibrated from the signal (FWHM) and noise ([f_max/2, f_max]) regions.
+    B) SNR floor — sample amplitude must exceed snr_min × noise floor.
+
+    The intersection A ∩ B is used. If it is narrower than the ref spectrum
+    FWHM (indicating a likely failure of the GD criterion), falls back to
+    SNR-only.
 
     Parameters
     ----------
     frequency : np.ndarray
-        Array of frequencies in (Hz)
-    sam_freq : np.ndarray
-        Sample spectrum in frequency domain (complex). Magnitude is computed internally.
+        Frequency axis in Hz
+    ref_spectrum : np.ndarray
+        Reference spectrum (complex)
+    sam_spectrum : np.ndarray
+        Sample spectrum (complex)
+    transfer_function : np.ndarray
+        Measured transfer function H = sam / ref (complex)
+    delta_time : float
+        Time delay between reference and sample main pulse peaks (s).
+        Used to adapt the GD smoothing window for thin samples.
+    snr_min : float
+        Minimum SNR factor (default 3). Used for both the SNR floor
+        threshold and the GD window upper cap (FWHM / snr_min).
 
     Returns
     -------
     tuple[float, float]
-        start and end frequency of contiguous high-amplitude frequency band in (Hz)
+        (start_freq, stop_freq) in Hz
     """
-    if len(frequency) != len(sam_freq):
-        raise ValueError("frequency and sam_freq must have same length.")
-    spectrum_amplitude = np.abs(sam_freq)
+    fwhm_hz, _, _ = _ref_spectrum_fwhm(frequency, ref_spectrum)
 
-    # Statistical threshold: median + 1σ for broader, more stable selection
-    condition = spectrum_amplitude > (np.median(spectrum_amplitude) + np.std(spectrum_amplitude))
+    snr_start, snr_stop = _detect_snr_band(
+        frequency, ref_spectrum, sam_spectrum, snr_min
+    )
+    gd_start, gd_stop = _detect_gd_smoothness(
+        frequency, transfer_function, ref_spectrum, delta_time, snr_min
+    )
 
-    # Find largest contiguous region
-    range_idx = 0
+    # Intersect A ∩ B
+    starts = [x for x in [gd_start, snr_start] if x is not None]
+    stops = [x for x in [gd_stop, snr_stop] if x is not None]
     start_freq, stop_freq = None, None
+    if starts and stops:
+        start_freq = max(starts)
+        stop_freq = min(stops)
+        if start_freq >= stop_freq:
+            start_freq, stop_freq = None, None
 
-    for start, stop in _contiguous_regions(condition):
-        if stop - start > range_idx:
-            range_idx = stop - start
-            start_freq = frequency[start]
-            stop_freq = frequency[stop - 1]
+    # Fallback: if combined band is narrower than FWHM, GD criterion likely
+    # failed (e.g. extreme sample). Use SNR-only.
+    if start_freq is None or (stop_freq - start_freq) < fwhm_hz:
+        if snr_start is not None:
+            logger.warning("GD smoothness criterion too restrictive, "
+                           "falling back to SNR-only bandwidth.")
+            start_freq, stop_freq = snr_start, snr_stop
+        else:
+            logger.warning("Could not detect frequency band, using fallback.")
+            start_freq, stop_freq = 0.5e12, 2e12
 
-    if range_idx == 0:
-        logger.warning("Could not find high amplitude region, using fallback.")
-        # Fallback to traditional range
-        start_freq, stop_freq = 0.5e12, 2e12
-
-    logger.info(f"Detected frequency band: {EngFormatter('Hz')(start_freq)} to {EngFormatter('Hz')(stop_freq)} "
-              f"({EngFormatter('Hz')(stop_freq - start_freq)} range)")
+    fmt = EngFormatter('Hz')
+    logger.info(f"Detected frequency band: {fmt(start_freq)} to "
+                f"{fmt(stop_freq)} ({fmt(stop_freq - start_freq)} range)")
 
     return start_freq, stop_freq
 
@@ -116,8 +265,12 @@ def calculate_fft(data: THzData, n: int | None = None) -> THzData:
 
     measured_transfer_function = sam_spectrum / ref_spectrum
 
-    # Detect frequency range where sam's amplitude spectrum is above the noise floor
-    freq_range = _detect_frequency_band(frequency, sam_spectrum)
+    # Detect usable frequency range (GD smoothness ∩ SNR floor)
+    delta_time = data.echoes.debug.delta_time if data.echoes else 0.0
+    freq_range = _detect_frequency_band(
+        frequency, ref_spectrum, sam_spectrum,
+        measured_transfer_function, delta_time,
+    )
 
     windowed_data = InterpolatedData(
         time=time,
