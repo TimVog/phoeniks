@@ -58,19 +58,80 @@ def measure_pulse_width(time: np.ndarray, signal: np.ndarray) -> float:
 
 def find_time_delay(time: np.ndarray,
                     ref_signal: np.ndarray,
-                    sam_signal: np.ndarray) -> tuple[float, float, float]:
+                    sam_signal: np.ndarray,
+                    pad_factor: int = 64) -> tuple[float, float, float]:
     """Find time delay between reference and sample pulses.
+
+    Uses cross-correlation with zero-padding for sub-sample precision.
+    Peak positions are from argmax (sample-resolution), but delta_time
+    is refined via zero-padded cross-correlation + parabolic interpolation.
+
+    Parameters
+    ----------
+    time : np.ndarray
+        Time axis in (s), assumed uniformly spaced.
+    ref_signal : np.ndarray
+        Reference signal in (V).
+    sam_signal : np.ndarray
+        Sample signal in (V).
+    pad_factor : int
+        Zero-padding factor for cross-correlation (default 64).
+        Effective time resolution becomes dt / pad_factor.
 
     Returns
     -------
     tuple[float, float, float]
-        - delta_time: (sam_peak - ref_peak) in (s). Positive for n > 1.
-        - ref_peak_time: Reference peak position in (s)
-        - sam_peak_time: Sample peak position in (s)
+        - delta_time: Sub-sample-precise delay (sam - ref) in (s). Positive for n > 1.
+        - ref_peak_time: Reference peak position in (s) (sample-quantized).
+        - sam_peak_time: Sample peak position in (s) (sample-quantized).
     """
+    # Argmax for peak positions (still needed by callers for window positioning)
     ref_peak_idx = np.argmax(np.abs(ref_signal))
     sam_peak_idx = np.argmax(np.abs(sam_signal))
     ref_peak_time = time[ref_peak_idx]
     sam_peak_time = time[sam_peak_idx]
-    delta_time = sam_peak_time - ref_peak_time
+    dt_coarse = sam_peak_time - ref_peak_time
+
+    # Cross-correlation with zero-padding for sub-sample delta_time
+    dt = (time[-1] - time[0]) / (len(time) - 1)
+    n_fft = len(ref_signal)
+
+    S_ref = np.fft.rfft(ref_signal)
+    S_sam = np.fft.rfft(sam_signal)
+
+    # Cross-spectral density (full bandwidth)
+    csd = S_sam * np.conj(S_ref)
+
+    # Zero-padded IFFT for fine time grid
+    n_padded = n_fft * pad_factor
+    xcorr = np.fft.irfft(csd, n=n_padded)
+    dt_fine = dt / pad_factor
+    t_xcorr = np.arange(n_padded) * dt_fine
+
+    # Wrap: negative delays appear at the end
+    half = n_padded // 2
+    xcorr = np.roll(xcorr, half)
+    t_xcorr = t_xcorr - t_xcorr[half]
+
+    # Search near coarse estimate (±1 sample of original grid)
+    search_half = max(dt, 0.5e-12)
+    search = (t_xcorr >= dt_coarse - search_half) & (t_xcorr <= dt_coarse + search_half)
+    if not np.any(search):
+        logger.warning("Xcorr search window empty, falling back to argmax delta_time.")
+        return dt_coarse, ref_peak_time, sam_peak_time
+
+    search_start = np.argmax(search)
+    idx_peak = np.argmax(np.abs(xcorr[search])) + search_start
+
+    # Parabolic refinement for sub-grid precision
+    delta_time = t_xcorr[idx_peak]
+    if 1 <= idx_peak <= len(xcorr) - 2:
+        y0 = np.abs(xcorr[idx_peak - 1])
+        y1 = np.abs(xcorr[idx_peak])
+        y2 = np.abs(xcorr[idx_peak + 1])
+        denom = 2 * (2 * y1 - y0 - y2)
+        if abs(denom) > 1e-30:
+            delta = (y0 - y2) / denom
+            delta_time += delta * dt_fine
+
     return delta_time, ref_peak_time, sam_peak_time
