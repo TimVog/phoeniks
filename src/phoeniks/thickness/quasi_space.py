@@ -213,13 +213,19 @@ def _direct_thickness(peak_quasi_time: float,
         d = half_fsr_inv - c * delta_time
         logger.info(f"Direct thickness (thin-sample branch, Δt): {EngFormatter('m')(d)}")
     else:
-        # Normal: use mean group delay from transfer function phase
+        # Normal: extract group delay as slope of unwrapped phase via linear
+        # least-squares fit, NOT mean-of-gradient. The phase has a small
+        # Fabry-Perot ripple superimposed on the linear (n_g-1)*d/c slope; on
+        # bands containing a non-integer number of FP cycles, mean-of-gradient
+        # picks up a 1/N endpoint residual that biases the slope. Linear fit
+        # projects phase onto an odd basis (omega - <omega>) so the bias scales
+        # as 1/N^2 instead.
         frequency = omega / (2 * np.pi)
         freq_mask = (frequency > freq_start) & (frequency < freq_end)
         omega_sel = omega[freq_mask]
-        domega = omega_sel[1] - omega_sel[0]
         phase = np.unwrap(np.angle(H[freq_mask]))
-        mean_group_delay = np.mean(np.gradient(phase, domega))
+        slope, _intercept = np.polyfit(omega_sel, phase, 1)
+        mean_group_delay = float(slope)
         d = half_fsr_inv + c * mean_group_delay
         logger.info(f"Direct thickness (group delay branch, ⟨Φ'⟩): {EngFormatter('m')(d)}")
 
