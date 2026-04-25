@@ -192,9 +192,21 @@ def compute_search_bounds(
         # Clamp to safety rails
         n_low = max(n_low, n_min)
         n_high = min(n_high, n_max)
-        logger.info(f"Echo-aware bounds: n_echo={echoes_n:.3f}, "
-                    f"n_low={n_low:.3f}, n_high={n_high:.3f}")
-    else:
+        # Guard: if echoes_n falls outside the user bounds, clamping can produce
+        # n_low > n_high (both get pushed to the same rail from opposite sides).
+        # In that case the echo estimate is inconsistent with user bounds — trust
+        # the user and fall back to safety rails.
+        if n_low >= n_high:
+            logger.warning(
+                f"echoes_n={echoes_n:.3f} inconsistent with n_bounds=[{n_min},{n_max}] "
+                f"(clamped n_low={n_low:.3f} >= n_high={n_high:.3f}) — "
+                f"falling back to safety-rail bounds.")
+            n_low, n_high = n_min, n_max
+            has_echo_n = False  # also widen d bounds below
+        else:
+            logger.info(f"Echo-aware bounds: n_echo={echoes_n:.3f}, "
+                        f"n_low={n_low:.3f}, n_high={n_high:.3f}")
+    if not has_echo_n:
         # Fallback: wide physical bounds
         n_low = n_min
         n_high = n_max

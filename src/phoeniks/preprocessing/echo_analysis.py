@@ -108,6 +108,10 @@ def _extract_first_echo(
     if noise_floor < 1e-15:
         return {"has_echo": False, "reason": "Noise floor effectively zero (masked region?)"}
 
+    # TODO(echo-detection session): sub-sample (parabolic) refinement of max_time.
+    # Currently grid-quantized to dt=33 fs; on a high-index sample this contributes ~30-50 fs to
+    # the residual offset between τ_echo and Sellmeier prediction (after the
+    # sam_peak_time envelope-peak fix already brought it inside ~0.4%).
     max_idx = np.argmax(envelope_window)
     max_amplitude = envelope_window[max_idx]
     max_time = time_window[max_idx]
@@ -321,7 +325,8 @@ def _slope_walk(slope, peak_idx, direction, slope_threshold, patience):
     return boundary
 
 
-def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, patience_factor=2):
+def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, patience_factor=2,
+                             max_extent_pulse_widths=4.0):
     """Estimate signal extent via slope walk on Hilbert envelope gradient.
 
     Computes the absolute gradient of the Hilbert envelope, then walks left
@@ -340,6 +345,9 @@ def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, pat
         Slope threshold as fraction of peak envelope per sample (0.001 = 0.1%).
     patience_factor : float
         Patience in FWHM units. Use 0 for single-pulse (ref), >=2 for sam with echoes.
+    max_extent_pulse_widths : float
+        Hard cap on main-pulse extent as a multiple of pulse_width. Prevents the
+        slope walk from engulfing nearby FP echoes (the high-index case, 1st FP at ~10·pulse_width).
 
     Returns
     -------
@@ -367,6 +375,15 @@ def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, pat
 
     left_idx = _slope_walk(slope, peak_idx, "left", slope_threshold, patience)
     right_idx = _slope_walk(slope, peak_idx, "right", slope_threshold, patience)
+
+    # TODO(echo-detection session): slope-walk engulfs the 1st FP echo for high-n,
+    # thin samples where FP delay ~ pulse_width (e.g. a high-index sample → 1st FP
+    # at ~10·pulse_width, but slope never dipped below threshold in between).
+    # Quick fix: hard cap extent to ±max_extent_pulse_widths·pulse_width from peak.
+    # Revisit with a better metric (envelope local min, curvature, adaptive threshold).
+    max_offset = max(1, int(max_extent_pulse_widths * pulse_width / dt))
+    left_idx = max(left_idx, peak_idx - max_offset)
+    right_idx = min(right_idx, peak_idx + max_offset)
 
     return left_idx, right_idx, slope, slope_threshold, slope_noise_floor
 
@@ -407,6 +424,22 @@ def analyze_echoes(
     sam_peak_idx = np.argmax(np.abs(sam))
     sam_peak_amplitude = np.abs(sam[sam_peak_idx])
     delta_time, ref_peak_time, sam_peak_time = find_time_delay(time, ref, sam)
+    # Override sam_peak_time with Hilbert-envelope peak (sub-sample, parabolic).
+    # find_time_delay returns argmax(|signal|) which sits at the strongest signed
+    # lobe of a single-cycle pulse — offset from the envelope peak by ~quarter
+    # carrier period (~0.15 ps for ~1.7 THz centroid). This mismatch makes
+    # τ_echo = echo_times[k] - sam_peak_time (echoes use envelope peaks)
+    # apples-to-oranges and biases the echo-derived n,d. Surfaced on a high-index sample.
+    sam_envelope_full = np.abs(hilbert(sam))
+    _i = int(np.argmax(sam_envelope_full))
+    if 1 <= _i < len(sam_envelope_full) - 1:
+        y0, y1, y2 = sam_envelope_full[_i-1], sam_envelope_full[_i], sam_envelope_full[_i+1]
+        denom = 2.0 * (2.0 * y1 - y0 - y2)
+        delta = (y0 - y2) / denom if abs(denom) > 1e-30 else 0.0
+        dt_grid = float(time[1] - time[0])
+        sam_peak_time = float(time[_i] + delta * dt_grid)
+    else:
+        sam_peak_time = float(time[_i])
     logger.info(f"Delta time between ref peak and sam peak is: {EngFormatter('s')(delta_time)}.")
     if delta_time < 0:
         raise ValueError(
@@ -490,11 +523,13 @@ def analyze_echoes(
         f"{EngFormatter('s')(sam_extent_right)}"
     )
     # We have to scale the time axis from picosecond to second,
-    # otherwise the optimizer cannot search for proper solutions
-    initial_guess_scaled = np.array([delta_time * 1e12, 0.5])
+    # otherwise the optimizer cannot search for proper solutions.
+    # Sign convention: ref_shifted(t) = cs_ref(t + time_shift), so to align ref
+    # with sam features (which arrive +delta_time later) we need time_shift ≈ -delta_time.
+    initial_guess_scaled = np.array([-delta_time * 1e12, 0.5])
     bounds_scaled = [
-        (delta_time * 1e12 - pulse_width * 1e12, delta_time * 1e12 + pulse_width * 1e12),
-        (0.1, 1.0),
+        (-(delta_time + pulse_width) * 1e12, -(delta_time - pulse_width) * 1e12),
+        (0.0, 1.0),
     ]
     cs_ref = CubicSpline(time, ref)
     opt_result = minimize(
