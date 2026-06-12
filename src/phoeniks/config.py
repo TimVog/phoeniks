@@ -1,0 +1,74 @@
+from dataclasses import dataclass, field, asdict
+import tomllib
+
+_TUPLE_KEYS = {"n_bounds", "k_bounds", "freq_range"}  # the fields stored as tuples. Keep in sync with every tuple-typed field below
+
+@dataclass
+class EchoConfig: # -> analyze_echoes(n_min, n_max, max_echoes)
+    n_min: float = 1.3 # A-priori physics: plausible n range for the echo time-search
+    n_max: float = 8.0 # Wide search range. Distinct from optimize.n_bounds, which is tight
+    max_echoes: int = 5 # How many FP reflections to include in the window
+
+@dataclass
+class WindowConfig: # -> window(auto_detect, window_start, window_end, t_rolloff)
+    auto_detect: bool = True # If window should automatically be determined
+    window_start: float | None = None # If auto fails, can be overridden with window start in (s)
+    window_end: float | None = None # Both window_start and window_end must be set to take effect in (s)
+    t_rolloff: float = 5e-12 # Roll-off of Tukey window in (s)
+
+@dataclass
+class BandwidthConfig: # -> Applied in facade after calculate_fft()
+    freq_low_floor: float | None = 0.2e12 # Clamp detected low edge up to this in (Hz). None disables it
+    freq_range: tuple[float, float] | None = None # Manual band override (Hz, Hz). Wins over floor detection
+
+@dataclass
+class OptimizeConfig: # -> OptimizationConfig
+    error_function: str = "duvillaret" # "duvillaret" or "zhou"
+    optimizer: str = "TNC"
+    n_bounds: tuple[float, float] = (1.3, 8.0)
+    k_bounds: tuple[float, float] = (-0.1, float("inf"))
+    freq_step: int = 1
+
+@dataclass
+class ThicknessConfig: # -> extract_thickness(method=...). only when thickness="auto"
+    method: str = "quasi_space"
+    min_thickness: float | None = None
+    max_thickness: float | None = None
+    start_thickness: float | None = None  # None = auto from echo analysis
+
+@dataclass
+class ExtractionConfig:
+    echo: EchoConfig = field(default_factory=EchoConfig)
+    window: WindowConfig = field(default_factory=WindowConfig)
+    bandwidth: BandwidthConfig = field(default_factory=BandwidthConfig)
+    optimize: OptimizeConfig = field(default_factory=OptimizeConfig)
+    thickness: ThicknessConfig = field(default_factory=ThicknessConfig)
+
+    def to_dict(self) -> dict:
+        d = asdict(self)  # fully nested dict, but tuples stay tuples
+        for section in d.values():
+            for key, val in section.items():
+                if isinstance(val, tuple):
+                    section[key] = list(val)  # tuple -> list, so it's TOML-able
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ExtractionConfig":
+        d = {sec: dict(vals) for sec, vals in d.items()}  # shallow copy
+        for section in d.values():
+            for key, val in section.items():
+                if key in _TUPLE_KEYS and isinstance(val, list):
+                    section[key] = tuple(val)  # list -> tuple, restores ==
+        return cls(
+            echo=EchoConfig(**d.get("echo", {})),
+            window=WindowConfig(**d.get("window", {})),
+            bandwidth=BandwidthConfig(**d.get("bandwidth", {})),
+            optimize=OptimizeConfig(**d.get("optimize", {})),
+            thickness=ThicknessConfig(**d.get("thickness", {})),
+        )
+
+    @classmethod
+    def from_toml(cls, path: str) -> "ExtractionConfig":
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+            return cls.from_dict(data)
