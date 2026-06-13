@@ -1,0 +1,65 @@
+from pathlib import Path
+import numpy as np
+import pytest
+import phoeniks
+from phoeniks.config import ExtractionConfig, OptimizeConfig, BandwidthConfig
+
+FIXTURE = Path(__file__).parent / "data" / "coc_id80.csv"
+
+
+def _load():
+    # 2 comment + 1 column-header line
+    d = np.loadtxt(FIXTURE, delimiter=",", skiprows=3)
+    # time, ref, sam
+    return d[:, 0], d[:, 1], d[:, 2]
+
+
+def _cfg():
+    # error_function/optimizer default to duvillaret/TNC
+    return ExtractionConfig(
+        optimize=OptimizeConfig(n_bounds=(1.4, 1.8), k_bounds=(-0.05, 1.0)),
+        bandwidth=BandwidthConfig(freq_low_floor=0.2e12),
+    )
+
+
+def test_golden_anchor():
+    time, ref, sam = _load()
+    result = phoeniks.extract(reference=(time, ref),
+                              sample=(time, sam),
+                              thickness=1.518e-3,
+                              config=_cfg())
+    i = int(np.nanargmin(np.abs(result.freq_thz - 1.0)))  # nearest 1 THz
+    assert result.n[i] == pytest.approx(1.52717, abs=1e-4)
+    assert result.alpha[i] == pytest.approx(0.38959, abs=1e-4)
+    assert result.bandwidth_thz == pytest.approx(4.26, abs=0.05)
+
+
+def test_facade_equals_manual_pipeline():
+    time, ref, sam = _load()
+    cfg = _cfg()
+    facade = phoeniks.extract((time, ref), (time, sam), thickness=1.518e-3, config=cfg)
+
+    from phoeniks.io.loader import load
+    from phoeniks.preprocessing.time_domain import cut_time
+    from phoeniks.preprocessing.interpolating import interpolate
+    from phoeniks.preprocessing.echo_analysis import analyze_echoes
+    from phoeniks.preprocessing.windowing import window
+    from phoeniks.preprocessing.freq_data import calculate_fft
+    from phoeniks.utils.analytical import get_initial_refractive_index
+    from phoeniks.extraction.optimization import optimize_refractive_index, OptimizationConfig
+    from phoeniks.types import ThicknessResult
+    d = load(time, ref, time, sam)
+    d = cut_time(d)
+    d = interpolate(d)
+    d = analyze_echoes(d, n_min=cfg.echo.n_min, n_max=cfg.echo.n_max, max_echoes=cfg.echo.max_echoes)
+    d = window(d, auto_detect=True, t_rolloff=cfg.window.t_rolloff)
+    d = calculate_fft(d)
+    d.windowed.freq_range = (cfg.bandwidth.freq_low_floor, d.windowed.freq_range[1])
+    d.thickness = ThicknessResult(value=1.518e-3, method="provided")
+    d = get_initial_refractive_index(d)
+    d = optimize_refractive_index(d, config=OptimizationConfig(
+        n_bounds=cfg.optimize.n_bounds, k_bounds=cfg.optimize.k_bounds))
+
+    np.testing.assert_array_equal(facade.n, d.optimized.n)
+    np.testing.assert_array_equal(facade.k, d.optimized.k)
+    np.testing.assert_array_equal(facade.alpha, d.optimized.alpha)

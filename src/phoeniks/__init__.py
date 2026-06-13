@@ -7,7 +7,7 @@ from .preprocessing.interpolating import interpolate
 from .preprocessing.time_domain import cut_time
 from .utils.filtering import butter_filter
 from .utils.provenance import provenance
-#from .facade import extract
+from .facade import extract
 from .config import (ExtractionConfig, EchoConfig, WindowConfig,
                      BandwidthConfig, OptimizeConfig, ThicknessConfig)
 

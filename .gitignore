@@ -126,6 +126,8 @@ $RECYCLE.BIN/
 # Example data (large files)
 examples/data/
 data/
+!tests/data/
+!tests/data/**
 
 # Output files
 *.h5
