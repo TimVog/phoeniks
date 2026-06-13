@@ -143,9 +143,11 @@ config.local.toml
 scratch/
 tmp/
 temp/
+benchmark/
 
 # Private notes, kept out of the repository
 .llm/
+memory/
 
 # =============================================================================
 # Documentation

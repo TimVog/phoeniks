@@ -1,7 +1,12 @@
+from .config import ExtractionConfig
+from .utils.provenance import provenance
+
 from dataclasses import dataclass
 from typing import Literal
+from pathlib import Path
 
 import numpy as np
+import csv
 
 
 @dataclass
@@ -319,6 +324,8 @@ class THzData:
         Initial optical constants from analytical approximation.
     optimized : OptimizedResult | None
         Extracted optical constants after numerical optimization.
+    config : ExtractionConfig | None
+        Extraction configuration of the process pipeline.
     """
     raw: TimeDomainData
     cut: TimeDomainData | None = None
@@ -328,3 +335,74 @@ class THzData:
     thickness: ThicknessResult | None = None
     initial: InitialResult | None = None
     optimized: OptimizedResult | None = None
+    config: ExtractionConfig | None = None
+
+    @property
+    def n(self) -> np.ndarray:
+        if self.optimized is None:
+            raise AttributeError("Data not yet optimized. Run extract() or optimize_refractive_index().")
+        return self.optimized.n
+
+    @property
+    def k(self) -> np.ndarray:
+        if self.optimized is None:
+            raise AttributeError("Data not yet optimized. Run extract() or optimize_refractive_index().")
+        return self.optimized.k
+
+    @property
+    def alpha(self) -> np.ndarray:
+        if self.optimized is None:
+            raise AttributeError("Data not yet optimized. Run extract() or optimize_refractive_index().")
+        return self.optimized.alpha
+
+    @property
+    def frequency(self) -> np.ndarray:
+        if self.windowed is None or self.windowed.frequency is None:
+            raise AttributeError("Data not yet windowed. Run extract() or calculate_fft().")
+        return self.windowed.frequency
+
+    @property
+    def freq_thz(self) -> np.ndarray:
+        return self.frequency / 1e12
+
+    @property
+    def thickness_m(self) -> float:
+        if self.thickness is None:
+            raise AttributeError("Thickness not yet determined. Run extract_thickness() or pass thickness to extract().")
+        return self.thickness.value
+
+    @property
+    def bandwidth_thz(self) -> float:
+        if self.windowed is None or self.windowed.frequency is None:
+            raise AttributeError("Data not yet windowed. Run extract() or calculate_fft().")
+        if self.windowed.freq_range is None:
+            return 0.0
+        return self.windowed.freq_range[1] / 1e12
+
+    def to_csv(self, path, *, header_extra: dict | None = None) -> Path:
+        prov = provenance()
+
+        with open(path, 'w', newline='') as fh:
+            # Header
+            fh.write(f"# engine={prov['summary']}, deps={prov['dependencies']}\r\n")
+            if self.config is not None:
+                o = self.config.optimize
+                fh.write(f"# error_function={o.error_function}, "
+                         f"optimizer={o.optimizer}, "
+                         f"n_bounds={o.n_bounds}, "
+                         f"k_bounds={o.k_bounds}\r\n")
+            fh.write(f"# thickness_m={self.thickness_m:.6e}, "
+                     f"thickness_method={self.thickness.method}\r\n")
+            if header_extra is not None:
+                for key, value in header_extra.items():
+                    fh.write(f"# {key}={value}\r\n")
+            writer = csv.writer(fh)
+            writer.writerow(["frequency_THz",
+                             "refractive_index",
+                             "extinction_coefficient",
+                             "absorption_cm-1"])
+            # Data
+            for row in zip(self.freq_thz, self.n, self.k, self.alpha):
+                writer.writerow(row)
+        return Path(path)
+
