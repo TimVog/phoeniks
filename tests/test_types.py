@@ -12,10 +12,10 @@ def _make_full():
     A NaN in the optimized arrays exercises the out-of-band path."""
     time = np.linspace(0,15e-12, 8)
     signal = np.zeros_like(time)
-    frequency = np.array([0.5e12, 1.0e12, 1.5e12])
-    n = np.array([1.527, 1.528, np.nan])
-    k = np.array([0.01, 0.02, np.nan])
-    alpha = np.array([0.30, 0.45, np.nan])
+    frequency = np.array([0.5e12, 1.0e12, 1.5e12])   # 1.5e12 is OUT of the band below
+    n = np.array([1.527, np.nan, 1.528])             # NaN at 1.0e12 = IN-band (optimizer-fail case)
+    k = np.array([0.01, np.nan, 0.02])
+    alpha = np.array([0.30, np.nan, 0.45])
     data = THzData(
           raw=TimeDomainData(time, signal, time, signal),
           windowed=InterpolatedData(time=time, ref_time_signal=signal, sam_time_signal=signal,
@@ -29,12 +29,12 @@ def _make_full():
 
 def test_accessors_return_values():
     data = _make_full()
-    np.testing.assert_array_equal(data.n, np.array([1.527, 1.528, np.nan]))
-    np.testing.assert_array_equal(data.k, np.array([0.01, 0.02, np.nan]))
-    np.testing.assert_array_equal(data.alpha, np.array([0.30, 0.45, np.nan]))
+    np.testing.assert_array_equal(data.n, np.array([1.527, np.nan, 1.528]))
+    np.testing.assert_array_equal(data.k, np.array([0.01, np.nan, 0.02]))
+    np.testing.assert_array_equal(data.alpha, np.array([0.30, np.nan, 0.45]))
     np.testing.assert_array_equal(data.frequency, np.array([0.5e12, 1.0e12, 1.5e12]))
     np.testing.assert_array_equal(data.freq_thz, [0.5, 1.0, 1.5])
-    assert data.bandwidth_thz == 1.0
+    assert data.freq_range == (0.5e12, 1.0e12)
     assert data.thickness_m == 1.0058e-3
 
 
@@ -59,14 +59,15 @@ def test_accessors_raise_when_empty():
     with pytest.raises(AttributeError):
         data.freq_thz
     with pytest.raises(AttributeError):
-        data.bandwidth_thz
+        data.freq_range
     with pytest.raises(AttributeError):
         data.thickness_m
 
-def test_bandwidth_thz_zero_when_no_freq_range():
+def test_freq_range_none_when_not_ffted():
+    # windowed present but FFT not run -> freq_range is the real None, not an error
     data = _make_full()
     data.windowed.freq_range = None
-    assert data.bandwidth_thz == 0.0
+    assert data.freq_range is None
 
 def test_to_csv_roundtrip(tmp_path):
     data = _make_full()
@@ -76,14 +77,17 @@ def test_to_csv_roundtrip(tmp_path):
     text = p.read_text()
     assert "# engine=" in text
     assert "# sample_id=80" in text
-    assert "n_bounds=(1.4, 1.7)" in text  # fixture-controlled → pin exactly
+    assert "n_bounds=(1.4, 1.7)" in text  # fixture-controlled -> pin exactly
     assert "frequency_THz,refractive_index,extinction_coefficient,absorption_cm-1" in text
     assert "nan" in text
 
     rows = [r for r in csv.reader(text.splitlines()) if r and not r[0].startswith("#")]
     header, *data_rows = rows
-    # Assert refractive index in the first row
-    assert float(data_rows[0][1]) == 1.527
+    # Trim-to-band: only the 2 in-band rows (0.5, 1.0 THz) are written; 1.5 THz is dropped
+    assert len(data_rows) == 2
+    assert float(data_rows[0][1]) == 1.527             # in-band value survives
+    assert data_rows[-1][1] == "nan"                   # in-band NaN survives the trim
+    assert max(float(r[0]) for r in data_rows) <= 1.0  # nothing above the band's upper edge
 
 
 def test_to_csv_omits_config_line_when_none(tmp_path):

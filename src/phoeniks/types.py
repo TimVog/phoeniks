@@ -366,18 +366,18 @@ class THzData:
         return self.frequency / 1e12
 
     @property
+    def freq_range(self) -> tuple[float, float] | None:
+        # (lo, hi) in (Hz). The largest contiguous valid band.
+        if self.windowed is None:
+            raise AttributeError("No frequency band yet. Run extract() or calculate_fft().")
+        return self.windowed.freq_range
+
+    @property
     def thickness_m(self) -> float:
         if self.thickness is None:
             raise AttributeError("Thickness not yet determined. Run extract_thickness() or pass thickness to extract().")
         return self.thickness.value
 
-    @property
-    def bandwidth_thz(self) -> float:
-        if self.windowed is None or self.windowed.frequency is None:
-            raise AttributeError("Data not yet windowed. Run extract() or calculate_fft().")
-        if self.windowed.freq_range is None:
-            return 0.0
-        return self.windowed.freq_range[1] / 1e12
 
     def to_csv(self, path, *, header_extra: dict | None = None) -> Path:
         prov = provenance()
@@ -401,8 +401,11 @@ class THzData:
                              "refractive_index",
                              "extinction_coefficient",
                              "absorption_cm-1"])
-            # Data
-            for row in zip(self.freq_thz, self.n, self.k, self.alpha):
+            # Data — trim to the valid band: keep in-band rows (incl. in-band NaN), drop out-of-band
+            fr = self.windowed.freq_range
+            mask = ((self.frequency >= fr[0]) & (self.frequency <= fr[1])) if fr is not None \
+                   else np.ones(len(self.frequency), dtype=bool)
+            for row in zip(self.freq_thz[mask], self.n[mask], self.k[mask], self.alpha[mask]):
                 writer.writerow(row)
         return Path(path)
 
