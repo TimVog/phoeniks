@@ -384,14 +384,14 @@ class THzData:
 
         with open(path, 'w', newline='') as fh:
             # Header
-            fh.write(f"# engine={prov['summary']}, deps={prov['dependencies']}\r\n")
+            fh.write(f"# engine={prov['summary']}; deps={prov['dependencies']}\r\n")
             if self.config is not None:
                 o = self.config.optimize
-                fh.write(f"# error_function={o.error_function}, "
-                         f"optimizer={o.optimizer}, "
-                         f"n_bounds={o.n_bounds}, "
+                fh.write(f"# error_function={o.error_function}; "
+                         f"optimizer={o.optimizer}; "
+                         f"n_bounds={o.n_bounds}; "
                          f"k_bounds={o.k_bounds}\r\n")
-            fh.write(f"# thickness_m={self.thickness_m:.6e}, "
+            fh.write(f"# thickness_m={self.thickness_m:.6e}; "
                      f"thickness_method={self.thickness.method}\r\n")
             if header_extra is not None:
                 for key, value in header_extra.items():
