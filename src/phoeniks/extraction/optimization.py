@@ -1,6 +1,7 @@
 import logging
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Callable
 import numpy as np
 from matplotlib.ticker import EngFormatter
@@ -8,7 +9,7 @@ from scipy.constants import c
 from scipy.optimize import minimize, differential_evolution
 
 from ..types import THzData, OptimizedResult, LayerStack, Layer
-from .error_functions import duvillaret, zhou
+from .error_functions import duvillaret, zhou, duvillaret_grad
 from .path_builder import PathBuilder, PathBuilderConfig
 from ..utils.validation import validate_layer_stack
 
@@ -16,6 +17,10 @@ logger = logging.getLogger(__name__)
 
 ERROR_FUNCTIONS = {"duvillaret": duvillaret,
                    "zhou": zhou}
+
+# Analytic gradients of the error functions (for jac / Gauss-Newton). An error function without an
+# entry falls back to scipy finite differences, so e.g. "zhou" still works unchanged.
+ERROR_GRADIENTS = {"duvillaret": duvillaret_grad}
 
 @dataclass
 class OptimizationConfig:
@@ -176,11 +181,12 @@ def _correct_phase_using_analytical(omega: np.ndarray,
     return H_corrected, -offset_cycles
 
 
-def _run_inner_optimizer(objective, n_i, k_i, config):
+def _run_inner_optimizer(objective, n_i, k_i, config, jac=None):
     """Dispatch single-frequency (n,k) optimization based on config.optimizer.
 
-    Supports 'TNC', 'L-BFGS-B' (bounded minimize), 'Nelder-Mead' (simplex,
-    derivative-free), and 'differential_evolution' (global search).
+    Supports 'TNC', 'L-BFGS-B' (bounded minimize, uses analytic jac if provided),
+    'Nelder-Mead' (simplex, derivative-free), and 'differential_evolution' (global search).
+    ('gauss-newton' is handled directly in _optimize_nk_loop, not here.)
     """
     method = config.optimizer
     n_bounds = config.n_bounds
@@ -188,7 +194,7 @@ def _run_inner_optimizer(objective, n_i, k_i, config):
 
     if method in ("TNC", "L-BFGS-B"):
         return minimize(objective, x0=(n_i, k_i), method=method,
-                        bounds=(n_bounds, k_bounds))
+                        bounds=(n_bounds, k_bounds), jac=jac)
 
     elif method == "Nelder-Mead":
         # 2D simplex: triangle around (n_i, k_i)
@@ -219,11 +225,63 @@ def _run_inner_optimizer(objective, n_i, k_i, config):
                          f"Use 'TNC', 'L-BFGS-B', 'Nelder-Mead', or 'differential_evolution'.")
 
 
+def _gauss_newton(omega_i, H_meas, transfer_function, transfer_function_dn, n0, k0,
+                  n_bounds, k_bounds, d=None, max_iter=60, tol=1e-12):
+    """LM-damped Gauss-Newton solve for (n,k) at one frequency using the analytic Jacobian.
+
+    Duvillaret residual r=[drho, dphi]; H depends only on ñ = n - i*k, so the 2x2 residual
+    Jacobian is J=[[a,b],[b,-a]] with a=Re(dH/dn / H), b=Im(dH/dn / H), giving J^T J = (a^2+b^2) I and a
+    closed-form step. Levenberg-Marquardt damping scales the step by 1/(1+lam), lam adapted by
+    accept/reject -> robust at phase-wrap / ill-conditioned frequencies. (Only valid for the
+    duvillaret error. the caller guards on that.)
+    """
+    def _H(n, k):
+        return transfer_function(omega_i, n, k) if d is None else transfer_function(omega_i, n, k, d)
+
+    def _dH(n, k):
+        return transfer_function_dn(omega_i, n, k) if d is None else transfer_function_dn(omega_i, n, k, d)
+
+    log_Hm = np.log(np.abs(H_meas))
+    ang_Hm = np.angle(H_meas)
+
+    def _res(n, k):
+        H = _H(n, k)
+        drho = np.log(np.abs(H)) - log_Hm
+        dphi = np.mod(np.angle(H) - ang_Hm + np.pi, 2 * np.pi) - np.pi
+        return drho, dphi, H
+
+    n, k = n0, k0
+    drho, dphi, H = _res(n, k)
+    err = drho * drho + dphi * dphi
+    lam = 1e-3
+    for _ in range(max_iter):
+        Ln = _dH(n, k) / H
+        a, b = Ln.real, Ln.imag
+        s = a * a + b * b
+        if s < 1e-30:
+            break
+        step_n = -(a * drho + b * dphi) / s
+        step_k = -(b * drho - a * dphi) / s
+        n_try = min(max(n + step_n / (1 + lam), n_bounds[0]), n_bounds[1])
+        k_try = min(max(k + step_k / (1 + lam), k_bounds[0]), k_bounds[1])
+        drho2, dphi2, H2 = _res(n_try, k_try)
+        err2 = drho2 * drho2 + dphi2 * dphi2
+        if err2 < err: # accept, reduce damping
+            n, k, H, drho, dphi, err = n_try, k_try, H2, drho2, dphi2, err2
+            lam = max(lam * 0.5, 1e-6)
+        else:          # reject, increase damping (shrink step)
+            lam = lam * 4.0 + 0.1
+        if err < tol or lam > 1e8:
+            break
+    return n, k
+
+
 def _optimize_nk_loop(
     data: THzData,
     transfer_function: Callable,
     d: float | None = None,
     config: OptimizationConfig | None = None,
+    transfer_function_dn: Callable | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Core optimization loop for n,k extraction.
 
@@ -237,6 +295,9 @@ def _optimize_nk_loop(
         Thickness in (m). If provided, passed as 4th argument to transfer_function.
     config : OptimizationConfig | None
         Optimization settings. Uses defaults if None.
+    transfer_function_dn : Callable | None
+        dH/dn with the same signature as transfer_function. Enables the analytic-Jacobian
+        Gauss-Newton solver (config.optimizer="gauss-newton") and jac for scipy TNC/L-BFGS-B.
 
     Returns
     -------
@@ -268,6 +329,17 @@ def _optimize_nk_loop(
 
     # Get error function
     error_func = ERROR_FUNCTIONS[config.error_function]
+
+    # Guard: gauss-newton needs BOTH an analytic-gradient error function and the dH/dn callable.
+    # Without them the loop would fall through to _run_inner_optimizer, which does not recognise
+    # "gauss-newton" and raises a misleading "Unknown optimizer" error. Fail clearly and early here.
+    if config.optimizer == "gauss-newton" and not (
+            transfer_function_dn is not None and config.error_function in ERROR_GRADIENTS):
+        raise ValueError(
+            f"optimizer='gauss-newton' requires an analytic-gradient error function "
+            f"(currently supported: {sorted(ERROR_GRADIENTS)}) and a transfer_function_dn callable, "
+            f"but got error_function='{config.error_function}'. "
+            f"Use a supported error function, or select one of the scipy optimizers instead.")
 
     # Setup start values: filtered-analytical or raw analytical
     filter_d = d
@@ -338,14 +410,37 @@ def _optimize_nk_loop(
                 k_i = 0.01
                 logger.debug(f"Idx {idx}: k_start invalid, using fallback {k_i:.4f}")
 
-            def objective(x):
-                if d is None:
-                    H_model_i = transfer_function(omega_i, x[0], x[1])
-                else:
-                    H_model_i = transfer_function(omega_i, x[0], x[1], d)
-                return error_func(H_measured[idx], H_model_i)
+            have_grad = (transfer_function_dn is not None
+                         and config.error_function in ERROR_GRADIENTS)
 
-            result = _run_inner_optimizer(objective, n_i, k_i, config)
+            if config.optimizer == "gauss-newton" and have_grad:
+                # analytic-Jacobian Gauss-Newton (seeded from n_i,k_i = tracked prev frequency)
+                n_val, k_val = _gauss_newton(omega_i, H_measured[idx], transfer_function,
+                                             transfer_function_dn, n_i, k_i,
+                                             config.n_bounds, config.k_bounds, d=d)
+                result = SimpleNamespace(x=np.array([n_val, k_val]))
+            else:
+                def objective(x):
+                    if d is None:
+                        H_model_i = transfer_function(omega_i, x[0], x[1])
+                    else:
+                        H_model_i = transfer_function(omega_i, x[0], x[1], d)
+                    return error_func(H_measured[idx], H_model_i)
+
+                jac = None
+                if have_grad and config.optimizer in ("TNC", "L-BFGS-B"):
+                    grad_func = ERROR_GRADIENTS[config.error_function]
+
+                    def jac(x):
+                        if d is None:
+                            H_i = transfer_function(omega_i, x[0], x[1])
+                            dH_i = transfer_function_dn(omega_i, x[0], x[1])
+                        else:
+                            H_i = transfer_function(omega_i, x[0], x[1], d)
+                            dH_i = transfer_function_dn(omega_i, x[0], x[1], d)
+                        return grad_func(H_measured[idx], H_i, dH_i)
+
+                result = _run_inner_optimizer(objective, n_i, k_i, config, jac=jac)
             n_optimal[idx], k_optimal[idx] = result.x
             prev_result = result
 
@@ -423,10 +518,12 @@ def optimize_refractive_index(
     builder_config = PathBuilderConfig(max_echoes=n_echoes_to_use, time_cutoff=time_cutoff)
     builder = PathBuilder(layer_stack, builder_config)
     builder.build_paths()
-    transfer_function = builder.build_transfer_function()
+    # Build H and its analytic derivative dH/dn (enables gauss-newton and jac for scipy TNC/L-BFGS-B)
+    transfer_function, transfer_function_dn = builder.build_transfer_function_with_derivatives()
 
     # Run optimization loop
-    n_optimal, k_optimal, freq_mask = _optimize_nk_loop(data, transfer_function, d=None, config=config)
+    n_optimal, k_optimal, freq_mask = _optimize_nk_loop(
+        data, transfer_function, d=None, config=config, transfer_function_dn=transfer_function_dn)
 
     # Store result - full arrays with NaN outside valid range
     n_full = np.full(len(data.windowed.frequency), np.nan)
@@ -443,6 +540,7 @@ def optimize_refractive_index(
         optimization_algorithm=config.optimizer
     )
 
+    # TODO(replace-migration): collapse to `return replace(data, optimized=data_optimized)`
     return THzData(
         raw=data.raw,
         cut=data.cut,

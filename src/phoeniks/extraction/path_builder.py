@@ -253,16 +253,23 @@ class PathBuilder:
         The reference is a pulse that traveled through ambient medium (n_ambient)
         over the total sample thickness.
         """
+        expr, args = self._build_substituted_expr()
+        logger.debug(f"After substitution, free symbols: {expr.free_symbols}")
+        return sp.lambdify(args, expr, modules='numpy')
+
+    def _build_substituted_expr(self):
+        """Single source of truth: fully-substituted symbolic transfer function + its lambdify args.
+
+        Used by both build_transfer_function() and build_transfer_function_with_derivatives().
+        Returns (expr, args) where args = [omega, n_solve, k_solve] (+ d_solve if thickness is
+        parametric). The solve layer's index enters only through ñ = n_solve - 1j*k_solve.
+        """
         expr = self.get_symbolic_expression()
+        expr = expr.subs(_get_symbol("c"), c_0)
 
-        # Substitute speed of light
-        c_sym = _get_symbol("c")
-        expr = expr.subs(c_sym, c_0)
-
-        # Calculate total sample thickness for reference correction
+        # Total sample thickness for the reference correction (symbolic if thickness is unknown)
         d_total = 0
         has_parametric_thickness = False
-
         for layer in self._layers:
             if layer is None:
                 continue
@@ -270,50 +277,41 @@ class PathBuilder:
                 has_parametric_thickness = True
             elif layer.thickness is not None and layer.thickness > 0:
                 d_total += layer.thickness
-
         if has_parametric_thickness:
-            # Single layer with unknown thickness: d_total becomes symbolic
             d_total = _get_symbol("d_solve")
 
-        # Convert absolute to relative transfer function
-        # H_measured = E_sample / E_reference
-        # E_reference = E_0 * exp(-i * omega * d_total * n_ambient / c)
-        # H_absolute = E_sample / E_0
-        # Therefore: H_relative = H_absolute / exp(-i * omega * d_total * n_ambient / c)
-        #                       = H_absolute * exp(+i * omega * d_total * n_ambient / c)
+        # Absolute -> relative transfer function: H_rel = H_abs * exp(+i*omega*d_total*n_ambient/c)
         omega_sym = _get_symbol("omega")
         n_ambient = self.layer_stack.n_ambient
-        reference_correction = sp.exp(sp.I * omega_sym * d_total * n_ambient / c_0)
-        expr = expr * reference_correction
+        expr = expr * sp.exp(sp.I * omega_sym * d_total * n_ambient / c_0)
 
-        # Create placeholder for variable to solve for
+        # Substitute placeholders for the unknown material (ñ = n_solve - i*k_solve)
         n_solve = _get_symbol("n_solve")
         k_solve = _get_symbol("k_solve")
-
-        # Insert all layer info which is known in advance
         for i, layer in enumerate(self._layers):
             if layer.is_solve:
-                # Replace refractive index of specific layer(s) with placeholder
                 expr = expr.subs(_get_symbol(f"n_{i}"), n_solve - 1j * k_solve)
-                # Substitute known thickness for layer to be solved, otherwise rename to d_solve
-                if layer.thickness is not None:
-                    expr = expr.subs(_get_symbol(f"d_{i}"), layer.thickness)
-                else:
-
-                    expr = expr.subs(_get_symbol(f"d_{i}"), _get_symbol("d_solve"))
+                expr = expr.subs(_get_symbol(f"d_{i}"),
+                                 layer.thickness if layer.thickness is not None else _get_symbol("d_solve"))
             else:
                 expr = expr.subs(_get_symbol(f"n_{i}"), layer.n_estimate - 1j * layer.k_estimate)
                 expr = expr.subs(_get_symbol(f"d_{i}"), layer.thickness)
 
-        logger.debug(f"After substitution, free symbols: {expr.free_symbols}")
-
-        # Create callable
         d_solve = _get_symbol("d_solve")
-        if d_solve in expr.free_symbols:
-            func = sp.lambdify([omega_sym, n_solve, k_solve, d_solve], expr, modules='numpy')
-        else:
-            func = sp.lambdify([omega_sym, n_solve, k_solve], expr, modules='numpy')
-        return func
+        args = [omega_sym, n_solve, k_solve] + ([d_solve] if d_solve in expr.free_symbols else [])
+        return expr, args
+
+    def build_transfer_function_with_derivatives(self):
+        """Return (H, dH_dn) as lambdified callables with the same signature as
+        build_transfer_function(). dH_dn = dH/dñ; note dH/dk = -1j * dH_dn because H depends
+        on the solve layer only through ñ = n_solve - 1j*k_solve. Used for the analytic
+        Duvillaret gradient / Gauss-Newton solver.
+        """
+        expr, args = self._build_substituted_expr()
+        n_solve = _get_symbol("n_solve")
+        H = sp.lambdify(args, expr, modules='numpy')
+        dH_dn = sp.lambdify(args, sp.diff(expr, n_solve), modules='numpy')
+        return H, dH_dn
 
 if __name__ == "__main__":
     from ..types import Layer, LayerStack

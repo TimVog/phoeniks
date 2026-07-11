@@ -154,8 +154,9 @@ def oe_thickness(data: THzData,
     which does not contain inflection points, to the extracted data and optimize for the lowest
     root mean square error (RMSE), we can find the optimal thickness.
 
-    Uses PathBuilder transfer function with TNC optimization to extract n,k at each trial
-    thickness. The echo-aware model provides sharp d-sensitivity within the search range.
+    Uses the PathBuilder transfer function with a per-frequency n,k solve (Gauss-Newton by
+    default, any scipy optimizer selectable via `config`) at each trial thickness. The
+    echo-aware model provides sharp d-sensitivity within the search range.
 
     Parameters
     ----------
@@ -220,6 +221,7 @@ def oe_thickness(data: THzData,
     d_min, d_max, d_guess = bounds.d_min, bounds.d_max, bounds.d_guess
     if config is None:
         opt_config = OptimizationConfig(
+            optimizer="gauss-newton",  # analytic-Jacobian GN (~5.5x faster than TNC numerical optimizer)
             freq_step=bounds.freq_step,
             filter_starts=True,
             n_eff=echoes_n,
@@ -234,9 +236,9 @@ def oe_thickness(data: THzData,
     time_cutoff = time[-1] - time[np.argmax(np.abs(data.windowed.sam_time_signal))]
     builder = PathBuilder(layer_stack, PathBuilderConfig(max_echoes=n_echoes, time_cutoff=time_cutoff))
     builder.build_paths()
-    transfer_function = builder.build_transfer_function()
+    transfer_function, transfer_function_dn = builder.build_transfer_function_with_derivatives()
 
-    # OE objective using PathBuilder + TNC
+    # OE objective: per-frequency n,k solve (GN by default) at each trial d, then OE fit of the result
     freq_all = data.windowed.frequency
     omega_all = data.windowed.circular_frequency
 
@@ -250,7 +252,8 @@ def oe_thickness(data: THzData,
         )
         data_at_d = get_initial_refractive_index(data_at_d)
         n_opt, k_opt, tnc_mask = _optimize_nk_loop(
-            data_at_d, transfer_function, d=d, config=opt_config
+            data_at_d, transfer_function, d=d, config=opt_config,
+            transfer_function_dn=transfer_function_dn
         )
         freq_tnc = freq_all[tnc_mask]
         omega_tnc = omega_all[tnc_mask]
@@ -273,6 +276,7 @@ def oe_thickness(data: THzData,
         logger.info(f"Found solution with offset_exponential. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="offset_exponential")
+        # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
         return THzData(
             raw=data.raw,
             cut=data.cut,
@@ -287,6 +291,7 @@ def oe_thickness(data: THzData,
         logger.warning(f"Finding thickness with offset_exponential failed. "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="offset_exponential")
+        # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
         return THzData(
             raw=data.raw,
             cut=data.cut,
