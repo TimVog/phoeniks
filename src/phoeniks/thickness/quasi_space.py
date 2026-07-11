@@ -5,15 +5,18 @@ peak detection in quasi-space (FFT of transfer function magnitude).
 """
 
 import logging
+from dataclasses import replace
 
 import numpy as np
 from matplotlib.ticker import EngFormatter
-from scipy.signal import get_window, find_peaks
 from scipy.constants import c
+from scipy.optimize import minimize
+from scipy.signal import butter, find_peaks, get_window, sosfiltfilt
 
-from phoeniks.types import THzData, ThicknessResult
-from phoeniks.thickness.bounds import calculate_physical_constraints
-from phoeniks.utils.analytical import compute_initial_nk
+from ..extraction.optimization import OptimizationConfig, optimize_refractive_index
+from ..types import ThicknessResult, THzData
+from ..utils.analytical import compute_initial_nk, get_initial_refractive_index
+from .bounds import calculate_physical_constraints
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +28,10 @@ def _remove_baseline(frequency: np.ndarray,
                      magnitude: np.ndarray,
                      method: str = "polynomial",
                      poly_order: int = 4,
-                     highpass_cutoff: float | None = None) -> np.ndarray:
+                     min_quasi_time: float | None = None,
+                     max_quasi_time: float | None = None,
+                     bandpass_order: int = 4,
+                     bandpass_edge_gain: float = 0.90) -> np.ndarray:
     """Remove baseline from transfer function magnitude.
 
     Parameters
@@ -35,29 +41,51 @@ def _remove_baseline(frequency: np.ndarray,
     magnitude : np.ndarray
         |H(omega)| magnitude array
     method : str
-        "polynomial", "mean", or "highpass" (future).
-        "polynomial" fits and subtracts a polynomial baseline (good for most samples).
-        "mean" subtracts the mean value (better for thin high-n samples with few fringes).
+        "bandpass" (default) or "polynomial".
+        "bandpass" applies a Butterworth bandpass to |H(f)| whose -3dB edges are placed just
+        outside the physical quasi-time gate, so the passband is flat across the gate and the low
+        edge removes the slowly-varying baseline. Cutoffs derive from the n_g bounds (via
+        min/max_quasi_time), so there is no arbitrary polynomial order; it falls back to
+        "polynomial" if those bounds are missing or produce degenerate cutoffs.
+        "polynomial" fits and subtracts a polynomial baseline (robust fallback).
     poly_order : int
-        Polynomial order (only for method="polynomial")
-    highpass_cutoff : float | None
-        Cutoff frequency (only for method="highpass", future)
+        Polynomial order (only for method="polynomial").
+    min_quasi_time, max_quasi_time : float | None
+        Physical quasi-time gate bounds in (s) (only for method="bandpass").
+    bandpass_order : int
+        Butterworth order per edge (only for method="bandpass").
+    bandpass_edge_gain : float
+        Filter gain at the gate edges; sets how far outside the gate the -3dB points sit via
+        r = ((1-g^2)/g^2)^(1/(2*order)). Default 0.90 (flat passband across the gate).
 
     Returns
     -------
     np.ndarray
         Baseline-corrected magnitude
     """
+    def _polynomial():
+        return magnitude - np.polyval(np.polyfit(frequency, magnitude, poly_order), frequency)
+
     if method == "polynomial":
-        coeffs = np.polyfit(frequency, magnitude, poly_order)
-        baseline = np.polyval(coeffs, frequency)
-        return magnitude - baseline
-    elif method == "mean":
-        return magnitude - np.mean(magnitude)
-    elif method == "highpass":
-        raise NotImplementedError("Highpass baseline removal not yet implemented")
+        return _polynomial()
+    elif method == "bandpass":
+        if min_quasi_time is None or max_quasi_time is None:
+            logger.warning("method='bandpass' needs min/max_quasi_time; falling back to polynomial.")
+            return _polynomial()
+        df = frequency[1] - frequency[0]
+        g = bandpass_edge_gain
+        r = ((1 - g ** 2) / g ** 2) ** (1 / (2 * bandpass_order))
+        low_cut, high_cut = r * min_quasi_time, max_quasi_time / r
+        nyquist = 0.5 / df
+        high_cut = min(high_cut, 0.99 * nyquist)
+        if not 0 < low_cut < high_cut < nyquist:
+            logger.warning(f"bandpass cutoffs out of range (low={low_cut:.3e}, high={high_cut:.3e}, "
+                           f"nyquist={nyquist:.3e} s); falling back to polynomial baseline.")
+            return _polynomial()
+        sos = butter(bandpass_order, [low_cut, high_cut], btype="bandpass", fs=1 / df, output="sos")
+        return sosfiltfilt(sos, magnitude)
     else:
-        raise ValueError(f"Unknown baseline removal method: {method}")
+        raise ValueError(f"Unknown baseline removal method: {method}. Use 'bandpass' or 'polynomial'.")
 
 
 def _quasi_space_transform(frequency: np.ndarray,
@@ -121,8 +149,21 @@ def _apply_physical_window(quasi_time: np.ndarray,
 
 def _detect_fp_peak(quasi_time: np.ndarray,
                     windowed_spectrum: np.ndarray,
-                    snr_threshold: float = 3.0) -> float | None:
-    """Detect primary Fabry-Perot peak with SNR validation.
+                    snr_threshold: float = 3.0,
+                    neighbor_exclusion: float = 0.15,
+                    boundary_margin: float = 0.02) -> float | None:
+    """Detect the primary Fabry-Perot peak with SNR validation.
+
+    The strongest peak is the Fabry-Perot fundamental. It is accepted only if it stands clearly
+    above any competing peak, so that an ambiguous spectrum (e.g. a spurious peak at a wrong
+    quasi-time) is rejected rather than mis-read.
+
+    The near-rectangular Tukey window in _quasi_space_transform gives each true peak a set of
+    sidelobes at neighboring quasi-times. Those sidelobes are part of the fundamental, not
+    competing peaks, so peaks within a fractional distance neighbor_exclusion of the fundamental
+    are ignored when checking the SNR ratio. Only peaks at a genuinely different quasi-time count
+    as competitors. Set neighbor_exclusion=0 to compare against every other peak (the plain
+    strongest-vs-second-strongest test).
 
     Parameters
     ----------
@@ -131,7 +172,16 @@ def _detect_fp_peak(quasi_time: np.ndarray,
     windowed_spectrum : np.ndarray
         Windowed quasi-space spectrum
     snr_threshold : float
-        Minimum ratio between strongest and second peak
+        Minimum ratio between the fundamental and the strongest competing peak
+    neighbor_exclusion : float
+        Fractional quasi-time half-width around the fundamental within which peaks are treated as
+        its own sidelobes and excluded from the SNR check. Default 0.15 (+-15%).
+    boundary_margin : float
+        Reject the fundamental if it sits within this fractional distance of either edge of the
+        physical quasi-time gate. Such a peak implies n_g at the bound (n_max at the low edge,
+        n_min at the high edge), i.e. the real peak is outside the plausible n_g range - typically
+        a filter/window edge artifact on an out-of-regime (too thick, no-fringe) sample. Default
+        0.02. Set to 0 to disable.
 
     Returns
     -------
@@ -149,24 +199,43 @@ def _detect_fp_peak(quasi_time: np.ndarray,
     if len(peaks) == 0:
         logger.warning(f"No peaks found above detection threshold ({_PEAK_DETECTION_MULTIPLIER}x median).")
         return None
-    if len(peaks) == 1:
-        logger.info("Single peak detected - assuming it is valid.")
-        return quasi_time[peaks[0]]
 
-    # Multiple peaks: check SNR
-    peak_amplitudes = windowed_spectrum[peaks]
-    sorted_indices = np.argsort(peak_amplitudes)[::-1]
-    largest_peak = peaks[sorted_indices[0]]
-    second_peak = peaks[sorted_indices[1]]
+    # Fundamental = strongest peak.
+    largest_peak = peaks[np.argmax(windowed_spectrum[peaks])]
+    tau0 = quasi_time[largest_peak]
+
+    # Reject a fundamental pinned at the physical gate edge (implied n_g out of bounds; typically a
+    # filter/window edge artifact on an out-of-regime, too-thick sample).
+    nz = np.nonzero(windowed_spectrum)[0]
+    lo, hi = quasi_time[nz[0]], quasi_time[nz[-1]]
+    if hi > lo:
+        frac = (tau0 - lo) / (hi - lo)
+        if frac < boundary_margin or frac > 1 - boundary_margin:
+            logger.warning("Fundamental peak sits at the physical quasi-time gate edge: rejecting "
+                           "(implied n_g out of bounds. Likely a thick/no-fringe sample).")
+            return None
+
+    if len(peaks) == 1:
+        logger.info("Single peak detected: assuming it is valid.")
+        return tau0
+
+    # Competitors = peaks outside the fundamental's sidelobe neighborhood.
     largest_amplitude = windowed_spectrum[largest_peak]
-    second_amplitude = windowed_spectrum[second_peak]
+    is_competitor = (peaks != largest_peak) & (np.abs(quasi_time[peaks] / tau0 - 1) >= neighbor_exclusion)
+    competitors = peaks[is_competitor]
+
+    if len(competitors) == 0:
+        logger.info("Only sidelobes accompany the fundamental: assuming it is valid.")
+        return tau0
+
+    second_amplitude = np.max(windowed_spectrum[competitors])
     logger.info("Found multiple peaks.")
-    logger.info(f"Peak amplitudes: {largest_amplitude:.3e} vs. {second_amplitude:.3e}")
+    logger.info(f"Fundamental vs. strongest competitor: {largest_amplitude:.3e} vs. {second_amplitude:.3e}")
     logger.info(f"SNR ratio: {largest_amplitude / second_amplitude:.2f} (threshold: {snr_threshold:.2f})")
     if largest_amplitude > snr_threshold * second_amplitude:
-        return quasi_time[largest_peak]
+        return tau0
     else:
-        logger.warning("Insufficient SNR - multiple peaks with similar amplitudes")
+        logger.warning("Insufficient SNR: a competing peak outside the fundamental's sidelobes is comparable")
         return None
 
 def _direct_thickness(peak_quasi_time: float,
@@ -174,13 +243,12 @@ def _direct_thickness(peak_quasi_time: float,
                       H: np.ndarray,
                       freq_start: float,
                       freq_end: float,
-                      delta_time: float,
-                      pulse_width: float) -> tuple[float, float]:
-    """Compute thickness directly from FSR and group delay (closed-form).
+                      delta_time: float) -> tuple[float, float]:
+    """Compute thickness from the FSR and cross-correlation group delay (closed-form).
 
-    Two branches:
-    - Thin samples (delta_time < 2 * pulse_width): d = c/(2·FSR) − c·Δt
-    - Normal samples: d = c/(2·FSR) + c·⟨Φ'⟩
+    d = c/(2*FSR) - c*delta_time, where c/(2*FSR) equals n_g*d from the Fabry-Perot
+    round-trip peak and delta_time is the group delay. The phase-slope group delay is
+    also computed as a cross-check and logged when it disagrees.
 
     Parameters
     ----------
@@ -195,42 +263,34 @@ def _direct_thickness(peak_quasi_time: float,
     freq_end : float
         End frequency of usable band (Hz)
     delta_time : float
-        Peak-to-peak time delay between reference and sample (s)
-    pulse_width : float
-        FWHM of reference pulse (s)
+        Group delay between reference and sample (s), from cross-correlation
 
     Returns
     -------
     tuple[float, float]
-        - Thickness in (m)
-        - Mean group index n_g
+        Thickness in (m) and mean group index n_g
     """
     fsr = 1.0 / peak_quasi_time
-    half_fsr_inv = c / (2.0 * fsr)  # = n_g · d
+    half_fsr_inv = c / (2.0 * fsr)  # = n_g * d, from the FP round-trip peak
 
-    if delta_time < 2.0 * pulse_width:
-        # Thin sample: few FP fringes, Δt more reliable than ⟨Φ'⟩
-        d = half_fsr_inv - c * delta_time
-        logger.info(f"Direct thickness (thin-sample branch, Δt): {EngFormatter('m')(d)}")
-    else:
-        # Normal: extract group delay as slope of unwrapped phase via linear
-        # least-squares fit, NOT mean-of-gradient. The phase has a small
-        # Fabry-Perot ripple superimposed on the linear (n_g-1)*d/c slope; on
-        # bands containing a non-integer number of FP cycles, mean-of-gradient
-        # picks up a 1/N endpoint residual that biases the slope. Linear fit
-        # projects phase onto an odd basis (omega - <omega>) so the bias scales
-        # as 1/N^2 instead.
-        frequency = omega / (2 * np.pi)
-        freq_mask = (frequency > freq_start) & (frequency < freq_end)
-        omega_sel = omega[freq_mask]
-        phase = np.unwrap(np.angle(H[freq_mask]))
-        slope, _intercept = np.polyfit(omega_sel, phase, 1)
-        mean_group_delay = float(slope)
-        d = half_fsr_inv + c * mean_group_delay
-        logger.info(f"Direct thickness (group delay branch, ⟨Φ'⟩): {EngFormatter('m')(d)}")
+    # d is a difference of two comparable terms, so it is sensitive to the group-delay estimate
+    # (n_g-1)*d/c. The cross-correlation delay (delta_time, from utils.signal.find_time_delay) is
+    # used because the phase slope tends to under-read the group delay on absorptive or dispersive
+    # samples, which biases d high, while the two agree on low-loss samples.
+    d = half_fsr_inv - c * delta_time
+
+    # Cross-check with the phase-slope group delay. A large disagreement flags an absorptive or
+    # dispersive sample, where the phase slope is less reliable.
+    frequency = omega / (2 * np.pi)
+    freq_mask = (frequency > freq_start) & (frequency < freq_end)
+    slope, _intercept = np.polyfit(omega[freq_mask], np.unwrap(np.angle(H[freq_mask])), 1)
+    d_phase = half_fsr_inv + c * float(slope)
+    if d != 0 and abs(d_phase / d - 1) > 0.01:
+        logger.info(f"Group-delay cross-check: xcorr d={EngFormatter('m')(d)}, phase-slope "
+                    f"d={EngFormatter('m')(d_phase)} ({100*(d_phase/d-1):+.1f}%), possible absorptive/dispersive sample")
 
     n_g_mean = c / (2.0 * fsr * d)
-    logger.info(f"Mean group index: {n_g_mean:.3f}")
+    logger.info(f"Direct thickness (xcorr group delay): {EngFormatter('m')(d)}, n_g={n_g_mean:.3f}")
     return d, n_g_mean
 
 
@@ -324,8 +384,9 @@ def extract_thickness_quasi_space(
         n_max: float = 8.0,
         min_thickness: float | None = None,
         max_thickness: float | None = None,
-        baseline_method: str = "polynomial",
+        baseline_method: str = "bandpass",
         tukey_alpha: float = 0.1,
+        neighbor_exclusion: float = 0.15,
 ) -> THzData:
     """Extract sample thickness using quasi-space Fabry-Perot analysis.
 
@@ -350,11 +411,17 @@ def extract_thickness_quasi_space(
     max_thickness : float | None
         User constraint on maximum thickness in (m).
     baseline_method : str
-        Baseline removal method: "polynomial" (default) or "mean".
-        "mean" is better for thin high-n samples with few Fabry-Perot fringes.
+        Baseline removal method: "bandpass" (default) or "polynomial".
+        "bandpass" removes the baseline with a Butterworth bandpass whose edges are derived from
+        the n_g bounds (no arbitrary polynomial order); numerically equivalent to "polynomial",
+        which remains as a robust fallback.
     tukey_alpha : float
         Shape parameter of the Tukey window (0 = rectangular, 1 = Hann).
         Default 0.1 tapers only 5% on each side, preserving nearly all fringes.
+    neighbor_exclusion : float
+        Fractional quasi-time half-width around the detected fundamental within which peaks are
+        treated as its own window sidelobes and excluded from the SNR check. Default 0.15 (+-15%).
+        Set to 0 to compare the fundamental against every other peak.
 
     Returns
     -------
@@ -396,7 +463,8 @@ def extract_thickness_quasi_space(
 
     # Step 4: Remove baseline
     magnitude_corrected = _remove_baseline(freq_selected, magnitude_selected,
-                                           method=baseline_method, poly_order=poly_order)
+                                           method=baseline_method, poly_order=poly_order,
+                                           min_quasi_time=min_quasi_time, max_quasi_time=max_quasi_time)
 
     # Step 5: Quasi-space transform
     quasi_time, quasi_spectrum = _quasi_space_transform(freq_selected, magnitude_corrected,
@@ -406,9 +474,10 @@ def extract_thickness_quasi_space(
     windowed_spectrum = _apply_physical_window(quasi_time, quasi_spectrum, min_quasi_time, max_quasi_time)
 
     # Step 7: Detect Fabry-Perot peak
-    peak_quasi = _detect_fp_peak(quasi_time, windowed_spectrum, snr_threshold)
+    peak_quasi = _detect_fp_peak(quasi_time, windowed_spectrum, snr_threshold, neighbor_exclusion)
     if peak_quasi is None:
         logger.warning("Fabry-Pérot peak detection failed")
+        # TODO(replace-migration): collapse to `return replace(data, thickness=ThicknessResult(value=np.nan, method="quasi_space"))`
         return THzData(raw=data.raw,
                        cut=data.cut,
                        interpolated=data.interpolated,
@@ -420,27 +489,16 @@ def extract_thickness_quasi_space(
                        )
 
     # Step 8: Direct thickness from FSR and group delay
-    if data.echoes is not None and data.echoes.debug is not None:
-        pulse_width = data.echoes.debug.pulse_width
-    else:
-        # Fallback: estimate FWHM from reference pulse
-        from scipy.signal import peak_widths
-        ref_envelope = np.abs(ref_signal)
-        peak_idx = np.argmax(ref_envelope)
-        widths, _, _, _ = peak_widths(ref_envelope, [peak_idx], rel_height=0.5)
-        dt = time[1] - time[0]
-        pulse_width = widths[0] * dt
-
     d_final, n_g_mean = _direct_thickness(peak_quasi,
                                           omega,
                                           H,
                                           freq_start,
                                           freq_end,
-                                          delta_time,
-                                          pulse_width)
+                                          delta_time)
 
     # Step 9: Build result
     thickness_result = ThicknessResult(value=d_final, method="quasi_space")
+    # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
     return THzData(
         raw=data.raw,
         cut=data.cut,
@@ -451,3 +509,189 @@ def extract_thickness_quasi_space(
         initial=data.initial,
         optimized=data.optimized,
     )
+
+
+def _qs_fp_peak(alpha: np.ndarray,
+                freq: np.ndarray,
+                d_trial: float,
+                n_lit: float,
+                qs_pad: int = 2 ** 16) -> float:
+    """
+    Amplitude of the Fabry-Perot peak in the quasi-space of the absorption coefficient.
+
+    A linear baseline is removed from alpha(f), the residual is transformed into
+    quasi-space (rFFT over frequency, zero-padded to qs_pad), and the peak amplitude
+    is read out in a +-10% window around the expected round-trip delay
+    tau_fp = 2 * n_lit * d_trial / c. At the correct thickness the residual FP
+    oscillation vanishes, so this amplitude is minimal.
+
+    Parameters
+    ----------
+    alpha: np.ndarray
+        Absorption coefficient over the (already masked) frequency range. NaNs are dropped.
+    freq: np.ndarray
+        Frequency axis in (Hz) matching alpha (already masked).
+    d_trial: float
+        Trial thickness in (m), sets the expected FP delay.
+    n_lit: float
+        Literature refractive index used to locate the expected FP delay.
+    qs_pad: int
+        Zero-padded length of the rFFT. Default 2**16.
+
+    Returns
+    -------
+    float
+        Peak amplitude in the FP search window. Returns np.inf if fewer than 10 valid
+        points remain or the window falls outside the quasi-space axis.
+    """
+    valid = ~np.isnan(alpha)
+    if np.sum(valid) < 10:
+        return np.inf
+    a = alpha[valid]
+    f = freq[valid]
+    coeffs = np.polyfit(f, a, 1)
+    a_detrended = a - np.polyval(coeffs, f)
+    df = f[1] - f[0]
+    qs_amp = np.abs(np.fft.rfft(a_detrended, n=qs_pad))
+    tau = np.fft.rfftfreq(qs_pad, d=df)
+    tau_fp = 2 * n_lit * d_trial / c
+    search = (tau >= tau_fp * 0.9) & (tau <= tau_fp * 1.1)
+    if not np.any(search):
+        return np.inf
+    return np.max(qs_amp[search])
+
+
+def qs_scheller(data: THzData,
+                d_guess: float,
+                n_lit: float,
+                freq_range: tuple[float, float] = (0.2e12, 2.0e12),
+                n_min: float = 1.3,
+                n_max: float = 8.0,
+                search_range: float = 0.30,
+                qs_pad: int = 2 ** 16,
+                rhobeg_frac: float = 0.02,
+                maxiter: int = 60,
+                config: OptimizationConfig | None = None,
+                ) -> THzData:
+    """
+    Scheller quasi-space thickness extraction. A wrong thickness leaves a residual
+    Fabry-Perot oscillation in the extracted absorption coefficient. Transforming
+    alpha into quasi-space concentrates that oscillation into a peak at the round-trip
+    delay tau_fp = 2 * n_lit * d / c; the correct thickness minimizes its amplitude.
+    COBYLA searches d_guess * (1 +- search_range) for the minimum.
+
+    Like the tv_* methods it targets the residual FP ripple left by a wrong thickness, but
+    Scheller scores that ripple in the quasi-space of alpha at a single, thickness-predicted
+    delay rather than via a broadband total variation of n and k. Distinct from
+    extract_thickness_quasi_space, which locates the FP peak in the quasi-space of the
+    transfer-function magnitude (not alpha).
+
+    Parameters
+    ----------
+    data: THzData
+        Data with windowed field populated (needs FFT results and freq_range).
+    d_guess: float
+        Initial thickness guess in (m); also the centre of the COBYLA search interval.
+    n_lit: float
+        Literature refractive index, used to locate the expected FP delay in quasi-space.
+    freq_range: tuple[float, float]
+        Evaluation band in (Hz). Intersected with the detected usable band
+        (data.windowed.freq_range). Default (0.2, 2.0) THz.
+    n_min: float
+        Minimum expected refractive index (n optimization bound). Default 1.3.
+    n_max: float
+        Maximum expected refractive index (n optimization bound). Default 8.0.
+    search_range: float
+        Fractional search range around d_guess. COBYLA searches d_guess * (1 +- search_range).
+        Default 0.30 (+-30%). An optimum landing on the interval edge is treated as a failure.
+    qs_pad: int
+        Zero-padded length of the quasi-space rFFT. Default 2**16.
+    rhobeg_frac: float
+        COBYLA initial step as a fraction of d_guess. Default 0.02.
+    maxiter: int
+        Maximum COBYLA iterations. Default 60.
+    config: OptimizationConfig | None
+        n,k optimization settings used at each trial thickness. Default None builds a
+        duvillaret/TNC config with n_bounds=(n_min, n_max), k_bounds=(-0.05, 1.0), freq_step=2.
+
+    Returns
+    -------
+    THzData
+        Data with thickness field populated (value=np.nan if the search failed or hit a boundary).
+
+    Citation
+    --------
+    M. Scheller, C. Jansen, and M. Koch,
+    "Analyzing sub-100-um samples with transmission terahertz time domain spectroscopy,"
+    Opt. Commun. 282, 1304-1306 (2009). https://doi.org/10.1016/j.optcom.2008.12.061
+    """
+    # Validate input
+    if data.windowed is None or data.windowed.measured_transfer_function is None:
+        raise ValueError("Data must have FFT computed. Run calculate_fft() first.")
+    if data.windowed.freq_range is None:
+        raise ValueError("Data missing freq_range. Run calculate_fft() first.")
+
+    # Restrict evaluation band to the intersection with the detected usable band
+    f_start_det, f_stop_det = data.windowed.freq_range
+    f_lo = max(f_start_det, freq_range[0])
+    f_hi = min(f_stop_det, freq_range[1])
+    data_sch = replace(data, windowed=replace(data.windowed, freq_range=(f_lo, f_hi)))
+
+    if config is None:
+        config = OptimizationConfig(
+            error_function="duvillaret",
+            optimizer="TNC",
+            n_bounds=(n_min, n_max),
+            k_bounds=(-0.05, 1.0),
+            freq_step=2,
+        )
+
+    def objective(x):
+        d_val = float(np.ravel(x)[0])
+        if d_val <= 0:
+            return 1e10
+        try:
+            data_d = replace(data_sch, thickness=ThicknessResult(value=d_val, method="qs_scheller"))
+            data_d = get_initial_refractive_index(data_d)
+            # TODO(perf): optimize_refractive_index rebuilds the PathBuilder and re-runs sympy
+            # diff+lambdify on EVERY COBYLA trial-d (~15-60 rebuilds per search). oe_thickness avoids
+            # this by building H/dH ONCE with the parametric d_solve symbol and passing d as a runtime
+            # arg. Refactor qs_scheller to the same build-once pattern (and reuse _optimize_nk_loop with
+            # transfer_function_dn) to drop the per-trial-d symbolic cost. Not per-frequency (that is
+            # already cached); milliseconds each, but free to remove.
+            data_d = optimize_refractive_index(data_d, config=config)
+            freq = data_d.windowed.frequency
+            fmask = (freq >= f_lo) & (freq <= f_hi)
+            return _qs_fp_peak(data_d.optimized.alpha[fmask], freq[fmask], d_val, n_lit, qs_pad)
+        except Exception:
+            return 1e10
+
+    d_min = d_guess * (1 - search_range)
+    d_max = d_guess * (1 + search_range)
+    result = minimize(
+        objective,
+        x0=np.array([d_guess]),
+        method="COBYLA",
+        constraints=[
+            {"type": "ineq", "fun": lambda x: x[0] - d_min},
+            {"type": "ineq", "fun": lambda x: d_max - x[0]},
+        ],
+        options={"rhobeg": d_guess * rhobeg_frac, "maxiter": maxiter, "catol": 1e-12},
+    )
+    d_final = result.x[0]
+    # An optimum resting on the search boundary means the true minimum is outside the bracket (or absent).
+    # Report a failure rather than a boundary-pinned thickness.
+    at_boundary = (d_final >= d_max - 0.01 * search_range * d_guess or
+                   d_final <= d_min + 0.01 * search_range * d_guess)
+
+    if result.success and not at_boundary:
+        logger.info(f"Found solution with qs_scheller. "
+                    f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
+        thickness_result = ThicknessResult(value=d_final, method="qs_scheller")
+    else:
+        reason = "hit search boundary" if at_boundary else "optimizer did not converge"
+        logger.warning(f"Finding thickness with qs_scheller failed ({reason}). "
+                       f"Initial guess was: {EngFormatter('m')(d_guess)}")
+        thickness_result = ThicknessResult(value=np.nan, method="qs_scheller")
+
+    return replace(data, thickness=thickness_result)
