@@ -46,6 +46,8 @@ def extract_thickness(data: THzData,
                 raise ValueError("'manual_thickness' must be larger than 0.")
             else:
                 data_thickness = ThicknessResult(value=float(manual_thickness), method = "manual")
+                # TODO(replace-migration): use `replace(data, thickness=data_thickness)`.
+                # NOTE: this hand-rebuild currently DROPS `echoes` (silent-field-drop bug); replace() fixes it.
                 data = THzData(raw=data.raw,
                                cut=data.cut,
                                interpolated=data.interpolated,

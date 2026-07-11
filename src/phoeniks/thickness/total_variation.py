@@ -183,6 +183,7 @@ def tv_pathbuilder(
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_pathbuilder")
 
+    # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
     return THzData(
         raw=data.raw,
         cut=data.cut,
@@ -460,6 +461,7 @@ def tv_dorney(data: THzData,
         logger.info(f"Found solution with tv_dorney. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_dorney")
+        # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
         return THzData(
             raw=data.raw,
             cut=data.cut,
@@ -474,6 +476,7 @@ def tv_dorney(data: THzData,
         logger.warning(f"Finding thickness with tv_dorney failed. "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_dorney")
+        # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
         return THzData(
             raw=data.raw,
             cut=data.cut,
@@ -715,6 +718,7 @@ def tv_goumarre(data: THzData,
         logger.info(f"Found solution with tv_goumarre. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_goumarre")
+        # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
         return THzData(
             raw=data.raw,
             cut=data.cut,
@@ -729,6 +733,7 @@ def tv_goumarre(data: THzData,
         logger.warning(f"Finding thickness with tv_goumarre failed. "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_goumarre")
+        # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
         return THzData(
             raw=data.raw,
             cut=data.cut,
