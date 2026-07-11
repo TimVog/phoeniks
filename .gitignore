@@ -150,6 +150,7 @@ benchmark/
 # Private notes, kept out of the repository
 .llm/
 memory/
+literature/
 
 # =============================================================================
 # Documentation
