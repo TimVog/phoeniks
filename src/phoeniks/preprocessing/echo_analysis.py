@@ -477,13 +477,17 @@ def analyze_echoes(
         f"(width: {EngFormatter('s')(sam_extent_right - sam_extent_left)})"
     )
 
-    # Thin-sample detection: if the echo round-trip time fits within the pulse,
-    # echoes overlap with the main pulse and cannot be individually resolved.
-    thin_sample_factor = 2
-    if abs(delta_time) < thin_sample_factor * pulse_width:
+    # Thin = the echo cannot be resolved from the main pulse. The echo (a pulse replica)
+    # arrives at the round-trip group delay 2·n·d/c = delta_time·2n/(n-1), evaluated at n_min
+    # (the largest, latest-echo bound) so we only declare thin when even the farthest plausible
+    # echo falls within a pulse width.
+    echo_sep_latest = 2 * abs(delta_time) * n_min / (n_min - 1)
+    resolution_factor = 2.0
+    if echo_sep_latest < resolution_factor * pulse_width:
         logger.info(
-            f"Thin sample detected: delta_time={EngFormatter('s')(delta_time)} "
-            f"< {thin_sample_factor}x pulse_width={EngFormatter('s')(pulse_width)}. "
+            f"Thin sample detected: latest-echo separation "
+            f"{EngFormatter('s')(echo_sep_latest)} < {resolution_factor}x "
+            f"pulse_width={EngFormatter('s')(pulse_width)}. "
             f"Echoes unresolvable, assuming n_echoes={max_echoes}."
         )
         debug = EchoAnalysisDebug(
