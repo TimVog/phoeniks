@@ -453,8 +453,15 @@ def analyze_echoes(
     ref_peak_idx_env = np.argmax(np.abs(hilbert(ref)))
     ref_margin = time[ref_peak_idx_env] - time[ref_left_idx]
 
-    sam_left_idx, sam_right_idx, sam_slope, sam_slope_threshold, sam_slope_noise_floor = _estimate_signal_extent(time, sam, pulse_width)
+    _, _, sam_slope, sam_slope_threshold, sam_slope_noise_floor = _estimate_signal_extent(time, sam, pulse_width)
     sam_envelope = np.abs(hilbert(sam))
+    # Main-pulse extent = +-2·FWHM of the reference pulse, centered on the sample main peak. The
+    # reference pulse is echo-free, so this brackets the transmitted pulse without the sample slope
+    # walk risking engulfing a nearby echo (the high-index case), and without over-masking a resolvable echo
+    # on a thin sample. The slope arrays above are kept for diagnostics only.
+    main_pulse_half = 2.0 * pulse_width
+    sam_left_idx = int(np.searchsorted(time, sam_peak_time - main_pulse_half))
+    sam_right_idx = int(min(len(time) - 1, np.searchsorted(time, sam_peak_time + main_pulse_half)))
     sam_extent_left = time[sam_left_idx]
     sam_extent_right = time[sam_right_idx]
     # Causality: sam signal can't precede ref noise boundary
@@ -477,16 +484,17 @@ def analyze_echoes(
         f"(width: {EngFormatter('s')(sam_extent_right - sam_extent_left)})"
     )
 
-    # Thin = the echo cannot be resolved from the main pulse. The echo (a pulse replica)
-    # arrives at the round-trip group delay 2·n·d/c = delta_time·2n/(n-1), evaluated at n_min
-    # (the largest, latest-echo bound) so we only declare thin when even the farthest plausible
-    # echo falls within a pulse width.
-    echo_sep_latest = 2 * abs(delta_time) * n_min / (n_min - 1)
+    # Thin = the echo cannot be resolved from the main pulse. The echo (a pulse replica) arrives at
+    # the round-trip group delay 2·n·d/c = delta_time·2n/(n-1). Evaluate at the expected index
+    # n_avg = (n_min+n_max)/2 and compare to the
+    # main-pulse resolution (~2·FWHM), which matches the main-pulse extent used for the window below.
+    n_avg = 0.5 * (n_min + n_max)
+    echo_sep = 2 * abs(delta_time) * n_avg / (n_avg - 1)
     resolution_factor = 2.0
-    if echo_sep_latest < resolution_factor * pulse_width:
+    if echo_sep < resolution_factor * pulse_width:
         logger.info(
-            f"Thin sample detected: latest-echo separation "
-            f"{EngFormatter('s')(echo_sep_latest)} < {resolution_factor}x "
+            f"Thin sample detected: echo separation "
+            f"{EngFormatter('s')(echo_sep)} < {resolution_factor}x "
             f"pulse_width={EngFormatter('s')(pulse_width)}. "
             f"Echoes unresolvable, assuming n_echoes={max_echoes}."
         )
