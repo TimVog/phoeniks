@@ -3,6 +3,7 @@ import logging
 from dataclasses import dataclass
 from typing import Callable
 from itertools import combinations_with_replacement
+from math import comb
 import sympy as sp
 import numpy as np
 
@@ -32,6 +33,56 @@ class _LayerInfo:
     k_estimate: float
     thickness: float
     is_solve: bool = False
+
+def _path_key(path: list[PathElement]) -> tuple:
+    """Canonical identity of a path: its ordered sequence of interfaces and layers.
+
+    Two paths with the same key are the same trajectory, so one of them is a repeat.
+    Built from the element fields rather than repr(), which is a display helper and
+    would confuse for example a 1 -> 11 crossing with an 11 -> 1 one.
+    """
+    key = []
+    for element in path:
+        if isinstance(element, Propagation):
+            key.append(("P", element.layer_index))
+        else:
+            key.append((type(element).__name__, element.from_layer, element.to_layer))
+    return tuple(key)
+
+
+def count_paths(n_layers: int, max_echoes: int) -> int:
+    """Number of distinct ray paths through a stack of n_layers, up to max_echoes echoes.
+
+    A path is one sequence of interface crossings that enters the stack and leaves it on
+    the far side. Reflections come in pairs, one to turn the ray back and one to send it
+    on again, and max_echoes counts those pairs rather than the reflections themselves.
+
+    With both cutoffs disabled this is exactly how many paths build_paths() emits, which
+    makes it usable as a ceiling in diagnostics and as an assertion in tests. The
+    derivation is in the documentation, under Theory.
+
+    Parameters
+    ----------
+    n_layers : int
+        Number of layers in the stack, excluding the two ambient half-spaces.
+    max_echoes : int
+        Highest echo level to include.
+
+    Returns
+    -------
+    int
+        Total number of distinct paths up to and including max_echoes.
+    """
+    # Paths per echo level obey a linear recurrence, see the Theory page for where the
+    # binomial coefficients come from.
+    paths_per_level = [1]  # one direct path, no reflections
+    for level in range(1, max_echoes + 1):
+        total = 0
+        for k in range(1, min(level, n_layers) + 1):
+            total += (-1) ** (k + 1) * comb(n_layers + k, 2 * k) * paths_per_level[level - k]
+        paths_per_level.append(total)
+    return sum(paths_per_level)
+
 
 class PathBuilder:
     """Builds transfer function from LayerStack by enumerating ray paths."""
@@ -179,6 +230,10 @@ class PathBuilder:
         """Build all valid paths up to max_echoes."""
         direct_path = self._build_direct_path()
         self.paths.append(_TrackedPath(elements=direct_path, echo_level=0))
+        # The same ray can be built in more than one order. Adding a bounce in layer 1 and
+        # then one in layer 3 ends up with the identical element list as doing it the other
+        # way round, so without this check that ray would be counted twice. Keep the first.
+        considered = {_path_key(direct_path)}
 
         # Log direct path info for diagnostics
         direct_amp, direct_dur = self._evaluate_path(direct_path)
@@ -191,6 +246,7 @@ class PathBuilder:
         # Statistics
         total_rejected_amplitude = 0
         total_rejected_time = 0
+        total_repeats = 0
 
         for echo_level in range(1, self.config.max_echoes + 1):
             base_paths = [p for p in self.paths if p.echo_level == echo_level - 1]
@@ -202,10 +258,16 @@ class PathBuilder:
             paths_added = 0
             rejected_amplitude = 0
             rejected_time = 0
+            repeats = 0
 
             for tracked_path in base_paths:
                 for echo in possible_echoes:
                     new_elements = self._add_echo_to_path(tracked_path.elements, echo)
+                    key = _path_key(new_elements)
+                    if key in considered:
+                        repeats += 1
+                        continue
+                    considered.add(key)
                     valid, reason = self._check_path_validity(new_elements)
                     if valid:
                         self.paths.append(_TrackedPath(elements=new_elements, echo_level=echo_level))
@@ -217,16 +279,19 @@ class PathBuilder:
 
             total_rejected_amplitude += rejected_amplitude
             total_rejected_time += rejected_time
+            total_repeats += repeats
 
             logger.debug(f"Echo level {echo_level}: added {paths_added}, "
-                         f"rejected {rejected_amplitude} (amplitude), {rejected_time} (time)")
+                         f"rejected {rejected_amplitude} (amplitude), {rejected_time} (time), "
+                         f"{repeats} repeats")
 
             if paths_added == 0:
                 logger.debug(f"Echo level {echo_level}: all paths invalid, stopping.")
                 break
 
         logger.info(f"Path building complete: {len(self.paths)} valid paths, "
-                    f"total rejected: {total_rejected_amplitude} (amplitude), {total_rejected_time} (time)")
+                    f"total rejected: {total_rejected_amplitude} (amplitude), "
+                    f"{total_rejected_time} (time), {total_repeats} repeats")
 
     def get_symbolic_expression(self) -> sp.Expr:
         """Combine all paths into single SymPy expression."""
