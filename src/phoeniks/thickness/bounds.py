@@ -89,9 +89,10 @@ def calculate_physical_constraints(time: np.ndarray,
     # (same logic as max_thickness, but from physical window limit)
     n_from_window = 1 + delta_time * c / max_thickness_from_window
     if n_from_window > n_min_final:
-        logger.info(
+        logger.warning(
             f"Time window constraint (max_d={EngFormatter('m')(max_thickness_from_window)}) "
-            f"tightens n_min: {n_min_final:.2f} -> {n_from_window:.2f}."
+            f"tightens n_min: {n_min_final:.2f} -> {n_from_window:.2f}. "
+            f"The thick end of the requested n range does not fit the recorded time window."
         )
         n_min_final = n_from_window
     # Sanity check: n bounds should not cross

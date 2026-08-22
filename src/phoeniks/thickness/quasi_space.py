@@ -448,12 +448,29 @@ def extract_thickness_quasi_space(
     # Step 1: Read out usable frequency band
     freq_start, freq_end = data.windowed.freq_range
 
-    # Step 2: Calculate physical constraints for quasi-space window
-    min_quasi_time, max_quasi_time, delta_time = calculate_physical_constraints(
-        time, ref_signal, sam_signal,
-        n_min=n_min, n_max=n_max,
-        min_thickness=min_thickness, max_thickness=max_thickness
-    )
+    # Step 2: Calculate physical constraints for quasi-space window.
+    # If the record length cannot hold the echo of even the least-thick interpretation, the n
+    # bounds cross (the sample is too thick for this measurement). Fail early with a NaN thickness
+    # rather than raise, so a batch run reports the sample as unresolved instead of aborting.
+    try:
+        min_quasi_time, max_quasi_time, delta_time = calculate_physical_constraints(
+            time, ref_signal, sam_signal,
+            n_min=n_min, n_max=n_max,
+            min_thickness=min_thickness, max_thickness=max_thickness
+        )
+    except ValueError as exc:
+        logger.warning(f"Physical constraints inconsistent, the sample is likely too thick for the "
+                       f"recorded time window ({exc}). Returning NaN thickness.")
+        # TODO(replace-migration): collapse to `return replace(data, thickness=ThicknessResult(value=np.nan, method="quasi_space"))`
+        return THzData(raw=data.raw,
+                       cut=data.cut,
+                       interpolated=data.interpolated,
+                       echoes=data.echoes,
+                       windowed=data.windowed,
+                       thickness=ThicknessResult(value=np.nan, method="quasi_space"),
+                       initial=data.initial,
+                       optimized=data.optimized,
+                       )
 
     # Step 3: Prepare frequency-domain data (skip DC, select band)
     magnitude = np.abs(H)
@@ -511,26 +528,33 @@ def extract_thickness_quasi_space(
     )
 
 
-def _qs_fp_peak(alpha: np.ndarray,
+def _qs_fp_peak(y: np.ndarray,
                 freq: np.ndarray,
                 d_trial: float,
                 n_lit: float,
                 qs_pad: int = 2 ** 16) -> float:
     """
-    Amplitude of the Fabry-Perot peak in the quasi-space of the absorption coefficient.
+    Amplitude of the Fabry-Perot peak in the quasi-space of a material parameter.
 
-    A linear baseline is removed from alpha(f), the residual is transformed into
+    A linear baseline is removed from y(f), the residual is transformed into
     quasi-space (rFFT over frequency, zero-padded to qs_pad), and the peak amplitude
     is read out in a +-10% window around the expected round-trip delay
     tau_fp = 2 * n_lit * d_trial / c. At the correct thickness the residual FP
     oscillation vanishes, so this amplitude is minimal.
 
+    The observable y may be the refractive index, the extinction coefficient or the
+    absorption coefficient. Scheller transforms the material parameter directly; the
+    linear detrend applied here removes the constant offset and the smooth dispersion
+    slope so their spectral leakage does not reach the FP search window. A first-order
+    fit cannot absorb an oscillation, so the FP ripple is left intact.
+
     Parameters
     ----------
-    alpha: np.ndarray
-        Absorption coefficient over the (already masked) frequency range. NaNs are dropped.
+    y: np.ndarray
+        Material parameter (n, k or alpha) over the (already masked) frequency range.
+        NaNs are dropped.
     freq: np.ndarray
-        Frequency axis in (Hz) matching alpha (already masked).
+        Frequency axis in (Hz) matching y (already masked).
     d_trial: float
         Trial thickness in (m), sets the expected FP delay.
     n_lit: float
@@ -544,15 +568,15 @@ def _qs_fp_peak(alpha: np.ndarray,
         Peak amplitude in the FP search window. Returns np.inf if fewer than 10 valid
         points remain or the window falls outside the quasi-space axis.
     """
-    valid = ~np.isnan(alpha)
+    valid = ~np.isnan(y)
     if np.sum(valid) < 10:
         return np.inf
-    a = alpha[valid]
+    y_valid = y[valid]
     f = freq[valid]
-    coeffs = np.polyfit(f, a, 1)
-    a_detrended = a - np.polyval(coeffs, f)
+    coeffs = np.polyfit(f, y_valid, 1)
+    y_detrended = y_valid - np.polyval(coeffs, f)
     df = f[1] - f[0]
-    qs_amp = np.abs(np.fft.rfft(a_detrended, n=qs_pad))
+    qs_amp = np.abs(np.fft.rfft(y_detrended, n=qs_pad))
     tau = np.fft.rfftfreq(qs_pad, d=df)
     tau_fp = 2 * n_lit * d_trial / c
     search = (tau >= tau_fp * 0.9) & (tau <= tau_fp * 1.1)
@@ -564,6 +588,7 @@ def _qs_fp_peak(alpha: np.ndarray,
 def qs_scheller(data: THzData,
                 d_guess: float,
                 n_lit: float,
+                observable: str = "n",
                 freq_range: tuple[float, float] = (0.2e12, 2.0e12),
                 n_min: float = 1.3,
                 n_max: float = 8.0,
@@ -575,16 +600,20 @@ def qs_scheller(data: THzData,
                 ) -> THzData:
     """
     Scheller quasi-space thickness extraction. A wrong thickness leaves a residual
-    Fabry-Perot oscillation in the extracted absorption coefficient. Transforming
-    alpha into quasi-space concentrates that oscillation into a peak at the round-trip
+    Fabry-Perot oscillation in the extracted material parameter. Transforming that
+    parameter into quasi-space concentrates the oscillation into a peak at the round-trip
     delay tau_fp = 2 * n_lit * d / c; the correct thickness minimizes its amplitude.
     COBYLA searches d_guess * (1 +- search_range) for the minimum.
 
+    The observable can be the refractive index, the extinction coefficient or the
+    absorption coefficient. Scheller recommends the refractive index, as it is less
+    sensitive to amplitude fluctuations, so it is the default here.
+
     Like the tv_* methods it targets the residual FP ripple left by a wrong thickness, but
-    Scheller scores that ripple in the quasi-space of alpha at a single, thickness-predicted
-    delay rather than via a broadband total variation of n and k. Distinct from
-    extract_thickness_quasi_space, which locates the FP peak in the quasi-space of the
-    transfer-function magnitude (not alpha).
+    Scheller scores that ripple in the quasi-space of a single material parameter at a
+    single, thickness-predicted delay rather than via a broadband total variation of n and
+    k. Distinct from extract_thickness_quasi_space, which locates the FP peak in the
+    quasi-space of the transfer-function magnitude rather than an extracted parameter.
 
     Parameters
     ----------
@@ -594,6 +623,10 @@ def qs_scheller(data: THzData,
         Initial thickness guess in (m); also the centre of the COBYLA search interval.
     n_lit: float
         Literature refractive index, used to locate the expected FP delay in quasi-space.
+    observable: str
+        Material parameter transformed into quasi-space: "n" (refractive index, default),
+        "k" (extinction coefficient) or "alpha" (absorption coefficient). Scheller
+        recommends the refractive index as it is less sensitive to amplitude fluctuations.
     freq_range: tuple[float, float]
         Evaluation band in (Hz). Intersected with the detected usable band
         (data.windowed.freq_range). Default (0.2, 2.0) THz.
@@ -630,6 +663,9 @@ def qs_scheller(data: THzData,
         raise ValueError("Data must have FFT computed. Run calculate_fft() first.")
     if data.windowed.freq_range is None:
         raise ValueError("Data missing freq_range. Run calculate_fft() first.")
+    valid_observables = ("n", "k", "alpha")
+    if observable not in valid_observables:
+        raise ValueError(f"observable must be one of {valid_observables}, got {observable!r}.")
 
     # Restrict evaluation band to the intersection with the detected usable band
     f_start_det, f_stop_det = data.windowed.freq_range
@@ -662,7 +698,8 @@ def qs_scheller(data: THzData,
             data_d = optimize_refractive_index(data_d, config=config)
             freq = data_d.windowed.frequency
             fmask = (freq >= f_lo) & (freq <= f_hi)
-            return _qs_fp_peak(data_d.optimized.alpha[fmask], freq[fmask], d_val, n_lit, qs_pad)
+            y_obs = getattr(data_d.optimized, observable)
+            return _qs_fp_peak(y_obs[fmask], freq[fmask], d_val, n_lit, qs_pad)
         except Exception:
             return 1e10
 
