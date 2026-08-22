@@ -14,11 +14,18 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class PathBuilderConfig:
-    """Configuration for path building."""
+    """Configuration for path building.
+
+    n_bounds and n_expected only matter when the stack contains a layer marked "solve",
+    whose index is not known while the tree is built. They stand in for it in the two
+    pruning tests, which want different things from an unknown index. See _prepare_layers.
+    """
     max_echoes: int = 5
     amplitude_cutoff: float = 1e-4
     time_cutoff: float | None = None  # None = auto from measurement
     omega_for_pruning: float = 2 * np.pi * 0.3e12  # Low freq = conservative estimate
+    n_bounds: tuple[float, float] = (1.3, 8.0)  # Plausible range of the unknown index
+    n_expected: float | None = None  # Measured index, sharpens the arrival-time estimate only
 
 @dataclass
 class _TrackedPath:
@@ -28,11 +35,16 @@ class _TrackedPath:
 
 @dataclass
 class _LayerInfo:
-    """Internal representation of a layer for path building."""
+    """Internal representation of a layer for path building.
+
+    n_estimate feeds the amplitude estimate, n_for_duration the arrival-time estimate.
+    They differ only for a layer marked "solve". None means "same as n_estimate".
+    """
     n_estimate: float
     k_estimate: float
     thickness: float
     is_solve: bool = False
+    n_for_duration: float | None = None
 
 def _path_key(path: list[PathElement]) -> tuple:
     """Canonical identity of a path: its ordered sequence of interfaces and layers.
@@ -115,14 +127,38 @@ class PathBuilder:
         return Propagation(layer_index,
                            self._get_n_complex(layer_index),
                            self._layers[layer_index].thickness,
-                           self.config.omega_for_pruning)
+                           self.config.omega_for_pruning,
+                           n_duration=self._layers[layer_index].n_for_duration)
 
     def _prepare_layers(self) -> None:
         """Convert LayerStack to internal list of _LayerInfo.
 
-        For the layer to be solved, use conservative placeholder values (n=2.0, k=0.0).
-        k=0 ensures echo paths are never pruned due to fake absorption. The worst
-        case for path pruning is a lossless material where echoes persist longest.
+        A layer marked "solve" has no index yet, so the two pruning tests get different
+        stand-ins for it, because they are not the same kind of test.
+
+        The amplitude cutoff is approximation control: dropping a weak path is a modelling
+        choice, and keeping one too many only costs time. So it takes the top of n_bounds,
+        since reflection grows with index contrast and the strongest echoes come from the
+        highest plausible index. k=0 serves the same purpose, absorption only ever weakens
+        an echo.
+
+        The time cutoff asks whether an echo still falls inside the recorded window. Delay
+        is proportional to n, so it takes the bottom of n_bounds: the shortest plausible
+        round trip is the one that keeps the most echoes. It is the opposite end from the
+        amplitude test, but for the same reason, keep rather than drop when in doubt.
+
+        This matters because the time cutoff is only a secondary guard. The echo level is
+        already capped by max_echoes, which upstream comes from counting the echoes that
+        are actually visible in the trace, so it encodes what the window holds better than
+        any assumed index can. A high stand-in here can only overrule that measured count
+        downwards, which is how a real echo gets lost. A low one leaves it to the data.
+
+        n_expected sharpens the arrival-time index when a measured estimate is available,
+        which the library supplies from the echo analysis. It is used only if it is finite
+        and inside n_bounds, since an estimate that contradicts the declared range is more
+        likely to be a misread echo than a real index. Otherwise the low bound stands. It
+        never touches the amplitude estimate: too generous there only costs time, too tight
+        drops real echoes, and the echo index is least reliable exactly where that hurts.
         """
         n_layers = len(self.layer_stack.layers)
         self._layers = [None] * (n_layers + 2)
@@ -142,10 +178,20 @@ class PathBuilder:
                                                  k_estimate=np.mean(layer.material.optimized.k),
                                                  thickness=layer.thickness)
             elif isinstance(layer.material, str) and layer.material == "solve":
-                self._layers[i + 1] = _LayerInfo(n_estimate=2.0,
+                n_low, n_high = min(self.config.n_bounds), max(self.config.n_bounds)
+                n_expected = self.config.n_expected
+                if n_expected is None or not np.isfinite(n_expected):
+                    n_expected = n_low
+                elif not (n_low <= n_expected <= n_high):
+                    logger.debug(f"n_expected={n_expected:.3f} outside n_bounds "
+                                 f"[{n_low}, {n_high}], falling back to the low bound "
+                                 f"for the arrival-time estimate.")
+                    n_expected = n_low
+                self._layers[i + 1] = _LayerInfo(n_estimate=n_high,
                                                  k_estimate=0.0,
                                                  thickness=layer.thickness,
-                                                 is_solve=True)
+                                                 is_solve=True,
+                                                 n_for_duration=n_expected)
             else:
                 raise NotImplementedError(f"Unknown material type: {type(layer.material)}")
 

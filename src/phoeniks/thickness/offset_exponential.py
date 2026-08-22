@@ -234,7 +234,10 @@ def oe_thickness(data: THzData,
     layer_stack = LayerStack(layers=[Layer("sample", thickness=None, material="solve")])
     n_echoes = data.echoes.n_echoes
     time_cutoff = time[-1] - time[np.argmax(np.abs(data.windowed.sam_time_signal))]
-    builder = PathBuilder(layer_stack, PathBuilderConfig(max_echoes=n_echoes, time_cutoff=time_cutoff))
+    builder = PathBuilder(layer_stack,
+                          PathBuilderConfig(max_echoes=n_echoes, time_cutoff=time_cutoff,
+                                            n_bounds=opt_config.n_bounds,
+                                            n_expected=echoes_n))
     builder.build_paths()
     transfer_function, transfer_function_dn = builder.build_transfer_function_with_derivatives()
 

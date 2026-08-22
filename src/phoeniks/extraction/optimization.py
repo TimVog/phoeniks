@@ -515,7 +515,11 @@ def optimize_refractive_index(
 
     # Build transfer function
     time_cutoff = data.windowed.time[-1] - data.windowed.time[np.argmax(np.abs(data.windowed.sam_time_signal))]
-    builder_config = PathBuilderConfig(max_echoes=n_echoes_to_use, time_cutoff=time_cutoff)
+    # The solve layer has no index yet: the search range prunes on amplitude, and the
+    # measured echo index, when there is one, sharpens the arrival-time estimate.
+    builder_config = PathBuilderConfig(
+        max_echoes=n_echoes_to_use, time_cutoff=time_cutoff, n_bounds=config.n_bounds,
+        n_expected=data.echoes.n if data.echoes is not None else None)
     builder = PathBuilder(layer_stack, builder_config)
     builder.build_paths()
     # Build H and its analytic derivative dH/dn (enables gauss-newton and jac for scipy TNC/L-BFGS-B)

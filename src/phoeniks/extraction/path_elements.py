@@ -75,7 +75,15 @@ class Reflection(PathElement):
 class Propagation(PathElement):
     """Propagation through a layer."""
 
-    def __init__(self, layer_index: int, n: complex, thickness: float | None, omega_for_pruning: float):
+    def __init__(self, layer_index: int, n: complex, thickness: float | None,
+                 omega_for_pruning: float, n_duration: float | None = None):
+        """n sets the amplitude estimate, n_duration the arrival-time estimate.
+
+        The two are separate because for an unknown layer they want different stand-ins:
+        the amplitude test is an approximation control and wants the index that keeps the
+        most paths, while the arrival time says whether an echo fits in the recorded
+        window and wants the best available estimate. n_duration=None uses n.real.
+        """
         super().__init__()
         self.layer_index = layer_index
         self.thickness = thickness
@@ -85,7 +93,8 @@ class Propagation(PathElement):
             self.duration = 0.0
         else:
             self.amplitude = np.abs(np.exp(-1j * omega_for_pruning * thickness * n / c_0))
-            self.duration = n.real * thickness / c_0
+            n_delay = n.real if n_duration is None else n_duration
+            self.duration = n_delay * thickness / c_0
 
     def get_equation(self) -> sp.Expr:
         omega = _get_symbol("omega")
