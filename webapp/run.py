@@ -1,0 +1,160 @@
+"""Start phoeniks as a program rather than as a URL.
+
+    python run.py                 a native window
+    python run.py --no-window     serve only, and print the address
+    python run.py --port 8000     a fixed port instead of one the system picks
+
+The window is a pywebview shell around the same server, so there is no second
+toolchain and no console window, and it stays pure Python. The `--no-window` path
+serves the identical app to a browser, which costs nothing to keep and is how this
+runs on a machine with no display, in a test, or over a remote session.
+
+Everything here sits behind the main guard on purpose. The worker process is spawned
+rather than forked, and a spawned child re-imports this file, so anything at module
+level would run again in every worker.
+"""
+
+from __future__ import annotations
+
+import argparse
+import multiprocessing
+import signal
+import socket
+import sys
+import threading
+import time
+
+import uvicorn
+
+
+class Server(uvicorn.Server):
+    """A uvicorn server that can run in a thread.
+
+    Signal handlers can only be installed from the main thread, and the main thread
+    here belongs to the window. Suppressing them is the documented way round it, and
+    shutdown goes through `should_exit` instead.
+    """
+
+    def install_signal_handlers(self) -> None:
+        return
+
+
+def say(message: str) -> None:
+    """Print, unless there is nowhere to print to.
+
+    A windowed build on Windows has no console attached and `sys.stdout` is None, so
+    a bare print raises there. That would turn the headless fallback into a crash on
+    the one platform where it is hardest to notice.
+    """
+    if sys.stdout is not None:
+        print(message, flush=True)
+
+
+def free_port() -> int:
+    """A port the system says is free. Better than a fixed one for a desktop app."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def serve(port: int) -> tuple[Server, threading.Thread]:
+    """Start the server in the background and return once it is answering.
+
+    The app is imported here rather than named as the string "main:app". A packaged
+    build is assembled by following imports, and a module that is only ever named in
+    a string is a module that does not make it into the bundle. Importing inside the
+    function keeps it out of the worker processes, which re-import this file and have
+    no use for the web framework.
+    """
+    from main import app
+
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+    server = Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        if not thread.is_alive():
+            raise RuntimeError("the server thread stopped before it was ready")
+        time.sleep(0.02)
+    return server, thread
+
+
+def shut_down(server: Server, thread: threading.Thread) -> None:
+    """Stop the server and let its shutdown handler take the worker down with it."""
+    server.should_exit = True
+    thread.join(timeout=10)
+
+
+def stop_on_signal() -> threading.Event:
+    """An event set by SIGINT or SIGTERM, so the shutdown path always runs.
+
+    Relying on KeyboardInterrupt alone is not enough. SIGTERM does not raise one at
+    all, and the worker process would be left behind: a daemon child is cleaned up
+    when the interpreter exits normally, not when it is killed where it stands.
+    """
+    stop = threading.Event()
+
+    def handle(_signum, _frame):
+        stop.set()
+
+    for received in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(received, handle)
+    return stop
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run phoeniks.")
+    parser.add_argument("--no-window", action="store_true",
+                        help="serve to a browser instead of opening a window")
+    parser.add_argument("--port", type=int, default=None,
+                        help="port to serve on (default: one the system picks)")
+    args = parser.parse_args()
+
+    port = args.port or free_port()
+    url = f"http://127.0.0.1:{port}"
+    stop = stop_on_signal()
+    server, thread = serve(port)
+
+    try:
+        if args.no_window:
+            say(f"phoeniks is at {url}, press Ctrl+C to stop")
+            while thread.is_alive() and not stop.is_set():
+                stop.wait(0.5)
+            return
+
+        try:
+            import webview
+        except ImportError as missing:
+            # In a packaged build pywebview is not optional, it is bundled, so a
+            # missing one means the bundle is broken rather than the machine.
+            import resources
+
+            if resources.is_frozen():
+                raise SystemExit(
+                    "This build is missing its window toolkit, which means the "
+                    "package was not assembled correctly.\n"
+                    f"As a way out, run it with --no-window and open {url}."
+                ) from missing
+            say("pywebview is not installed, so there is no window to open.\n"
+                "Install it with 'pip install -r requirements.txt', or run with\n"
+                f"--no-window and open {url} yourself.")
+            return
+
+        # The bridge is what the page may ask the operating system for. It exists
+        # for one thing a local page cannot do for itself: a real save dialog. The
+        # OS webview opens a blob URL inline instead of offering to save it.
+        from bridge import Bridge
+
+        webview.create_window("phoeniks", url, width=1500, height=950,
+                              min_size=(1100, 700), js_api=Bridge())
+        webview.start()  # returns when the window is closed
+    except KeyboardInterrupt:
+        pass
+    finally:
+        shut_down(server, thread)
+
+
+if __name__ == "__main__":
+    # Needed once this is packaged into an executable, and harmless before then.
+    multiprocessing.freeze_support()
+    main()

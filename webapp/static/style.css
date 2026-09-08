@@ -1,0 +1,691 @@
+/* Some rules here are load-bearing in ways that are quiet when they break: the log's floor is
+   five lines measured from the box rather than a number that looked about right, the form row
+   is a four column table that each span silently escapes without it, and a radio or a slider
+   needs exempting from the sizing the text fields take. Deleting a rule that looks unused is
+   how each of those was discovered. `tests/test_frontdoor.py` checks them now. */
+
+/* A local application, so it follows the operating system's theme rather than choosing one. */
+:root {
+  --bg: #fbfbfa; --panel: #ffffff; --ink: #1b1b1a; --muted: #6b6b66;
+  --inert: #edece9;
+  --line: #dcdcd6; --accent: #2f5d8c; --warn: #9a5b12; --bad: #963232;
+  --good: #2f6b46; --third: #6b5b8c; --window: #a4600f;
+  /* One four-column track shared by every row of the form: name, symbol, field, unit. Rows
+     without a symbol or without a unit leave that cell empty rather than collapsing it, so
+     the fields line up down the whole form instead of stepping in and out. */
+  --form-cols: minmax(0, 1fr) 2.4rem minmax(88px, 34%) 4.6rem;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17181a; --panel: #1f2124; --ink: #e8e8e5; --muted: #9a9a94;
+    --inert: #2a2c30;
+    --line: #33363a; --accent: #7fb0e0; --warn: #d9a45c; --bad: #e08585;
+    --good: #7fc39a; --third: #a89bc4; --window: #d99b4e;
+  }
+}
+
+* { box-sizing: border-box; }
+
+/* The window is one screen and the two panes scroll independently, so a long form does not
+   drag the plot off the top and a long log does not move the inputs. */
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  display: flex; flex-direction: column;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+header {
+  flex: none; display: flex; align-items: baseline; gap: 1.5rem; flex-wrap: wrap;
+  padding: 0.9rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+h1 { font-size: 1.05rem; font-weight: 600; margin: 0; letter-spacing: 0.02em; }
+.sub { color: var(--muted); font-weight: 400; }
+/* Beside the name rather than across the window, so it reads as belonging to the program.
+   The leading v is what stops a calendar version being read as today's date and the
+   program as broken for showing the wrong one. */
+.build { color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+
+/* The header carries the program's name and nothing else. Readings outgrew a strip across the
+   top the moment there was more than one of them; they live in the checks step now. */
+
+/* The left rail is the workflow and not the inputs. It says what the steps are, which one you
+   are on, which are done and which are not reachable yet, and it stays put so the shape of the
+   task is always visible. The inputs became step one, on the canvas, because they are a step
+   rather than a permanent fixture. */
+main {
+  flex: 1; min-height: 0;
+  display: grid; grid-template-columns: 15rem minmax(0, 1fr);
+  transition: grid-template-columns 0.15s ease;
+}
+main.folded { grid-template-columns: 3.4rem minmax(0, 1fr); }
+/* Steps at the top and the readings under them, in what was empty space. A reading that is
+   flagged is a link: it knows which step its remedy lives on and which field it is, so it can
+   take you there rather than describing where to go. */
+/* **One row per child, and the readings take the slack.** Count them: a row missing or one too
+   many shifts every child after it, and the symptom is never where the mistake is. This has now
+   gone wrong in both grids of this program: the readings fell into an implicit row whose
+   `overflow: auto` could never engage, and the canvas grew a fifth child so the grip inherited
+   the log's height and became the thing being dragged.
+   `tests/test_frontdoor.py` counts them now. */
+.rail {
+  min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  border-right: 1px solid var(--line); background: var(--panel);
+}
+/* One list of steps per mode, wrapped so the rail keeps the three children its rows declare.
+   `ol` carries no display of its own, so `hidden` works on it without help. */
+.steps > ol { padding: 0.6rem 0.5rem 0.8rem; }
+.readings { overflow: auto; padding: 0.7rem 0.6rem 1rem; border-top: 1px solid var(--line); }
+.readings h3 {
+  margin: 0.2rem 0 0.35rem; font-size: 0.72rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted);
+}
+.readings h3 + ul { margin-bottom: 0.9rem; }
+.readings ul { list-style: none; margin: 0; padding: 0; }
+.reading {
+  display: grid; grid-template-columns: 0.85rem 1fr; gap: 0.45rem; align-items: baseline;
+  width: 100%; padding: 0.28rem 0.35rem; border: none; border-radius: 4px;
+  background: transparent; text-align: left; color: var(--muted); font: inherit;
+}
+.reading[data-jump] { cursor: pointer; }
+.reading[data-jump]:hover { background: var(--bg); }
+
+/* The manual mark.
+ *
+ * **Its own target rather than the row**, because a reading's click is already the remedy: it
+ * takes you to the field that moves it. Reading about a check and fixing one are different
+ * intentions and a single click can only carry one of them.
+ *
+ * **Quiet until wanted.** It sits at the muted end of the palette and takes the accent only on
+ * hover, so a rail of ten steps and eight readings does not turn into a column of question
+ * marks competing with the verdict dots beside them. The dot is the thing worth finding at a
+ * glance; this is the thing worth finding when you have a question. */
+.manual {
+  flex: none; margin-left: 0.3rem; padding: 0 0.28rem;
+  border: 1px solid transparent; border-radius: 999px;
+  background: transparent; color: var(--muted);
+  font: 600 0.68rem/1.5 inherit; cursor: pointer; opacity: 0.55;
+}
+.manual:hover, .manual:focus-visible {
+  color: var(--accent); border-color: var(--line); background: var(--bg); opacity: 1;
+}
+
+/* The rows that carry a mark become flex, so the mark sits at the end of the line rather than
+   wrapping under it. `.reading` is itself a grid and keeps its own two columns; what changes
+   is only that it now shares its line. */
+.readings li, .steps li {
+  display: flex; align-items: baseline;
+}
+.readings li > .reading { flex: 1 1 auto; min-width: 0; }
+.steps li > .step { flex: 1 1 auto; min-width: 0; }
+
+/* On a heading the mark is the only interactive thing in it, so it may sit inline and inherit
+   the heading's own quiet color rather than being given a box. */
+.readings h3 .manual, .canvas h2 .manual { margin-left: 0.35rem; text-transform: none; }
+/* Four states and three of them are a verdict. Green for a check that passed, and plain gray
+   for a reading nobody can put a level on: it used to be the other way round in emphasis, an
+   `ok` reading drawn as a gray dot while the one that could not be judged wore a dashed ring,
+   so the reading carrying no verdict pulled the eye hardest.
+
+   **A shape and not only a hue**, which is the same repair the file lists already carry and
+   for the same reason: a first user could not resolve the color changes at all and never
+   noticed the checks passing. The mark is the state and the color reinforces it, so the
+   column can be scanned without relying on either alone. The glyphs come from `MARKS`, once,
+   because two vocabularies for one idea is how they drift.
+
+   Green is not a statement that the answer is right, and the notes are careful to keep saying
+   so: `boundary_loss` and `linear_error` are one-sided, meaning a large reading condemns and a
+   small one certifies nothing. */
+.reading .mark { color: var(--good); font-weight: 700; text-align: center; }
+.reading.warn .mark { color: var(--warn); }
+.reading.error .mark { color: var(--bad); }
+/* The quietest of the four: no verdict is not a fourth outcome and must not compete with the
+   three that are. Normal weight as well as gray, since the dash is already a wide glyph. */
+.reading.absent .mark { color: var(--muted); font-weight: 400; }
+.reading .what2 { min-width: 0; }
+.reading .val { display: block; color: var(--ink); font-variant-numeric: tabular-nums; }
+main.folded .readings { display: none; }
+.rail ol { list-style: none; margin: 0.3rem 0 0; padding: 0; }
+.rail li { margin: 0.15rem 0; }
+.fold {
+  border: none; padding: 0.2rem 0.45rem; color: var(--muted); border-radius: 4px;
+  width: 100%; text-align: right;
+}
+main.folded .fold { text-align: center; transform: scaleX(-1); }
+.step {
+  display: flex; align-items: center; gap: 0.6rem; width: 100%;
+  border: none; border-radius: 5px; padding: 0.45rem 0.5rem; text-align: left; color: var(--muted);
+}
+.step:hover:not(:disabled) { background: var(--bg); }
+.step.is-on { background: var(--bg); color: var(--ink); }
+.step:disabled { opacity: 0.4; cursor: default; }
+.num {
+  flex: none; display: grid; place-items: center;
+  width: 1.5rem; height: 1.5rem; border-radius: 50%;
+  border: 1px solid var(--line); font-size: 0.8rem; font-variant-numeric: tabular-nums;
+}
+.step.is-on .num { border-color: var(--accent); color: var(--accent); }
+.step.done .num { background: var(--accent); border-color: transparent; color: #fff; }
+main.folded .what { display: none; }
+
+/* The log has a height rather than a content, so nothing moves when a line is written to it.
+   Five lines is the floor: a panel that grows from one line to ten as a run starts makes the
+   whole canvas jump exactly when there is something to watch. */
+.canvas {
+  min-height: 0; display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto var(--log-h, 11rem);
+}
+
+/* One footer for moving through the workflow, above the log, the same on every step. */
+.foot {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.55rem 1.5rem; border-top: 1px solid var(--line); background: var(--panel);
+}
+.foot .where { flex: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
+.canvas-body { overflow: auto; padding: 1rem 1.5rem 0.6rem; min-width: 0; }
+.panel { display: none; }
+.panel.is-on { display: block; }
+.panel h2 {
+  font-size: 0.82rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em;
+  color: var(--ink); margin: 1.4rem 0 0.2rem; padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--line);
+}
+.panel h2:first-of-type { margin-top: 0.6rem; }
+.aside { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted); }
+
+/* A step's content is columns inside the canvas rather than one tall stack, so a wide screen
+   spends its width instead of scrolling. */
+.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(21rem, 1fr)); gap: 0 2.5rem; }
+/* A form row is a table, and a table that grows with the window puts a name at one end
+   and its symbol at the other. the program this came from fills several columns per step so its rows never
+   stretch this far. phoeniks has fewer inputs per step, so the column is capped. */
+.split > * { max-width: 32rem; }
+
+fieldset { border: none; border-top: 1px solid var(--line); margin: 0 0 0.5rem; padding: 0.6rem 0 0; }
+legend { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.07em; }
+
+/* The invisible four column table every input row sits in: name, symbol, value, unit.
+   Without it each span becomes its own row, which is what pruning this rule away by
+   accident looked like: no gap between a name and its symbol, and the unit below the
+   field instead of beside it. */
+label, .label {
+  display: grid; grid-template-columns: var(--form-cols);
+  align-items: center; gap: 0.5rem; margin: 0.36rem 0;
+}
+.name { min-width: 0; overflow-wrap: anywhere; }
+.var { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+/* A letter subscript has no glyph of its own in most system faces, so it stays a tag.
+   Digits do, and those are used directly: a browser shrinking a full-size digit is
+   what reads as hand-made. Given a size and a lift the tag matches them closely. */
+.var sub { font-size: 0.72em; line-height: 0; vertical-align: -0.25em; }
+/* **A value the program took, said without moving anything.** The tick is the one the file
+   lists use, and the tint is what makes a column of answered rows scannable at a glance
+   without reading any of them. Color is the weaker half of the signal on purpose: the shape
+   carries it for a reader who cannot separate the two greens. */
+label.row-ok { background: color-mix(in srgb, var(--good) 9%, transparent); border-radius: 4px; }
+label.row-ok .var { color: var(--good); }
+.unit { color: var(--muted); font-size: 0.85em; }
+/* One height for both, stated rather than left to the sum of a font size and a padding: a
+   unit select carries a smaller font than the field beside it, so matching the padding alone
+   still left it visibly shorter in every row. */
+input, select {
+  width: 100%; min-width: 0; height: 2rem; padding: 0.3rem 0.42rem;
+  border: 1px solid var(--line); border-radius: 4px;
+  background: var(--bg); color: var(--ink); font: inherit; font-variant-numeric: tabular-nums;
+}
+/* A unit that is a choice rather than a fact: a thickness is measured in millimeters on a
+   bench and in Rayleigh ranges only inside the theory, so both are offered and neither is
+   assumed. Styled to sit in the unit column without widening it. */
+select.unit { padding: 0 0.2rem; font-size: 0.85em; border-color: transparent; background: transparent; }
+select.unit:hover, select.unit:focus { border-color: var(--line); background: var(--bg); }
+input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+/* A field whose value the program just wrote. One signal for that everywhere: the green pulse
+   means this number was filled in for you, and it is the same mark on a derived field as on
+   the partner of a conjugate pair inside a route. Distinct from `input[readonly]`, which says
+   something else entirely, that the field cannot be typed in while another route owns it. The
+   two never conflict because they answer different questions, was it written and may I edit. */
+@keyframes wrote {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  30% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 45%, transparent); }
+}
+input.wrote { animation: wrote 1.1s ease-out; }
+
+/* Where a flagged reading sends you. The field is focused when it arrives, so the focus ring
+   is already there and a second ring on top of it reads as a smear. The ring itself alternates
+   instead, and ends on the focus color, so it is one mark changing rather than two competing. */
+@keyframes ping {
+  0%, 50%, 100% { outline-color: var(--accent); }
+  25%, 75% { outline-color: var(--pulse); }
+}
+input.glow { --pulse: var(--warn); }
+input.glow.is-bad { --pulse: var(--bad); }
+input.glow:focus { animation: ping 1.6s ease-in-out; }
+.cell-only { display: none; }
+
+/* Two ways to say one quantity, offered as a choice rather than as a disclosure. A radio
+   states what a collapsed row only implies: that the field beside it has a second route and
+   exactly one of the two is live. The radio sits in the name column rather than in a column
+   of its own, so the value and unit columns stay aligned with every other row in the form,
+   and each choice sits next to the control it governs rather than above a pair of them. */
+.pick .name { display: flex; align-items: center; gap: 0.4rem; }
+.pick .name input[type="radio"] {
+  width: auto; height: auto; flex: none; margin: 0; accent-color: var(--accent);
+}
+.pick .name label { display: inline; margin: 0; cursor: pointer; color: var(--muted); }
+.pick .name input:checked + label { color: var(--ink); }
+.pick .name input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Actions sit at the end of the step they belong to, so the next thing to do is where you
+   finished reading rather than somewhere fixed. */
+.actions {
+  display: flex; gap: 0.5rem; margin: 1.4rem 0 0; padding-top: 1rem;
+  border-top: 1px solid var(--line); grid-column: 1 / -1;
+}
+button {
+  padding: 0.42rem 1rem; border: 1px solid var(--line); border-radius: 4px;
+  background: transparent; color: var(--ink); font: inherit; cursor: pointer;
+}
+button.primary { background: var(--accent); color: #fff; border-color: transparent; }
+/* The one destructive action in the footer, and it stands where the primary
+   action stood a moment earlier, so it has to be told apart at a glance rather
+   than read. */
+button.danger { background: var(--bad); color: #fff; border-color: transparent; }
+button:disabled { opacity: 0.45; cursor: default; }
+
+.progress { margin-bottom: 0.8rem; }
+.bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+#fill { height: 100%; width: 0; background: var(--accent); transition: width 0.2s linear; }
+#progress-text { color: var(--muted); font-size: 0.85rem; margin-top: 0.3rem; font-variant-numeric: tabular-nums; }
+#error {
+  border: 1px solid var(--bad); border-radius: 4px; padding: 0.6rem 0.8rem;
+  margin-bottom: 0.8rem; color: var(--bad); white-space: pre-wrap;
+  font-family: ui-monospace, monospace; font-size: 0.85rem; max-height: 14rem; overflow: auto;
+}
+/* phoeniks draws more than one thing at a time: the traces are the shared context for every
+   step and the spectra arrive after an extraction, so the plots are a stack that shares the
+   space rather than one pane with a height of its own. */
+.plots { min-height: 0; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 0.6rem;
+         padding: 0 1.5rem 0.8rem; overflow: hidden; }
+/* `overflow: hidden` as well as the resize observer: the observer keeps the drawing
+   the right size, and this makes the moment between a box shrinking and Plotly being
+   told about it invisible rather than a plot spilling over the footer. */
+.plot { min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
+/* The footer and the log sit above whatever is behind them, so nothing shows through
+   even while a redraw is in flight. */
+.foot, .console, .grip { position: relative; z-index: 1; }
+#regime-map, #regime-forms { height: clamp(240px, 34vh, 420px); }
+/* What the panel above was measured with, and what it cannot say. Small, and
+   always present: a map whose conditions are hidden invites being read as
+   universal. */
+.legend { font-size: 0.78rem; color: var(--muted); margin: 0.3rem 0 0; }
+.legend .swatch { display: inline-block; width: 0.7rem; height: 0.7rem;
+                  border-radius: 2px; vertical-align: -1px; margin-right: 0.25rem; }
+
+/* Drag to resize, and it is the border between the footer and the log rather than an extra
+   element pretending to be one. */
+.grip {
+  height: 6px; cursor: row-resize; background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.grip:hover, .grip.dragging { background: var(--accent); }
+body.resizing { cursor: row-resize; user-select: none; }
+
+/* The log is what a user copies into a message when something goes wrong, so it is plain
+   text and it never carries an absolute path: the worker rewrites them before they leave it. */
+.console {
+  min-height: 0; background: var(--panel);
+  display: grid; grid-template-rows: auto minmax(0, 1fr);
+}
+.console-head {
+  display: flex; align-items: center; gap: 0.4rem;
+  padding: 0.35rem 1.25rem; border-bottom: 1px solid var(--line);
+}
+.console-head .label {
+  flex: 1; color: var(--muted); font-size: 0.78rem;
+  text-transform: uppercase; letter-spacing: 0.07em;
+}
+.console-head button { padding: 0.18rem 0.55rem; font-size: 0.82rem; }
+#log {
+  margin: 0; padding: 0.55rem 1.5rem; overflow: auto; min-height: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+}
+
+/* An explicit `display` on an element beats the browser's own `[hidden] { display: none }`,
+   so `main` and the front door both stayed visible when hidden and split the viewport between
+   them, each being `flex: 1`. Stated for the two elements that carry one rather than globally,
+   so it is a fix to a known pair and not a rule that quietly outranks every future one. */
+main[hidden], .home[hidden] { display: none; }
+
+/* The front door. Three modes, because the first question is the biggest branch in the
+   program: simulation has no files, no ingest and no fit, where extraction has all three.
+   Cards rather than a list, since this is the one screen a first-time user meets with no
+   context at all and the drawing says what a sentence would have to. */
+.home {
+  flex: 1; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 2rem; padding: 2rem 1.5rem 5rem;
+}
+.home h2 { margin: 0; font-size: 1.25rem; font-weight: 500; color: var(--ink); }
+.modes { display: flex; gap: 1.1rem; flex-wrap: wrap; justify-content: center; }
+.mode {
+  position: relative; width: 15.5rem; padding: 1.4rem 1.3rem 1.5rem;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+  font: inherit; text-align: left; cursor: pointer;
+  transition: border-color 0.12s, transform 0.12s;
+}
+.mode:hover:not(:disabled) { border-color: var(--accent); transform: translateY(-2px); }
+.mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.mode:disabled { cursor: default; opacity: 0.55; }
+.mode svg { width: 100%; height: auto; margin-bottom: 0.3rem; }
+.mode .axis { stroke: var(--line); stroke-width: 1; fill: none; }
+.mode .trace { stroke: var(--accent); stroke-width: 2; fill: none; stroke-linecap: round; }
+.mode .bars path { stroke: var(--muted); stroke-width: 1.5; }
+.mode .dots circle { r: 3; fill: var(--third); }
+.mode-name { font-size: 1.05rem; font-weight: 600; color: var(--ink); }
+.mode-what { color: var(--muted); font-size: 0.86rem; line-height: 1.35; }
+/* Stated in two words rather than in a paragraph explaining what is not there yet. */
+.soon {
+  position: absolute; top: 0.8rem; right: 0.9rem; font-size: 0.7rem; letter-spacing: 0.05em;
+  text-transform: uppercase; color: var(--muted);
+  border: 1px solid var(--line); border-radius: 999px; padding: 0.1rem 0.45rem;
+}
+
+/* The title doubles as the way back, so leaving a mode needs no separate control. */
+h1 button {
+  font: inherit; font-weight: 600; letter-spacing: 0.02em; color: var(--ink);
+  background: none; border: 0; padding: 0; cursor: pointer;
+}
+h1 button:hover { color: var(--accent); }
+h1 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* Leaving a mode. The title was the way back and read as a title, which is the same
+   discoverability failure a fold had: an affordance nobody recognized is not one. */
+.back {
+  border: none; background: none; color: var(--muted); font: inherit;
+  padding: 0.1rem 0.3rem; border-radius: 4px; cursor: pointer;
+}
+.back:hover { color: var(--accent); }
+
+/* Where files arrive. Large, because it is the whole of the first step and a target you
+   throw something at wants to be bigger than a button. */
+.drop {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0.35rem; padding: 2.6rem 1.5rem; border: 2px dashed var(--line); border-radius: 10px;
+  color: var(--muted); text-align: center; transition: border-color 0.12s, background 0.12s;
+}
+.drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.drop svg { width: 3rem; height: auto; }
+.drop .arrow { stroke: var(--accent); stroke-width: 2.5; fill: none; stroke-linecap: round;
+               stroke-linejoin: round; }
+.drop .tray { stroke: var(--muted); stroke-width: 2.5; fill: none; stroke-linecap: round; }
+.drop-say { margin: 0.4rem 0 0; font-size: 1.05rem; color: var(--ink); }
+.drop-or { margin: 0; font-size: 0.88rem; }
+.linky { font: inherit; background: none; border: none; padding: 0; cursor: pointer;
+         color: var(--accent); text-decoration: underline; }
+
+/* The parse report: every file, then what varied against what did not. The second pair is
+   where a mistyped constant shows up when nobody typed it into the program, since then
+   nothing disagrees with anything and each file is internally fine. */
+.report { margin-top: 1.4rem; }
+.report h2 { font-size: 0.95rem; margin: 1.3rem 0 0.5rem; }
+.filelist { list-style: none; margin: 0; padding: 0; }
+.filelist li {
+  display: grid; grid-template-columns: 1.3rem minmax(0, 14rem) minmax(0, 1fr) 1.6rem;
+  gap: 0.6rem; align-items: baseline; padding: 0.32rem 0; border-bottom: 1px solid var(--line);
+}
+/* Taking one file out. Muted and on the right, deliberately not the red cross on the left,
+   which says a file failed to parse. Two crosses in one row is one too many unless they are
+   told apart by both color and position. */
+/* The paste field, beside what it produced. A spreadsheet copy is tab delimited, so a whole
+   selection is as readable as one column, and the preview is what says the tabs fell where
+   they were meant to. Monospace on both sides, since what is checked is that numbers are
+   numbers and that they line up. */
+#paste-box { margin-top: 2rem; padding-top: 0.8rem; }
+.paste { display: grid; grid-template-columns: minmax(13rem, 20rem) minmax(0, 1fr); gap: 0 1.6rem; }
+.paste-in, .paste-seen { display: flex; flex-direction: column; gap: 0.55rem; min-width: 0; }
+.paste textarea {
+  flex: 1; min-height: 11rem; resize: vertical; padding: 0.4rem 0.45rem;
+  border: 1px solid var(--line); border-radius: 4px;
+  background: var(--bg); color: var(--ink); white-space: pre; overflow-wrap: normal;
+  font: 0.82rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.paste textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.paste-do { display: flex; align-items: center; gap: 0.5rem; }
+.paste-do input { width: 11rem; }
+#paste-preview { flex: 1; overflow: auto; min-height: 11rem; }
+#paste-preview table {
+  border-collapse: collapse; font: 0.8rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+#paste-preview th, #paste-preview td {
+  padding: 0.1rem 0.7rem 0.1rem 0; text-align: right; white-space: nowrap;
+}
+#paste-preview th { color: var(--muted); font-weight: 400; border-bottom: 1px solid var(--line); }
+#paste-preview .none { padding-top: 0.3rem; }
+
+.drop-one {
+  border: none; background: none; color: var(--muted); font-size: 1.05rem; line-height: 1;
+  padding: 0 0.2rem; border-radius: 4px; cursor: pointer;
+}
+.drop-one:hover { color: var(--ink); background: var(--inert); }
+.drop-one:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.filelist .mark { font-weight: 700; }
+.filelist .ok .mark { color: var(--good); }
+.filelist .bad .mark { color: var(--bad); }
+.filelist .fname { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.filelist .about { color: var(--muted); font-size: 0.88rem; }
+.keyset { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.2rem 0 0; padding: 0; }
+.keyset li { list-style: none; border: 1px solid var(--line); border-radius: 999px;
+             padding: 0.12rem 0.6rem; font-size: 0.85rem; }
+.keyset.changing li { border-color: var(--accent); color: var(--accent); }
+.keyset.flat li { color: var(--muted); }
+.report .none { color: var(--muted); font-size: 0.88rem; margin: 0.2rem 0 0; }
+
+/* A key that can be held at one value, offered where it is noticed rather than in a menu. */
+.pinme { font: inherit; background: none; border: none; padding: 0; cursor: pointer;
+         color: inherit; }
+.pinme:hover { text-decoration: underline; }
+.filelist .part .mark { color: var(--muted); }
+
+/* The per-file table. One row per recording, one column per key that varies, and the row
+   header is the file name because that is what a person matches against a lab notebook. It
+   scrolls sideways rather than making the page do it: many files is normal and many varying
+   keys is not, so the growth is downward and the width is bounded in practice. */
+.pertable { border-collapse: collapse; width: 100%; }
+.pertable th, .pertable td { padding: 0.2rem 0.5rem 0.2rem 0; text-align: left; }
+.pertable thead th { font-weight: 600; font-size: 0.9rem; white-space: nowrap; }
+.pertable tbody th {
+  font-weight: 400; font-variant-numeric: tabular-nums; color: var(--muted);
+  overflow-wrap: anywhere; padding-right: 1rem;
+}
+.pertable tbody tr:not(:last-child) td, .pertable tbody tr:not(:last-child) th {
+  border-bottom: 1px solid var(--line);
+}
+.pertable input, .pertable select { width: 100%; min-width: 7rem; }
+
+/* Moving a key between one value and one per file. Muted until the row is hovered, because it
+   is an alternative rather than the next thing to do, and the field beside it is. */
+.tovary {
+  border: 1px solid var(--line); background: none; color: var(--muted);
+  font-size: 0.78rem; padding: 0.05rem 0.4rem; border-radius: 4px; cursor: pointer;
+}
+.tovary:hover, .tovary:focus-visible {
+  color: var(--ink); background: var(--inert); border-color: var(--muted);
+}
+
+/* The conditions step is a table of files by keys, so it takes the width rather than sharing
+   it with a column that would only make the table scroll. */
+.panel.wide .split { grid-template-columns: 1fr; }
+
+/* The retrieved coefficients and the correlation matrix. Numbers sit in a table because that
+   is what they are, and the columns are aligned on the decimal so two values of the same
+   quantity can be compared down the column rather than read one at a time. */
+.matrix { border-collapse: collapse; margin: 0.4rem 0 0.8rem; }
+.matrix th, .matrix td {
+  padding: 0.2rem 0.9rem 0.2rem 0; text-align: left;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.matrix th { font-weight: 400; color: var(--muted); }
+.matrix .unit-say { color: var(--muted); font-size: 0.85rem; }
+/* The equals sign is its own column so the readings line up under each other. In one cell with
+   the value it sat wherever that value's width left it. */
+.matrix .equals { color: var(--muted); padding: 0 0.4rem; }
+.matrix .relative { color: var(--muted); }
+
+/* Where a fit is, beside the button that started it. Not a bar: a fit has no known iteration
+   count, so what is shown is the stage and a count of forward runs. */
+#fit-where { margin-left: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+#roles label { max-width: 32rem; }
+
+/* The watch selector sits on its own above the plot rather than in the form grid: it chooses
+   what is drawn and states nothing about the experiment, so it does not belong in a column of
+   quantities. */
+.watching { display: inline-flex; align-items: center; gap: 0.5rem; }
+/* The label is one word and the form grid gave it a column narrow enough to break it across
+   two lines. It is not in that grid, so it takes the width its own text needs. */
+.watching .name { color: var(--muted); width: auto; white-space: nowrap; }
+.watching select { min-width: 14rem; }
+
+/* What each column is, with its own first values beside the question. A name is not enough to
+   recognize a channel by, since the spelling is whoever wrote the acquisition program's. */
+.channels { border-collapse: collapse; width: 100%; max-width: 46rem; }
+.channels th, .channels td { padding: 0.28rem 0.9rem 0.28rem 0; text-align: left; }
+.channels thead th { font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+.channels tbody th { font-weight: 400; white-space: nowrap; }
+.channels .sample {
+  font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.86rem;
+  white-space: nowrap;
+}
+.channels select { min-width: 15rem; }
+
+/* One card per column: the question and the evidence for it, side by side. A row of them
+   because the columns are peers, and they are read by comparing their shapes. */
+.file-key { margin-right: 0.9rem; white-space: nowrap; }
+.file-key .swatch {
+  display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 2px;
+  margin-right: 0.3rem; vertical-align: -1px;
+}
+/* **Its own air, because it is a second question.** The file list ends a few pixels above
+   this and the two were reading as one block, with the heading almost touching the last row. */
+#roles-box { margin-top: 1.4rem; }
+/* The step's own instruction, which the muted lede weight had made skippable: it is one
+   sentence and it has to be read once, so it is set in the body color at the body size. */
+.lede.say { color: var(--ink); font-size: 0.95rem; max-width: 48rem; margin-bottom: 0.7rem; }
+.column-lead {
+  display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap;
+  font-size: 0.9rem; margin: 0 0 0.7rem;
+}
+.column-lead .which-file { min-width: 12rem; }
+/* **Stacked, not tiled.** A grid has to end somewhere, and a file with three or five columns
+   leaves a row half full, which reads as a missing panel rather than as the end of the list.
+   One per row also gives the abscissa its full width, which is what the shapes are read along. */
+#roles { display: flex; flex-direction: column; gap: 0.9rem; }
+.column-card { border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem 0.6rem 0.2rem; }
+/* **Sized to what it holds, not to the row.** Stretching the answer across the card put
+   "the scan position" in a box wide enough for a paragraph, which reads as a text field with
+   a suggestion in it rather than as a choice already made. */
+.column-head { display: flex; align-items: baseline; gap: 0.5rem; margin-bottom: 0.3rem;
+               flex-wrap: wrap; }
+.column-head select { flex: 0 0 auto; width: auto; min-width: 0; }
+/* The word joining the two answers, at the weight of the sentence it is part of. */
+.column-head .asks { font-size: 0.95rem; }
+.column-head .unit-from-file { color: var(--muted); font-size: 0.9rem; }
+/* **Its own class, because `unit` belongs to the conditions form.** That one is deliberately
+   small, transparent and muted, a unit tucked beside a number; this is an answer of the same
+   standing as the role beside it and has to look like one. */
+.column-head .column-unit {
+  font-size: 1em; padding: 0.3rem 0.42rem; border-color: var(--line);
+  background: var(--bg); color: var(--ink);
+}
+/* Unanswered and load-bearing: the scan is in no known unit until this is said, and a
+   thousandfold is the size of the mistake. A ring rather than a blink, since the row naming
+   it in the list below carries the urgency and two moving things would compete. */
+.column-head .column-unit.wants-answer {
+  border-color: var(--warn); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 30%, transparent);
+}
+.column-head .cname { font-weight: 600; white-space: nowrap; }
+/* **One statement in one weight.** The column's place in the file, its recorded name and the
+   word joining them to the answer are one sentence, so they are set as one: a gray abbreviated
+   half beside a bold black half reads as two things of unequal importance. */
+.column-head .colsay { white-space: nowrap; font-size: 0.95rem; }
+.column-plot { min-height: 132px; }
+/* The problem list sits under the lead and takes the whole row of it. */
+.column-lead .filelist { flex-basis: 100%; margin: 0.2rem 0 0; }
+
+/* The wing readings share the channel table's grid and want figures that line up. */
+.ends td.n { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.ends thead th:not(:first-child):not(:nth-child(2)) { text-align: right; }
+
+/* A trace whose residual still has shape in it: not a failure, so not the red cross a file
+   that would not parse gets, and not a tick either. */
+.filelist .warn .mark { color: var(--warn); font-weight: 700; }
+
+/* The order checkboxes on the fit step. `label` is a form grid everywhere else, so these
+   opt out of it: a checkbox and its symbol belong side by side, not in two columns. */
+.orders-row { display: flex; align-items: center; gap: 0.9rem; margin: 0.35rem 0; flex-wrap: wrap; }
+.orders-row > .name { min-width: 6rem; color: var(--muted); }
+.orders label { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0; cursor: pointer; }
+.orders input[type="checkbox"] { width: auto; height: auto; margin: 0; }
+
+/* One row per channel per file, grouped by file: the drift diagnosis is read across the three
+   channels of one file, so they have to be adjacent, and the comparison across files is the
+   set's own question and gets the plot below. */
+table.wings { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+table.wings th { text-align: left; font-weight: 600; color: var(--muted); font-size: 0.8rem;
+                 padding: 0.2rem 0.5rem; border-bottom: 1px solid var(--line); }
+table.wings td { padding: 0.22rem 0.5rem; }
+table.wings th.n, table.wings td.n { text-align: right; font-variant-numeric: tabular-nums; }
+table.wings tr.starts td { border-top: 1px solid var(--line); }
+table.wings tr.starts:first-child td { border-top: none; }
+table.wings .fname { white-space: nowrap; }
+table.wings .role { color: var(--muted); white-space: nowrap; }
+/* Not `.bar`, which is the progress bar's class and gave every tolerance a gray box. */
+table.wings .pm { color: var(--muted); font-size: 0.85em; }
+table.wings td.mark { width: 1.2rem; text-align: center; }
+/* The cell carries the mark as well as the row, so the eye lands on the number that earned it
+   rather than on the row it happened to be in. */
+table.wings td.warn { color: var(--warn); }
+table.wings td.bad { color: var(--bad); font-weight: 600; }
+table.wings tr:has(td.bad) td.mark { color: var(--bad); }
+table.wings tr:has(td.warn):not(:has(td.bad)) td.mark { color: var(--warn); }
+table.wings tr:not(:has(td.warn)):not(:has(td.bad)) td.mark { color: var(--good); }
+#set-readings .filelist { margin-top: 0.6rem; }
+
+/* The set readings name a role and then a reading, so their first column is a sentence rather
+   than a file name and 14rem wraps most of them. Sized to the content here, since the file
+   lists elsewhere want the narrow column that keeps their names in one place. */
+#set-readings .filelist li { grid-template-columns: 1.3rem minmax(0, auto) minmax(0, 1fr); }
+#set-readings .filelist .fname { white-space: nowrap; }
+
+/* An explanation that arrives when the pointer does. A native `title` waits about a second,
+   which is long enough that a reader has moved on before it appears. */
+table.wings td[data-why], table.wings th[data-why] { position: relative; cursor: help; }
+table.wings th[data-why] { text-decoration: underline dotted; text-underline-offset: 3px; }
+table.wings td[data-why]:hover::after, table.wings th[data-why]:hover::after {
+  content: attr(data-why); position: absolute; right: 0; top: 100%; z-index: 5;
+  width: 24rem; max-width: 60vw; text-align: left; white-space: normal;
+  background: var(--bg); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 5px; padding: 0.45rem 0.6rem; font-size: 0.86rem; line-height: 1.35;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+/* A second group of readings under the first, separated because they answer a different
+   question: the line above is about the power series, these are about the geometry. */
+#set-readings .filelist.apart { margin-top: 1rem; border-top: 2px solid var(--line);
+                                padding-top: 0.4rem; }
+
+/* phoeniks: the window sliders and the inline radio pair. */
+.sliders { margin-top: 0.4rem; }
+/* A slider is not a text field and must not take its height, border or ground. */
+.sliders input[type="range"] { width: 100%; height: auto; padding: 0; border: none;
+                               background: none; accent-color: var(--accent); }
+.note-row { grid-template-columns: 1fr; gap: 0.5rem; }
+.note-row .origin { display: inline; }
+.origin { color: var(--muted); font-style: italic; font-size: 0.8rem; }
+.origin button { height: auto; width: auto; margin-left: 0.5rem; padding: 0.1rem 0.5rem;
+                 font-size: 0.78rem; font-style: normal; }
+/* Which way a reading gets worse, shown only once it has something to say. A reading
+   that has not fired explains itself on hover instead, so a quiet column stays quiet. */
+.reading .worse { display: block; color: var(--muted); font-style: italic; }

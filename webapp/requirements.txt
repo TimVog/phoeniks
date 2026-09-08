@@ -1,0 +1,14 @@
+# Webapp-only dependencies. The phoeniks library does not depend on these.
+# The webapp is a consumer of the library, never the other way round.
+# phoeniks itself is expected on the path via an editable install of the parent
+# repo: run "pip install -e ." from the repo root.
+fastapi>=0.115
+uvicorn[standard]>=0.32
+
+# The native window. Not optional: the program is meant to ship as one executable
+# with its window toolkit inside it. "--no-window" stays as the way to run headless,
+# on a machine with no display, or in a test, not as a substitute for installing it.
+pywebview>=5.3
+
+# Build tooling, needed only to package the program, not to run it.
+# pyinstaller>=6.10

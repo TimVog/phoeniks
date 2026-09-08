@@ -1,0 +1,189 @@
+/* Load app.js against a stub page and actually run it.
+ *
+ * `node --check` parses and never runs, so it cannot see a handler that reads a
+ * payload key the server stopped sending, or a function that throws the first
+ * time it is called. This driver evaluates the real script with Plotly and the
+ * DOM stubbed, then feeds the real server payloads through the plot code and
+ * checks that what reaches Plotly is finite numbers rather than undefined.
+ *
+ *     node tests/js_smoke.js payloads.json
+ */
+
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const payloads = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const source = fs.readFileSync(path.join(__dirname, "..", "static", "app.js"), "utf8");
+
+const drawn = [];
+const relaidOut = [];
+let sandboxObserver = null;
+const resized = [];
+const sandbox = {
+  // Vue stays undefined, which is what keeps the mount guard from firing.
+  Plotly: {
+    react: function (target, traces, layout) {
+      drawn.push({ target: target, traces: traces, layout: layout });
+    },
+    relayout: function (target, update) {
+      relaidOut.push(update);
+    },
+    Plots: { resize: function (target) { resized.push(target.id); } },
+  },
+  // The plots read their colours from the stylesheet, so the stub answers with the
+  // names rather than values: what matters is that a colour comes from the theme and
+  // not from a literal buried in the drawing code.
+  ResizeObserver: function (callback) {
+    this.callback = callback;
+    this.watched = [];
+    this.observe = function (target) { this.watched.push(target.id); };
+    sandboxObserver = this;
+  },
+  window: { matchMedia: function () { return { addEventListener: function () {} }; } },
+  getComputedStyle: function () {
+    return { getPropertyValue: function (name) { return "var" + name; },
+             lineHeight: "20px", paddingTop: "8px", paddingBottom: "8px" };
+  },
+  document: {
+    // One element per id, so that the "bind the drag handler once" guard in
+    // timePlot is exercised rather than skipped.
+    _elements: {},
+    getElementById: function (id) {
+      if (id === "log") { return null; }   // no log box, so the script does not mount
+      if (!this._elements[id]) {
+        this._elements[id] = {
+          id: id, dataset: {}, offsetWidth: 0, handlers: {},
+          on: function (event, fn) { this.handlers[event] = fn; },
+          closest: function () { return { dataset: { step: "3" } }; },
+          scrollIntoView: function () {}, focus: function () {},
+          classList: { add: function () {}, remove: function () {} },
+        };
+      }
+      return this._elements[id];
+    },
+    querySelectorAll: function () { return []; },
+    querySelector: function () { return null; },
+  },
+  console: console,
+  setTimeout: setTimeout,
+  clearTimeout: clearTimeout,
+  fetch: function () { throw new Error("the smoke test must not reach the network"); },
+};
+
+// Top-level const is script-scoped in vm, so the script hands them back explicitly.
+// The script mounts itself when it finds its log box, so the stub page deliberately
+// has none: the tests drive the drawing directly rather than the whole page.
+const api = vm.runInNewContext(
+  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form});",
+  sandbox);
+
+const failures = [];
+function check(condition, message) {
+  if (!condition) { failures.push(message); }
+}
+
+function checkTraces(label, expected) {
+  const call = drawn[drawn.length - 1];
+  check(call !== undefined, label + ": nothing reached Plotly");
+  if (!call) { return; }
+  check(call.traces.length >= expected,
+        label + ": " + call.traces.length + " traces, expected at least " + expected);
+  call.traces.forEach(function (trace) {
+    const name = label + " trace " + (trace.name || "?");
+    check(Array.isArray(trace.x) && trace.x.length > 0, name + ": empty x");
+    check(Array.isArray(trace.y) && trace.y.length > 0, name + ": empty y");
+    check(trace.x.length === trace.y.length, name + ": x and y lengths differ");
+    const finite = trace.y.filter(function (v) { return typeof v === "number" && isFinite(v); });
+    check(finite.length > 0, name + ": no finite y values, a payload key probably moved");
+  });
+  const target = typeof call.target === "string" ? call.target : call.target.id;
+  console.log("  " + label + ": " + call.traces.length + " traces on #" + target +
+              ", " + call.traces.map(function (t) { return t.name || "unnamed"; }).join(", "));
+}
+
+const signalPlot = payloads.signal.plot;
+api.timePlot(signalPlot, signalPlot.window_ps, signalPlot.t_rolloff_ps);
+checkTraces("time domain", 3);
+
+const timeLayout = drawn[drawn.length - 1].layout;
+check(timeLayout.shapes.length >= 3, "time domain: overlay shapes missing");
+check(timeLayout.shapes.every(function (s) { return s.editable !== true; }),
+      "no shape may be editable: dragging a line gives corner handles and a rotation");
+check(timeLayout.dragmode === "zoom",
+      "a drag on the plot must always zoom, never edit: the window has its own sliders");
+
+const timeDiv = sandbox.document.getElementById("time-plot");
+check(Object.keys(timeDiv.handlers).length === 0,
+      "the plot must bind no interaction handlers, it is read and not edited");
+
+// Moving an edge redraws the overlay locally. Waiting for the round trip means
+// dragging, letting go, and only then finding out you overshot.
+const before = timeLayout.shapes.map(function (s) { return s.x0; });
+api.previewWindow([signalPlot.window_ps[0] - 4, signalPlot.window_ps[1] + 4],
+                  signalPlot.t_rolloff_ps);
+check(relaidOut.length === 1, "moving the window did not redraw the overlay on its own");
+if (relaidOut.length) {
+  const after = relaidOut[0].shapes.map(function (s) { return s.x0; });
+  check(after[0] !== before[0] && after[1] !== before[1],
+        "both window edges should have moved: " + JSON.stringify(after.slice(0, 2)));
+  check(after.length === before.length + 2,
+        "an overridden window has to keep the suggestion drawn beside it");
+}
+
+const moved = api.buildShapes(signalPlot, [-30, 30], 5);
+check(moved[0].x0 === -30 && moved[1].x0 === 30,
+      "buildShapes must honour the window it is given");
+
+// Every colour has to come from the stylesheet, so the plots follow the desktop's
+// theme like the rest of the program. A literal here is a plot that stays light
+// inside a dark window.
+const painted = JSON.stringify([timeLayout, drawn[0].traces, moved]);
+const literals = painted.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
+check(literals.length === 0,
+      "hard-coded colours in the drawing: " + JSON.stringify(literals.slice(0, 5)));
+check(painted.indexOf("var--ink") >= 0 && painted.indexOf("var--accent") >= 0,
+      "the drawing does not read its colours from the stylesheet");
+
+api.spectrumPlot(payloads.extraction.plot);
+checkTraces("spectrum", 2);
+check(drawn[drawn.length - 1].layout.grid.pattern === "coupled",
+      "spectrum: the frequency axis is not coupled between the panes");
+
+// The footer keeps one primary action in one place. A disabled "next" left standing
+// beside the run button is two things claiming to be what to do next.
+// Plotly draws at the size the box had when it drew, and `responsive` watches only
+// the window. Without an observer, dragging the log taller or revealing the spectrum
+// leaves an oversized drawing painting across the footer.
+api.mountPlotResize();
+check(sandboxObserver !== null, "no resize observer, so a plot never learns its box changed");
+if (sandboxObserver) {
+  check(sandboxObserver.watched.indexOf("time-plot") >= 0
+        && sandboxObserver.watched.indexOf("spectrum-plot") >= 0,
+        "both plots must be watched: " + JSON.stringify(sandboxObserver.watched));
+  const div = sandbox.document.getElementById("time-plot");
+  div.offsetParent = {};
+  sandboxObserver.callback([{ target: div }]);
+  check(resized.indexOf("time-plot") >= 0, "a box that changed size did not get redrawn");
+}
+
+api.goTo("signal");
+const prev = sandbox.document.getElementById("prev");
+const next = sandbox.document.getElementById("next");
+const run = sandbox.document.getElementById("run");
+check(prev.disabled === true, "back should be disabled on the first step");
+check(next.hidden !== true, "next should be offered anywhere but the last step");
+check(run.hidden === true, "the run button belongs to the last step only");
+
+api.goTo("extract");
+check(next.hidden === true, "next must be gone on the last step, not merely disabled");
+check(run.hidden === false, "the run button must appear on the last step");
+check(prev.disabled === false, "back should work once past the first step");
+
+if (failures.length) {
+  failures.forEach(function (f) { console.error("FAIL " + f); });
+  process.exit(1);
+}
+console.log("  js smoke ok, " + drawn.length + " plots drawn");

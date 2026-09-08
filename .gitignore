@@ -33,6 +33,9 @@ MANIFEST
 # PyInstaller
 *.manifest
 *.spec
+# The webapp's packaging description is written by hand and carries the build
+# decisions, so it is not the generated kind the rule above is for.
+!webapp/phoeniks.spec
 
 # Installer logs
 pip-log.txt

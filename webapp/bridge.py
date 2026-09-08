@@ -1,0 +1,36 @@
+"""What the page may ask the operating system for, and nothing else.
+
+Only the save dialog so far. A folder picker waits on the session folder, which is a
+data model question that is not settled, and a manual window waits on there being a
+manual to open.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+
+class Bridge:
+    """What the page may ask the operating system for, and nothing else.
+
+    Exposed to the page as `window.pywebview.api`. It exists for one thing a local web page
+    cannot do for itself: **a real save dialog**. A blob download works in a browser but the
+    OS webview opens the file inline instead of offering to save it, which is not what a
+    button labeled save should do.
+
+    **It returns the file's name and never its path.** The page has no use for the directory
+    a person chose, and the log the page keeps is written to be pasted into a message, so
+    letting a full path back into it would undo the scrubbing `jobs.scrub` does on the other
+    side.
+    """
+
+    def save_text(self, suggested: str, text: str) -> str | None:
+        import webview
+
+        window = webview.windows[0]
+        chosen = window.create_file_dialog(webview.SAVE_DIALOG, save_filename=suggested)
+        if not chosen:
+            return None
+        target = Path(chosen if isinstance(chosen, str) else chosen[0])
+        target.write_text(text, encoding="utf-8")
+        return target.name

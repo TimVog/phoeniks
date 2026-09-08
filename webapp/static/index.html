@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>phoeniks</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <!-- Vendored, never a CDN, so this runs on a machine with no network.
+       See static/vendor/README.md before debugging a plot that does not appear. -->
+  <script src="/static/vendor/plotly-basic.min.js"></script>
+</head>
+<body>
+
+<header>
+  <h1>phoeniks<span class="sub" id="which"></span></h1>
+  <span class="build" id="timing"></span>
+</header>
+
+<main>
+  <!-- The rail is the workflow and not the inputs. It says what the steps are and
+       which one you are on, and it stays put, so the shape of the task is always
+       visible. The readings live under it in what would be empty space, all of them
+       at once, so choosing a step can never close over a problem. -->
+  <nav class="rail" aria-label="steps">
+    <div class="steps">
+      <ol>
+        <li><button type="button" class="step is-on" data-step="signal">
+          <span class="num">1</span><span class="what">signal and echoes</span></button></li>
+        <li><button type="button" class="step" data-step="window">
+          <span class="num">2</span><span class="what">window and band</span></button></li>
+        <li><button type="button" class="step" data-step="thickness">
+          <span class="num">3</span><span class="what">thickness</span></button></li>
+        <li><button type="button" class="step" data-step="extract">
+          <span class="num">4</span><span class="what">extraction</span></button></li>
+      </ol>
+    </div>
+
+    <div class="readings">
+      <h3>checks</h3>
+      <ul id="check-list"></ul>
+    </div>
+  </nav>
+
+  <section class="canvas">
+    <div class="canvas-body">
+      <div id="error" hidden></div>
+
+      <section class="panel is-on" data-panel="signal">
+        <div class="split">
+          <div>
+            <fieldset>
+              <legend>measurement</legend>
+              <label><span class="name">sample</span><span class="var"></span>
+                <select id="file"></select><span class="unit"></span></label>
+            </fieldset>
+          </div>
+          <div>
+            <fieldset>
+              <legend>echo search</legend>
+              <label><span class="name">lowest index to look for</span>
+                <span class="var">n<sub>min</sub></span>
+                <input id="echo_n_min" value="1.3"><span class="unit"></span></label>
+              <label><span class="name">highest index to look for</span>
+                <span class="var">n<sub>max</sub></span>
+                <input id="echo_n_max" value="8.0"><span class="unit"></span></label>
+              <label><span class="name">reflections searched</span>
+                <span class="var">N</span>
+                <input id="max_echoes" value="5"><span class="unit"></span></label>
+            </fieldset>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" data-panel="window">
+        <div class="split">
+          <div>
+            <fieldset>
+              <legend>flat region</legend>
+              <label><span class="name">start</span><span class="var">t₀</span>
+                <input id="window_start_ps"><span class="unit">ps</span></label>
+              <label><span class="name">end</span><span class="var">t₁</span>
+                <input id="window_end_ps"><span class="unit">ps</span></label>
+              <div class="label note-row">
+                <span class="origin" id="window-origin"></span>
+                <button type="button" id="window-auto" hidden>use the suggestion</button></div>
+            </fieldset>
+          </div>
+          <div>
+            <fieldset>
+              <legend>band</legend>
+              <label><span class="name">roll-off</span><span class="var">t<sub>r</sub></span>
+                <input id="t_rolloff_ps" value="5.0"><span class="unit">ps</span></label>
+              <label><span class="name">low frequency floor</span><span class="var">f₀</span>
+                <input id="freq_low_floor_thz" value="0.2"><span class="unit">THz</span></label>
+            </fieldset>
+          </div>
+        </div>
+        <!-- Its own control, so a drag on the plot always means zoom. Always live: a
+             control that has to be unlocked before it answers looks broken. -->
+        <div class="sliders">
+          <label class="label"><span class="name">start</span><span class="var"></span>
+            <input type="range" id="window_start_slide"><span class="unit"></span></label>
+          <label class="label"><span class="name">end</span><span class="var"></span>
+            <input type="range" id="window_end_slide"><span class="unit"></span></label>
+        </div>
+      </section>
+
+      <section class="panel" data-panel="thickness">
+        <div class="split">
+          <div>
+            <fieldset>
+              <legend>where the thickness comes from</legend>
+              <div class="label pick">
+                <span class="name"><input type="radio" id="thickness_typed"
+                  name="thickness_source" value="typed" checked>
+                  <label for="thickness_typed">measured</label></span>
+                <span class="var">d</span>
+                <input id="thickness_mm">
+                <span class="unit">mm</span>
+              </div>
+              <div class="label pick">
+                <span class="name"><input type="radio" id="thickness_from_data"
+                  name="thickness_source" value="spectrum">
+                  <label for="thickness_from_data">from the data</label></span>
+                <span class="var"></span>
+                <select id="thickness_method">
+                  <option value="quasi_space">quasi_space</option>
+                </select>
+                <span class="unit"></span>
+              </div>
+              <div class="label note-row">
+                <span class="origin" id="thickness-origin"></span></div>
+            </fieldset>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" data-panel="extract">
+        <div class="split">
+          <div>
+            <fieldset>
+              <legend>optimizer</legend>
+              <label><span class="name">lowest index allowed</span>
+                <span class="var">n<sub>min</sub></span>
+                <input id="n_min" value="1.3"><span class="unit"></span></label>
+              <label><span class="name">highest index allowed</span>
+                <span class="var">n<sub>max</sub></span>
+                <input id="n_max" value="8.0"><span class="unit"></span></label>
+            </fieldset>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- The traces stay on screen through every step, because they are the thing
+         being reasoned about and not the property of one panel. -->
+    <div class="plots">
+      <div id="time-plot" class="plot"></div>
+      <div id="spectrum-plot" class="plot" hidden></div>
+    </div>
+
+    <!-- One footer for moving through the workflow, above the log, the same on
+         every step, so the next thing to do is always in the same place. -->
+    <div class="foot">
+      <button type="button" id="prev">back</button>
+      <span id="foot-where" class="where"></span>
+      <button type="button" id="stop" class="danger" disabled>cancel</button>
+      <button type="button" id="run" class="primary">extract n and alpha</button>
+      <button type="button" id="next" class="primary">next</button>
+    </div>
+
+    <!-- Drag to resize, and it is the border between the footer and the log rather
+         than an extra element pretending to be one. -->
+    <div class="grip" id="grip" role="separator" aria-orientation="horizontal"
+         title="drag to resize the log"></div>
+
+    <section class="console">
+      <div class="console-head">
+        <span class="label">log</span>
+        <button type="button" id="copy-log">copy</button>
+        <button type="button" id="save-log">save</button>
+        <button type="button" id="clear-log">clear</button>
+      </div>
+      <pre id="log"></pre>
+    </section>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
