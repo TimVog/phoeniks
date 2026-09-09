@@ -4,7 +4,23 @@
    needs exempting from the sizing the text fields take. Deleting a rule that looks unused is
    how each of those was discovered. `tests/test_frontdoor.py` checks them now. */
 
-/* A local application, so it follows the operating system's theme rather than choosing one. */
+/* A local application, so it follows the operating system's theme until the person says
+   otherwise. The pill in the masthead overrides it for as long as the window is open,
+   which arrives here as a data-theme attribute on the html element.
+
+   Nothing is remembered between runs, and that is what keeps this simple. A program that
+   restores a choice has to get it into the markup before the first paint or the page shows
+   white for a frame on its way to dark. A program that starts by following the desktop is
+   already right at the first paint, because the media query below is what painted it.
+
+   Three cases even so, and all three are needed. The middle one is the one that gets forgotten: a
+   machine set to dark, showing a page that has been pinned light. `color-scheme` is
+   declared in each of them rather than once at the top, because it is what the browser
+   paints its own furniture from, and a scrollbar down the side of the window is the
+   giveaway when that furniture disagrees with the page.
+
+   The dark values are written twice, which is what this costs in plain CSS.
+   `test_the_two_dark_palettes_agree` compares them, so the copies cannot drift. */
 :root {
   --bg: #fbfbfa; --panel: #ffffff; --ink: #1b1b1a; --muted: #6b6b66;
   --inert: #edece9;
@@ -17,12 +33,23 @@
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --bg: #17181a; --panel: #1f2124; --ink: #e8e8e5; --muted: #9a9a94;
     --inert: #2a2c30;
     --line: #33363a; --accent: #7fb0e0; --warn: #d9a45c; --bad: #e08585;
     --good: #7fc39a; --third: #a89bc4; --window: #d99b4e;
   }
+}
+/* Pinned light on a machine set to dark. No colour changes, the values above are already
+   the light ones, but the browser still has to be told or it dresses the window in dark. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #17181a; --panel: #1f2124; --ink: #e8e8e5; --muted: #9a9a94;
+  --inert: #2a2c30;
+  --line: #33363a; --accent: #7fb0e0; --warn: #d9a45c; --bad: #e08585;
+  --good: #7fc39a; --third: #a89bc4; --window: #d99b4e;
 }
 
 * { box-sizing: border-box; }
@@ -45,6 +72,62 @@ h1 { font-size: 1.05rem; font-weight: 600; margin: 0; letter-spacing: 0.02em; }
    The leading v is what stops a calendar version being read as today's date and the
    program as broken for showing the wrong one. */
 .build { color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+
+/* The day and night switch, at the right hand end of the masthead.
+ *
+ * A switch with a word beside it rather than an icon on its own. An icon alone carries
+ * the state in a shape and a colour and never says which way is on, and a moon by itself
+ * can be read as a command to sleep rather than as the name of a setting. The word is the
+ * name of the switch and does not change; `aria-checked` carries the state.
+ *
+ * Every colour here is the program's own palette. Nothing new was added for the pill: on
+ * the accent ground it is `--panel` that reads, in both themes, because the accent is dark
+ * on light and light on dark and the panel colour follows it in the opposite direction. */
+.toggle {
+  /* The masthead aligns its children on their text baselines, which for a pill means
+     the word hanging level and the track sitting low beside it. This one centres on
+     its own row instead. */
+  margin-left: auto; align-self: center; display: flex; align-items: center; gap: 8px;
+  border: 0; background: none; padding: 2px 0;
+  color: var(--ink); font: inherit; font-size: 12px; cursor: pointer;
+}
+.toggle .track {
+  position: relative; flex: none; width: 44px; height: 22px; border-radius: 999px;
+  background: var(--inert); border: 1px solid var(--line);
+  transition: background 120ms ease-out, border-color 120ms ease-out;
+}
+.toggle .knob {
+  position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--muted); transition: transform 120ms ease-out, background 120ms ease-out;
+}
+
+/* The crescent, drawn with an inset shadow pushed sideways so a sliver of the circle is
+   left unpainted. No SVG, no glyph, nothing that depends on a font being present.
+ *
+ * It marks the light state and offers the dark one, so it is drawn at the end the knob
+ * has not reached and taken away once the offer has been accepted. Hiding it is the
+ * whole of the checked-state rule: a ::after is a later box than the knob is a child, so
+ * left in place it would not slip behind the arriving knob, it would smear across it
+ * wherever the two inks differ.
+ *
+ * Hiding is also the only option at this size, which is worth knowing before anyone
+ * tries to keep it lit. Inside the track's 42px of padding box the knob covers 2 to 18
+ * at rest and 24 to 40 once it has travelled, so the strip no knob ever occupies is the
+ * travel less the knob width, 6px, against a moon of 11. No fixed position clears both
+ * states until the track is widened. `test_the_moon_is_shown_only_while_it_has_something
+ * _to_offer` keeps that arithmetic, so widening the track fails the test rather than
+ * quietly leaving a hide that no longer has a reason. */
+.toggle .track::after {
+  content: ""; position: absolute; right: 6px; top: 50%;
+  width: 11px; height: 11px; border-radius: 50%;
+  transform: translateY(-50%) rotate(-30deg);
+  box-shadow: inset 4px 0 0 0 var(--muted);
+}
+.toggle[aria-checked="true"] .track::after { display: none; }
+.toggle[aria-checked="true"] .track { background: var(--accent); border-color: var(--accent); }
+.toggle[aria-checked="true"] .knob { transform: translateX(22px); background: var(--panel); }
+.toggle:focus-visible { outline: none; }
+.toggle:focus-visible .track { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The header carries the program's name and nothing else. Readings outgrew a strip across the
    top the moment there was more than one of them; they live in the checks step now. */

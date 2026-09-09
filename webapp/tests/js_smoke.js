@@ -42,12 +42,21 @@ const sandbox = {
     this.observe = function (target) { this.watched.push(target.id); };
     sandboxObserver = this;
   },
-  window: { matchMedia: function () { return { addEventListener: function () {} }; } },
+  // The desktop's own preference, which the tests move to check the pill follows it.
+  window: {
+    matchMedia: function () {
+      return { matches: sandbox.osPrefersDark, addEventListener: function () {} };
+    },
+  },
+  osPrefersDark: false,
   getComputedStyle: function () {
     return { getPropertyValue: function (name) { return "var" + name; },
              lineHeight: "20px", paddingTop: "8px", paddingBottom: "8px" };
   },
   document: {
+    // The theme is one attribute on the html element and the stylesheet reads it,
+    // so the stub needs somewhere for it to be written.
+    documentElement: { dataset: {} },
     // One element per id, so that the "bind the drag handler once" guard in
     // timePlot is exercised rather than skipped.
     _elements: {},
@@ -55,7 +64,8 @@ const sandbox = {
       if (id === "log") { return null; }   // no log box, so the script does not mount
       if (!this._elements[id]) {
         this._elements[id] = {
-          id: id, dataset: {}, offsetWidth: 0, handlers: {},
+          id: id, dataset: {}, offsetWidth: 0, handlers: {}, attributes: {},
+          setAttribute: function (name, value) { this.attributes[name] = value; },
           on: function (event, fn) { this.handlers[event] = fn; },
           closest: function () { return { dataset: { step: "3" } }; },
           scrollIntoView: function () {}, focus: function () {},
@@ -77,7 +87,7 @@ const sandbox = {
 // The script mounts itself when it finds its log box, so the stub page deliberately
 // has none: the tests drive the drawing directly rather than the whole page.
 const api = vm.runInNewContext(
-  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form});",
+  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme});",
   sandbox);
 
 const failures = [];
@@ -181,6 +191,37 @@ api.goTo("extract");
 check(next.hidden === true, "next must be gone on the last step, not merely disabled");
 check(run.hidden === false, "the run button must appear on the last step");
 check(prev.disabled === false, "back should work once past the first step");
+
+// The theme switch. It follows the desktop until it is pressed, and then it is the
+// attribute that decides. Nothing is saved, so there is no load path to check: the
+// first paint is whatever the media query painted.
+sandbox.document.documentElement.dataset = {};
+sandbox.osPrefersDark = false;
+check(api.darkIsShowing() === false, "with a light desktop and no override, dark is not showing");
+sandbox.osPrefersDark = true;
+check(api.darkIsShowing() === true, "with a dark desktop and no override, dark is showing");
+
+api.applyTheme();
+const pill = sandbox.document.getElementById("theme-toggle");
+check(pill.attributes["aria-checked"] === "true",
+      "the pill has to start in the state the desktop is already in, not at its markup default");
+
+// Pressing it while the desktop is dark has to mean light, or the first press does
+// nothing visible and reads as a broken control.
+const beforeToggle = drawn.length;
+api.toggleTheme();
+check(sandbox.document.documentElement.dataset.theme === "light",
+      "the first press on a dark desktop must switch to light, got "
+      + JSON.stringify(sandbox.document.documentElement.dataset.theme));
+check(api.darkIsShowing() === false, "the override has to win over the desktop");
+check(pill.attributes["aria-checked"] === "false", "the pill did not follow the switch");
+check(drawn.length === beforeToggle + 2,
+      "both plots have to be redrawn: they took their colours when they were drawn and a "
+      + "changed variable does not reach a drawing that already exists");
+
+api.toggleTheme();
+check(sandbox.document.documentElement.dataset.theme === "dark", "the switch does not go back");
+check(pill.attributes["aria-checked"] === "true", "the pill did not follow the switch back");
 
 if (failures.length) {
   failures.forEach(function (f) { console.error("FAIL " + f); });

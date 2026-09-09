@@ -635,3 +635,147 @@ def test_inputs_that_are_not_text_fields_are_exempted(kind):
         "the generic input rule no longer sizes anything, so this guard is moot"
     assert re.search(rf'input\[type="{kind}"\]', STYLE), \
         f"an input of type {kind} is on screen with nothing exempting it from the field sizing"
+
+
+# --- the theme -------------------------------------------------------------
+# A display switch looks like the least consequential thing in the program, and the
+# ways it goes wrong are all quiet ones: a palette whose two halves drifted apart, a
+# page pinned light on a dark desktop that keeps the dark scrollbar, a decoration
+# buried under the part that moves. None of them raises anything.
+def _block(selector: str) -> str:
+    """The declarations of one rule, by exact selector."""
+    match = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", STYLE)
+    assert match, f"no rule for {selector!r}"
+    return match.group(1)
+
+
+def _px(block: str, prop: str) -> int:
+    match = re.search(rf"(?<![\w-]){prop}:\s*(-?\d+)px", block)
+    assert match, f"no {prop} in {block!r}"
+    return int(match.group(1))
+
+
+def _tokens(block: str) -> dict[str, str]:
+    return dict(re.findall(r"(--[\w-]+):\s*([^;]+);", block))
+
+
+def test_the_two_dark_palettes_agree():
+    """The dark values are written twice and have to stay the same twice.
+
+    Plain CSS cannot share declarations between a media query and an attribute rule,
+    so the dark palette appears once for "the desktop is dark" and once for "the
+    person asked for dark". Change a colour in one and the program becomes two
+    slightly different dark themes depending on how you arrived at it, which is not
+    something anyone would think to go looking for.
+    """
+    followed = re.search(
+        r'@media \(prefers-color-scheme: dark\) \{\s*'
+        r':root:not\(\[data-theme="light"\]\) \{([^}]*)\}', STYLE)
+    assert followed, "the dark media query no longer exempts a page overridden to light"
+    pinned = _block(':root[data-theme="dark"]')
+
+    assert _tokens(followed.group(1)) == _tokens(pinned), \
+        "the followed and the chosen dark palettes have drifted apart"
+    assert "color-scheme: dark" in followed.group(1) and "color-scheme: dark" in pinned, \
+        "a dark palette that does not say so leaves the browser dressing the window light"
+
+
+def test_a_page_overridden_to_light_still_tells_the_browser_so():
+    """The mirror case: a machine set to dark, showing a page switched to light.
+
+    No colour changes, so it is easy to conclude there is nothing to declare. The
+    browser paints the scrollbar and the form controls from `color-scheme`, and left
+    at the value that follows the desktop it dresses a light page in dark furniture.
+    """
+    assert "color-scheme: light" in _block(':root[data-theme="light"]')
+
+
+def test_the_moon_is_shown_only_while_it_has_something_to_offer():
+    """The crescent marks the light state, offers the dark one, and then goes away.
+
+    Two things are checked and the second is the one that will outlive whoever reads
+    this. First, that the moon is clear of the resting knob, so the offer is legible,
+    and that a rule takes it away once the offer has been accepted: a ::after is a later
+    box than the knob is a child, so without that rule it does not slip behind the
+    arriving knob, it smears across it.
+
+    Second, the arithmetic that makes hiding the only option rather than a preference.
+    The strip no knob ever occupies is the travel less the knob width, and a moon wider
+    than that strip cannot be placed anywhere that survives both states. Widen the track
+    and that stops being true, at which point keeping the moon lit becomes possible and
+    somebody should be made to notice rather than inheriting a hide with no reason left
+    behind it. So this fails on a wider track, deliberately.
+    """
+    track, knob = _block(".toggle .track"), _block(".toggle .knob")
+    moon = _block(".toggle .track::after")
+    checked = _block('.toggle[aria-checked="true"] .knob')
+
+    # Before any arithmetic about where it sits: that it is drawn at all. Finding the
+    # rule by its selector says nothing about whether the rule paints, and both of the
+    # declarations below are load-bearing in a way that leaves no trace when removed.
+    # A ::after without content generates no box, and this crescent has no background,
+    # only the offset inset shadow, so without either one there is simply no moon and
+    # every measurement below goes on passing.
+    assert re.search(r'content:\s*""', moon), \
+        "a ::after with no content generates no box, so there is nothing to position"
+    assert "box-shadow: inset" in moon, \
+        "the crescent is drawn entirely by the offset inset shadow, so without it the " \
+        "circle is invisible and the shape is gone rather than merely uncoloured"
+
+    inside = _px(track, "width") - 2 * _px(track, "border")   # the padding box
+    travel = int(re.search(r"translateX\((\d+)px\)", checked).group(1))
+    knob_off = (_px(knob, "left"), _px(knob, "left") + _px(knob, "width"))
+    knob_on = (knob_off[0] + travel, knob_off[1] + travel)
+    moon_at = (inside - _px(moon, "right") - _px(moon, "width"), inside - _px(moon, "right"))
+
+    assert knob_on[1] <= inside, \
+        f"the knob travels to {knob_on[1]} and the track is only {inside} wide inside"
+    assert moon_at[0] >= knob_off[1], \
+        f"the moon at {moon_at} is under the resting knob at {knob_off}, so the offer is hidden"
+    assert re.search(r'\.toggle\[aria-checked="true"\] \.track::after \{[^}]*display:\s*none',
+                     STYLE), \
+        "nothing takes the moon away once dark is on, so it smears across the arriving knob"
+
+    uncovered = travel - _px(knob, "width")
+    assert uncovered < _px(moon, "width"), (
+        f"the track now leaves {uncovered}px no knob covers, which fits the "
+        f"{_px(moon, 'width')}px moon. Hiding it is no longer forced, so decide whether "
+        "it should stay lit once dark is on rather than inheriting this rule")
+
+
+def test_the_pill_is_a_switch_and_says_so_in_a_word():
+    """A switch, announced as one, with its name in a word rather than in a shape.
+
+    role and aria-checked are what make this a switch to a screen reader rather than a
+    button that does something unnamed. The word beside it is the name of the setting
+    and does not change: a moon on its own never says which way is on, and among a
+    panel of controls it reads as an instruction to sleep.
+    """
+    pill = re.search(r"<button[^>]*id=\"theme-toggle\"[^>]*>(.*?)</button>", INDEX, re.S)
+    assert pill, "no theme pill in the masthead"
+    assert 'role="switch"' in pill.group(0) and "aria-checked=" in pill.group(0)
+    assert re.search(r">\s*Dark\s*<", pill.group(1)), "the switch has no word beside it"
+    assert 'setAttribute("aria-checked"' in APP_JS, "nothing keeps aria-checked true"
+    # Markup that is a switch in every respect except that pressing it does nothing.
+    # The smoke test calls the handler directly, which is the right way to test what the
+    # handler does and is blind to whether anything ever calls it.
+    assert re.search(r'\$\("theme-toggle"\)\.addEventListener\("click"', APP_JS), \
+        "the pill is bound to nothing, so it is a switch that cannot be switched"
+
+
+def test_the_theme_follows_the_desktop_until_it_is_overridden():
+    """Nothing is applied on load, and nothing is remembered after the window closes.
+
+    Both halves of that are what keep this free of the flash every restored theme has
+    to work around: a page that starts by following the desktop is already correct at
+    the first paint, because the media query is what painted it. Restoring a choice
+    from anywhere the script can reach means applying it after that paint, which is
+    the white frame on the way to dark. If this is ever to be remembered, the value
+    has to reach the markup before it is sent, not the script after.
+    """
+    assert "data-theme" not in INDEX, \
+        "the served markup pins a theme, so the page no longer starts by following the desktop"
+    assert not re.search(r'fetch\([^)]*theme', APP_JS), \
+        "the choice is being sent somewhere, which is persistence without the anti-flash half"
+    assert "prefers-color-scheme: dark" in APP_JS, \
+        "nothing asks the desktop what it wants, so the pill cannot start in the right state"

@@ -86,6 +86,7 @@ function theme() {
   return {
     ink: of("--ink"), muted: of("--muted"), line: of("--line"), accent: of("--accent"),
     good: of("--good"), bad: of("--bad"), warn: of("--warn"), third: of("--third"),
+    panel: of("--panel"),
   };
 }
 
@@ -103,6 +104,14 @@ function base(colors) {
     // decides, and there is one fewer thing to keep in step with the theme.
     paper_bgcolor: "rgba(0,0,0,0)",
     plot_bgcolor: "rgba(0,0,0,0)",
+    // Furniture Plotly draws for itself. Both of these take their colour from the
+    // paper when they are not told one, and the paper here is transparent, so both
+    // fall back to assuming white. The hover label is the one that bites: it is
+    // drawn only when someone hovers, so it is the last place anyone looks, and in
+    // a dark window it arrives as dark text on a pale box.
+    hoverlabel: { bgcolor: colors.panel, bordercolor: colors.line,
+                  font: { color: colors.ink } },
+    modebar: { color: colors.muted, activecolor: colors.accent, bgcolor: "rgba(0,0,0,0)" },
   };
 }
 
@@ -228,6 +237,39 @@ let lastSpectrum = null;
 function redrawForTheme() {
   if (lastTimePayload && lastWindow) timePlot(lastTimePayload, lastWindow[0], lastWindow[1]);
   if (lastSpectrum) spectrumPlot(lastSpectrum);
+}
+
+// ------------------------------------------------------------------------------ the theme
+/* Light or dark, and which of them is on screen.
+ *
+ * The choice is one attribute, `data-theme` on the html element, and the stylesheet
+ * reads it. Absent means the operating system decides, which is where the program
+ * starts, where it stays until the pill is pressed, and where the next run starts
+ * again: the override lasts as long as the window and is not written down anywhere.
+ *
+ * That is deliberate rather than unfinished. Nothing is applied here on load, so the
+ * first paint is whatever the desktop asked for and is already correct. A program that
+ * restored a saved choice would have to get it into the markup before that paint,
+ * because a page that renders light and corrects itself a frame later shows the white
+ * flash that a person who chooses dark is trying to get away from. */
+function darkIsShowing() {
+  const chosen = document.documentElement.dataset.theme;
+  if (chosen) return chosen === "dark";
+  const query = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+  return Boolean(query && query.matches);
+}
+
+function applyTheme() {
+  const button = $("theme-toggle");
+  if (button) button.setAttribute("aria-checked", String(darkIsShowing()));
+}
+
+function toggleTheme() {
+  document.documentElement.dataset.theme = darkIsShowing() ? "light" : "dark";
+  applyTheme();
+  // The plots took their colours from the stylesheet when they were drawn, and
+  // changing the variables does not reach a drawing that already exists.
+  redrawForTheme();
 }
 
 // ----------------------------------------------------------------------------- the checks
@@ -612,10 +654,21 @@ function mount() {
 
   mountGrip();
   mountPlotResize();
+  $("theme-toggle").addEventListener("click", toggleTheme);
+  applyTheme();
+
   const dark = window.matchMedia("(prefers-color-scheme: dark)");
   // addEventListener rather than the deprecated addListener, and guarded because a
   // stub page in the tests has neither.
-  if (dark && dark.addEventListener) dark.addEventListener("change", redrawForTheme);
+  if (dark && dark.addEventListener) {
+    dark.addEventListener("change", () => {
+      // Only while nothing is pinned. With a choice in force the stylesheet does not
+      // move when the desktop does, so neither the pill nor the plots should either.
+      if (document.documentElement.dataset.theme) return;
+      applyTheme();
+      redrawForTheme();
+    });
+  }
   goTo("signal");
   say("phoeniks ready");
   loadFiles().then(refresh);

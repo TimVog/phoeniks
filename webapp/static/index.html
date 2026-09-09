@@ -14,6 +14,13 @@
 <header>
   <h1>phoeniks<span class="sub" id="which"></span></h1>
   <span class="build" id="timing"></span>
+  <!-- A switch, so it is announced as one and reads as a setting rather than as an
+       action. The word is the name of the switch and stays put; aria-checked is the
+       state, and the script is what keeps it true. -->
+  <button type="button" id="theme-toggle" class="toggle" role="switch" aria-checked="false">
+    <span class="track"><span class="knob"></span></span>
+    <span>Dark</span>
+  </button>
 </header>
 
 <main>
