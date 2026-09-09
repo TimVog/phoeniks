@@ -5,9 +5,20 @@ repo_url: https://github.com/TimVog/phoeniks
 repo_name: TimVog/phoeniks
 edit_uri: edit/main/docs/
 
+# A page is "theory/path-enumeration.html", not "theory/path-enumeration/index.html".
+# The site is served from disk when the manual is opened from inside the app, and with
+# directory URLs the address of a page and the name of its file are two different
+# things, which any link registry would then have to know the rule for.
+use_directory_urls: false
+
 theme:
   name: material
   language: en
+  # The theme fetches Roboto from Google Fonts by default, which is a request to a
+  # third party on every page view and a request that simply hangs with no network.
+  # false falls back to the reader's system font stack. Vendoring the woff2 files is
+  # the other way to close it, at ten more binaries in the repository for a typeface.
+  font: false
   features:
     - navigation.sections
     - navigation.top
@@ -49,7 +60,10 @@ markdown_extensions:
       generic: true
   - tables
 
-# Arithmatex only rewrites the markup. Without this loader the equations stay as raw text.
+# Arithmatex only rewrites the markup, so without this loader the equations stay as raw
+# text. Vendored and pinned rather than fetched from a CDN: an unpinned third-party script
+# is a wart on a public site and a dead end on a machine with no network. The SVG build
+# is the one that keeps that promise, see the note in javascripts/mathjax.js.
 extra_javascript:
   - javascripts/mathjax.js
-  - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
+  - javascripts/tex-mml-svg.js
