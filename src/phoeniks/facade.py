@@ -1,18 +1,19 @@
-from .io.loader import load
-from .preprocessing.time_domain import cut_time
-from .preprocessing.interpolating import interpolate
-from .preprocessing.echo_analysis import analyze_echoes
-from .preprocessing.windowing import window
-from .preprocessing.freq_data import calculate_fft
-from .utils.analytical import get_initial_refractive_index
-from .extraction.optimization import optimize_refractive_index, OptimizationConfig
-from .thickness.extraction import extract_thickness
-from .types import ThicknessResult, THzData
-from .config import ExtractionConfig
-
 from dataclasses import replace
 
 import numpy as np
+
+from .config import ExtractionConfig
+from .extraction.optimization import OptimizationConfig, optimize_refractive_index
+from .io.loader import load
+from .preprocessing.echo_analysis import analyze_echoes
+from .preprocessing.freq_data import calculate_fft
+from .preprocessing.interpolating import interpolate
+from .preprocessing.time_domain import cut_time
+from .preprocessing.windowing import window
+from .thickness.extraction import extract_thickness
+from .types import ThicknessResult, THzData
+from .utils.analytical import get_initial_refractive_index
+
 
 def _run_window(data: THzData, cfg: ExtractionConfig) -> THzData:
     w = cfg.window
