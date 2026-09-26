@@ -37,6 +37,14 @@ def test_golden_anchor():
     assert lo / 1e12 == pytest.approx(0.20, abs=0.05)   # lower edge (0.2 THz floor)
 
 
+def test_auto_thickness():
+    time, ref, sam = _load()
+    result = phoeniks.extract((time, ref), (time, sam), thickness="auto", config=_cfg())
+    assert result.thickness.method == "quasi_space"
+    assert result.thickness.value * 1e6 == pytest.approx(1518.6, abs=2.0)
+    assert np.isfinite(result.n).any()
+
+
 def test_facade_equals_manual_pipeline():
     time, ref, sam = _load()
     cfg = _cfg()

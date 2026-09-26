@@ -10,6 +10,8 @@ from .thickness.extraction import extract_thickness
 from .types import ThicknessResult, THzData
 from .config import ExtractionConfig
 
+from dataclasses import replace
+
 import numpy as np
 
 def _run_window(data: THzData, cfg: ExtractionConfig) -> THzData:
@@ -31,11 +33,11 @@ def _apply_bandwidth(data: THzData, cfg: ExtractionConfig) -> None:
     elif b.freq_low_floor is not None and fr is not None and fr[0] < b.freq_low_floor:
         data.windowed.freq_range = (b.freq_low_floor, fr[1])
 
-def _set_thickness(data: THzData, thickness: float | str | None, cfg: ExtractionConfig) -> None:
+def _set_thickness(data: THzData, thickness: float | str | None, cfg: ExtractionConfig) -> THzData:
     if isinstance(thickness, (int, float)) and not isinstance(thickness, bool):
-        data.thickness = ThicknessResult(value=float(thickness), method="provided")
+        return replace(data, thickness=ThicknessResult(value=float(thickness), method="provided"))
     elif thickness == "auto":
-        extract_thickness(data, method=cfg.thickness.method)  # populates data.thickness
+        return extract_thickness(data, method=cfg.thickness.method)
     else:
         raise ValueError(f"thickness must be a float in metres or 'auto', got {thickness!r}.")
 
@@ -72,7 +74,7 @@ def extract(
 
     _apply_bandwidth(data, cfg)
 
-    _set_thickness(data, thickness, cfg)
+    data = _set_thickness(data, thickness, cfg)
 
     data = get_initial_refractive_index(data)
     data = optimize_refractive_index(data, config=_to_opt_config(cfg))
