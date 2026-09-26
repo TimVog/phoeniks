@@ -168,3 +168,4 @@ docs/_build/
 *.bak
 *.swp
 *.swo
+src/phoeniks/_version.py

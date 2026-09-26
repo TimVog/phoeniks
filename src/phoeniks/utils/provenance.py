@@ -1,109 +1,102 @@
 """Runtime provenance for stamping into output files.
 
-The study pipeline imports phoeniks from a live working tree (via a ``.pth``
-entry), so ``importlib.metadata.version()`` alone reports the *install-time*
-version while ``HEAD`` moves underneath it. To make a regenerated extraction
-self-documenting we therefore read the *live* git state of the package's own
-checkout, falling back to the installed metadata when phoeniks is a regular
-(non-checkout) install -- e.g. ``pip install phoeniks==X.Y.Z`` from PyPI.
+Which code produced a result is read from one of two sources, chosen by how phoeniks
+is installed, never as a fallback for the other:
 
-``dirty`` counts only *tracked* uncommitted changes (matching ``git describe
---dirty`` semantics); untracked files in the working tree do not flag dirty.
+- A development checkout (the package sits in its own git repository, as with an
+  editable install) asks git, because the code can change after installation.
+- Any other install (a wheel, a release zip, a frozen executable) reads the version
+  and commit hash that the build wrote into phoeniks/_version.py. It never calls git,
+  so an unrelated repository around the install cannot report its own hash.
+
+The version is a UTC release date such as 2026.9.30. Commits after a release read as
+2026.9.30.post3. Only tracked changes under src/phoeniks count as dirty.
 """
 
 from __future__ import annotations
 
 import subprocess
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _pkg_version
 from pathlib import Path
 from platform import python_version
 from typing import Any
 
-_PACKAGE_ROOT = Path(__file__).resolve().parent.parent  # .../src/phoeniks
+_PACKAGE_DIR = Path(__file__).resolve().parent.parent  # .../src/phoeniks
+_REPO_ROOT = _PACKAGE_DIR.parent.parent  # the checkout root, if this is one
 
 
 def _git(*args: str) -> str | None:
-    """Run ``git`` against phoeniks' own directory; ``None`` if unavailable."""
+    """Run git in the checkout root, None if git is missing or fails."""
     try:
-        result = subprocess.run(
-            ["git", "-C", str(_PACKAGE_ROOT), *args],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
+        result = subprocess.run(["git", "-C", str(_REPO_ROOT), *args],
+                                capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
         return None
-    if result.returncode != 0:
-        return None
-    return result.stdout.strip()
+    return result.stdout.strip() if result.returncode == 0 else None
 
 
-def _package_version() -> str:
-    """Installed package version, or the in-tree ``__version__`` as fallback."""
+def _in_checkout() -> bool:
+    toplevel = _git("rev-parse", "--show-toplevel")
+    return toplevel is not None and Path(toplevel).resolve() == _REPO_ROOT
+
+
+def _version_from_git() -> str:
+    # Same rule as the build: the last date-shaped tag, plus .postN for N commits since.
+    described = _git("describe", "--tags", "--long", "--match", "20[0-9][0-9].*")
+    if described is not None:
+        tag, count, _ = described.rsplit("-", 2)
+        return tag if count == "0" else f"{tag}.post{count}"
+    return f"0.0.post{_git('rev-list', '--count', 'HEAD') or 0}"
+
+
+def _from_git() -> tuple[str, str | None, bool]:
+    commit = _git("rev-parse", "--short", "HEAD")
+    changes = _git("status", "--porcelain", "--untracked-files=no", "--", str(_PACKAGE_DIR))
+    return _version_from_git(), commit, bool(changes)
+
+
+def _from_build() -> tuple[str, str | None, bool]:
     try:
-        return _pkg_version("phoeniks")
-    except PackageNotFoundError:
-        from phoeniks import __version__  # lazy: avoids import cycle at load
-
-        return __version__
+        from .._version import __commit__, __version__
+    except ImportError:
+        return "unknown", None, False
+    return __version__, __commit__, "+dirty" in __version__
 
 
 def _dependency_versions() -> dict[str, str]:
     """Versions of the numerical dependencies that influence the result."""
-    deps: dict[str, str] = {"python": python_version()}
-    for name in ("numpy", "scipy"):
-        try:
-            deps[name] = _pkg_version(name)
-        except PackageNotFoundError:
-            continue
-    return deps
+    import numpy
+    import scipy
+    import sympy
+
+    return {"python": python_version(), "numpy": numpy.__version__,
+            "scipy": scipy.__version__, "sympy": sympy.__version__}
+
+
+def package_version() -> str:
+    """The version of the running phoeniks, as provenance() reports it."""
+    return _from_git()[0] if _in_checkout() else _from_build()[0]
 
 
 def provenance() -> dict[str, Any]:
-    """Return phoeniks' version + git state for stamping into output files.
+    """Return phoeniks' version and commit for stamping into output files.
 
     Returns a dict with:
 
-    - ``version``      -- installed package version (``importlib.metadata``).
-    - ``commit``       -- short git hash if run from a checkout, else ``None``.
-    - ``dirty``        -- ``True``/``False`` for tracked uncommitted changes if
-      run from a checkout, else ``None``.
-    - ``describe``     -- ``git describe --tags --always --dirty`` if available,
-      else ``None`` (carries the nearest tag, e.g. ``paper-extraction-2026-02``).
-    - ``dependencies`` -- ``{"python": ..., "numpy": ..., "scipy": ...}``.
-    - ``summary``      -- one-line human/header string built from the above.
-
-    Examples
-    --------
-    >>> p = provenance()
-    >>> p["summary"]  # doctest: +SKIP
-    'phoeniks 1.0.0 (git 9bf5d42, clean)'
+    - version: release date such as 2026.9.30, with .postN after a release.
+    - commit: short git hash, None if it cannot be determined.
+    - dirty: True if tracked files under src/phoeniks differ from the commit.
+    - source: "git" in a development checkout, "build" in any other install.
+    - dependencies: {"python": ..., "numpy": ..., "scipy": ..., "sympy": ...}.
+    - summary: one line for file headers, e.g. "phoeniks 2026.9.30 (1a2b3c4-dirty)".
     """
-    version = _package_version()
-    commit = _git("rev-parse", "--short", "HEAD")
-
-    dirty: bool | None = None
-    describe: str | None = None
-    if commit is not None:
-        # --untracked-files=no: only tracked changes count as dirty
-        status = _git("status", "--porcelain", "--untracked-files=no")
-        dirty = bool(status)
-        describe = _git("describe", "--tags", "--always", "--dirty")
-
-    if commit is None:
-        summary = f"phoeniks {version} (installed; no git checkout)"
-    else:
-        summary = (
-            f"phoeniks {version} "
-            f"(git {commit}, {'dirty' if dirty else 'clean'})"
-        )
-
+    source = "git" if _in_checkout() else "build"
+    version, commit, dirty = _from_git() if source == "git" else _from_build()
+    summary = f"phoeniks {version} ({commit or 'unknown'}{'-dirty' if dirty else ''})"
     return {
         "version": version,
         "commit": commit,
         "dirty": dirty,
-        "describe": describe,
+        "source": source,
         "dependencies": _dependency_versions(),
         "summary": summary,
     }

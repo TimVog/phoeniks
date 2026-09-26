@@ -1,14 +1,14 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
 name = "phoeniks"
-version = "1.0.0"
+dynamic = ["version"]
 description = "THz Time-Domain Spectroscopy refractive index extraction"
 readme = "README.md"
 license = "GPL-3.0-or-later"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 authors = [
     { name = "Tim Vogel" },
 ]
@@ -25,17 +25,16 @@ classifiers = [
     "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Physics",
 ]
 dependencies = [
     "numpy>=2.4",
     "scipy>=1.17",
-    "tqdm>=4.67",
-    "h5py>=3.15",
-    "matplotlib>=3.10"
+    "sympy>=1.14",
+    "matplotlib>=3.10",
 ]
 # Development dependencies
 [project.optional-dependencies]
@@ -53,15 +52,31 @@ docs = [
 
 [project.urls]
 Homepage = "https://github.com/TimVog/phoeniks"
-Documentation = "https://timvog.github.io/phoeniks"
 Repository = "https://github.com/TimVog/phoeniks"
 Issues = "https://github.com/TimVog/phoeniks/issues"
+
+# The version comes from the git tag, a UTC release date such as 2026.9.30. Commits after
+# a tag read as .postN and uncommitted changes add +dirty, so neither passes as a release.
+# Only date-shaped tags count.
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.version.raw-options]
+version_scheme = "post-release"
+local_scheme = "dirty-tag"
+
+[tool.hatch.version.raw-options.scm.git]
+describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match", "20[0-9][0-9].*"]
+
+# hatch_build.py writes the version and commit hash into the package, so an install without
+# git still knows both.
+[tool.hatch.build.hooks.custom]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/phoeniks"]
 
 [tool.ruff]
-target-version = "py311"
+target-version = "py312"
 line-length = 100
 src = ["src", "tests"]
 
