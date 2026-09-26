@@ -4,7 +4,7 @@ import pytest
 import phoeniks
 from phoeniks.config import ExtractionConfig, OptimizeConfig, BandwidthConfig
 
-FIXTURE = Path(__file__).parent / "data" / "coc_id80.csv"
+FIXTURE = Path(__file__).parent / "data" / "polymer_sample.csv"
 
 
 def _load():

@@ -9,7 +9,7 @@ import phoeniks
 from phoeniks.config import BandwidthConfig, ExtractionConfig, OptimizeConfig
 from phoeniks.thickness.extraction import extract_thickness
 
-FIXTURE = Path(__file__).parent / "data" / "coc_id80.csv"
+FIXTURE = Path(__file__).parent / "data" / "polymer_sample.csv"
 
 
 def _load():
