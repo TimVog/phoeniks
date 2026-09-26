@@ -1,17 +1,43 @@
-from .io.loader import load
-from .extraction.optimization import optimize_refractive_index
+from .config import (
+    BandwidthConfig,
+    EchoConfig,
+    ExtractionConfig,
+    OptimizeConfig,
+    ThicknessConfig,
+    WindowConfig,
+)
 from .extraction.error_functions import duvillaret, zhou
+from .extraction.optimization import optimize_refractive_index
+from .facade import extract
+from .io.loader import load
+from .preprocessing.echo_analysis import analyze_echoes
+from .preprocessing.freq_data import calculate_fft
 from .preprocessing.interpolating import interpolate
 from .preprocessing.time_domain import cut_time
-from .preprocessing.echo_analysis import analyze_echoes
 from .preprocessing.windowing import window
-from .preprocessing.freq_data import calculate_fft
 from .utils.filtering import butter_filter
 from .utils.provenance import package_version, provenance
-from .facade import extract
-from .config import (ExtractionConfig, EchoConfig, WindowConfig,
-                     BandwidthConfig, OptimizeConfig, ThicknessConfig)
 
 __version__ = package_version()
 
-__all__ = ["__version__", "optimize_refractive_index", "duvillaret", "zhou", "butter_filter", "cut_time", "interpolate", "analyze_echoes", "window", "calculate_fft", "load", "provenance", "extract", "ExtractionConfig", "EchoConfig", "WindowConfig", "BandwidthConfig", "OptimizeConfig", "ThicknessConfig"]
+__all__ = [
+    "BandwidthConfig",
+    "EchoConfig",
+    "ExtractionConfig",
+    "OptimizeConfig",
+    "ThicknessConfig",
+    "WindowConfig",
+    "__version__",
+    "analyze_echoes",
+    "butter_filter",
+    "calculate_fft",
+    "cut_time",
+    "duvillaret",
+    "extract",
+    "interpolate",
+    "load",
+    "optimize_refractive_index",
+    "provenance",
+    "window",
+    "zhou",
+]
