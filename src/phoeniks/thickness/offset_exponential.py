@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 
 import numpy as np
 from scipy.optimize import minimize, differential_evolution, curve_fit
@@ -279,29 +280,8 @@ def oe_thickness(data: THzData,
         logger.info(f"Found solution with offset_exponential. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="offset_exponential")
-        # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
-        return THzData(
-            raw=data.raw,
-            cut=data.cut,
-            interpolated=data.interpolated,
-            echoes=data.echoes,
-            windowed=data.windowed,
-            thickness=thickness_result,
-            initial=data.initial,
-            optimized=data.optimized,
-        )
     else:
         logger.warning(f"Finding thickness with offset_exponential failed. "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="offset_exponential")
-        # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
-        return THzData(
-            raw=data.raw,
-            cut=data.cut,
-            interpolated=data.interpolated,
-            echoes=data.echoes,
-            windowed=data.windowed,
-            thickness=thickness_result,
-            initial=data.initial,
-            optimized=data.optimized,
-        )
+    return replace(data, thickness=thickness_result)

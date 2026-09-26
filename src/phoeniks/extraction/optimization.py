@@ -1,6 +1,6 @@
 import logging
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Callable
 import numpy as np
@@ -544,14 +544,4 @@ def optimize_refractive_index(
         optimization_algorithm=config.optimizer
     )
 
-    # TODO(replace-migration): collapse to `return replace(data, optimized=data_optimized)`
-    return THzData(
-        raw=data.raw,
-        cut=data.cut,
-        interpolated=data.interpolated,
-        echoes=data.echoes,
-        windowed=data.windowed,
-        thickness=data.thickness,
-        initial=data.initial,
-        optimized=data_optimized,
-    )
+    return replace(data, optimized=data_optimized)

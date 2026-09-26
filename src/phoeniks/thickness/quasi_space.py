@@ -461,16 +461,7 @@ def extract_thickness_quasi_space(
     except ValueError as exc:
         logger.warning(f"Physical constraints inconsistent, the sample is likely too thick for the "
                        f"recorded time window ({exc}). Returning NaN thickness.")
-        # TODO(replace-migration): collapse to `return replace(data, thickness=ThicknessResult(value=np.nan, method="quasi_space"))`
-        return THzData(raw=data.raw,
-                       cut=data.cut,
-                       interpolated=data.interpolated,
-                       echoes=data.echoes,
-                       windowed=data.windowed,
-                       thickness=ThicknessResult(value=np.nan, method="quasi_space"),
-                       initial=data.initial,
-                       optimized=data.optimized,
-                       )
+        return replace(data, thickness=ThicknessResult(value=np.nan, method="quasi_space"))
 
     # Step 3: Prepare frequency-domain data (skip DC, select band)
     magnitude = np.abs(H)
@@ -494,16 +485,7 @@ def extract_thickness_quasi_space(
     peak_quasi = _detect_fp_peak(quasi_time, windowed_spectrum, snr_threshold, neighbor_exclusion)
     if peak_quasi is None:
         logger.warning("Fabry-Pérot peak detection failed")
-        # TODO(replace-migration): collapse to `return replace(data, thickness=ThicknessResult(value=np.nan, method="quasi_space"))`
-        return THzData(raw=data.raw,
-                       cut=data.cut,
-                       interpolated=data.interpolated,
-                       echoes=data.echoes,
-                       windowed=data.windowed,
-                       thickness=ThicknessResult(value=np.nan, method="quasi_space"),
-                       initial=data.initial,
-                       optimized=data.optimized,
-                       )
+        return replace(data, thickness=ThicknessResult(value=np.nan, method="quasi_space"))
 
     # Step 8: Direct thickness from FSR and group delay
     d_final, n_g_mean = _direct_thickness(peak_quasi,
@@ -515,17 +497,7 @@ def extract_thickness_quasi_space(
 
     # Step 9: Build result
     thickness_result = ThicknessResult(value=d_final, method="quasi_space")
-    # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
-    return THzData(
-        raw=data.raw,
-        cut=data.cut,
-        interpolated=data.interpolated,
-        echoes=data.echoes,
-        windowed=data.windowed,
-        thickness=thickness_result,
-        initial=data.initial,
-        optimized=data.optimized,
-    )
+    return replace(data, thickness=thickness_result)
 
 
 def _qs_fp_peak(y: np.ndarray,
@@ -690,8 +662,8 @@ def qs_scheller(data: THzData,
             data_d = replace(data_sch, thickness=ThicknessResult(value=d_val, method="qs_scheller"))
             data_d = get_initial_refractive_index(data_d)
             # TODO(perf): optimize_refractive_index rebuilds the PathBuilder and re-runs sympy
-            # diff+lambdify on EVERY COBYLA trial-d (~15-60 rebuilds per search). oe_thickness avoids
-            # this by building H/dH ONCE with the parametric d_solve symbol and passing d as a runtime
+            # diff+lambdify on every COBYLA trial-d (~15-60 rebuilds per search). oe_thickness avoids
+            # this by building H/dH once with the parametric d_solve symbol and passing d as a runtime
             # arg. Refactor qs_scheller to the same build-once pattern (and reuse _optimize_nk_loop with
             # transfer_function_dn) to drop the per-trial-d symbolic cost. Not per-frequency (that is
             # already cached); milliseconds each, but free to remove.

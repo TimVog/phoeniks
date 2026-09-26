@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 
 import numpy as np
 from scipy.optimize import minimize, brentq
@@ -186,17 +187,7 @@ def tv_pathbuilder(
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_pathbuilder")
 
-    # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
-    return THzData(
-        raw=data.raw,
-        cut=data.cut,
-        interpolated=data.interpolated,
-        echoes=data.echoes,
-        windowed=data.windowed,
-        thickness=thickness_result,
-        initial=data.initial,
-        optimized=data.optimized,
-    )
+    return replace(data, thickness=thickness_result)
 
 
 def _dorney_initialize_nk(time: np.ndarray,
@@ -464,32 +455,11 @@ def tv_dorney(data: THzData,
         logger.info(f"Found solution with tv_dorney. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_dorney")
-        # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
-        return THzData(
-            raw=data.raw,
-            cut=data.cut,
-            interpolated=data.interpolated,
-            echoes=data.echoes,
-            windowed=data.windowed,
-            thickness=thickness_result,
-            initial=data.initial,
-            optimized=data.optimized,
-        )
     else:
         logger.warning(f"Finding thickness with tv_dorney failed. "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_dorney")
-        # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
-        return THzData(
-            raw=data.raw,
-            cut=data.cut,
-            interpolated=data.interpolated,
-            echoes=data.echoes,
-            windowed=data.windowed,
-            thickness=thickness_result,
-            initial=data.initial,
-            optimized=data.optimized,
-        )
+    return replace(data, thickness=thickness_result)
 
 
 def _goumarre_extract_nk_single(omega: float,
@@ -721,29 +691,8 @@ def tv_goumarre(data: THzData,
         logger.info(f"Found solution with tv_goumarre. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_goumarre")
-        # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
-        return THzData(
-            raw=data.raw,
-            cut=data.cut,
-            interpolated=data.interpolated,
-            echoes=data.echoes,
-            windowed=data.windowed,
-            thickness=thickness_result,
-            initial=data.initial,
-            optimized=data.optimized,
-        )
     else:
         logger.warning(f"Finding thickness with tv_goumarre failed. "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_goumarre")
-        # TODO(replace-migration): collapse to `return replace(data, thickness=thickness_result)`
-        return THzData(
-            raw=data.raw,
-            cut=data.cut,
-            interpolated=data.interpolated,
-            echoes=data.echoes,
-            windowed=data.windowed,
-            thickness=thickness_result,
-            initial=data.initial,
-            optimized=data.optimized,
-        )
+    return replace(data, thickness=thickness_result)
