@@ -1,8 +1,9 @@
 import logging
+from dataclasses import replace
 
 import numpy as np
 
-from phoeniks.types import THzData, ThicknessResult
+from ..types import ThicknessResult, THzData
 from .quasi_space import extract_thickness_quasi_space
 
 logger = logging.getLogger(__name__)
@@ -45,18 +46,8 @@ def extract_thickness(data: THzData,
             if float(manual_thickness) <= 0:
                 raise ValueError("'manual_thickness' must be larger than 0.")
             else:
-                data_thickness = ThicknessResult(value=float(manual_thickness), method = "manual")
-                # TODO(replace-migration): use `replace(data, thickness=data_thickness)`.
-                # NOTE: this hand-rebuild currently DROPS `echoes` (silent-field-drop bug); replace() fixes it.
-                data = THzData(raw=data.raw,
-                               cut=data.cut,
-                               interpolated=data.interpolated,
-                               windowed=data.windowed,
-                               thickness=data_thickness,
-                               initial=data.initial,
-                               optimized=data.optimized,
-                               )
-                return data
+                data_thickness = ThicknessResult(value=float(manual_thickness), method="manual")
+                return replace(data, thickness=data_thickness)
         else:
             raise ValueError("'manual_thickness' must be convertible to a float.")
     if method == "manual" and manual_thickness is None:
@@ -64,8 +55,11 @@ def extract_thickness(data: THzData,
     if method=="quasi_space":
         return extract_thickness_quasi_space(data, **kwargs)
     elif method=="total_variation":
-        # TODO: Implement all total_variation methods
-        return tv_analytical(data, **kwargs)
+        raise NotImplementedError(
+            "'total_variation' is not wired into this wrapper yet. Call one of "
+            "tv_pathbuilder, tv_dorney or tv_goumarre in "
+            "phoeniks.thickness.total_variation directly."
+        )
     elif method=="auto":
         result = extract_thickness_quasi_space(data, **kwargs)
         if np.isnan(result.thickness.value):

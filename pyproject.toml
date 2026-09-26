@@ -81,6 +81,12 @@ ignore = [
     "E501",   # line too long (handled by formatter)
     "B008",   # function call in default argument
     "SIM108", # ternary operator (not always clearer)
+    # Physics keeps its own capitalisation and this code follows it: H is the
+    # transfer function, E a field, T a transmission. The naming rules fight that
+    # convention on every line it appears.
+    "N802",   # function name should be lowercase
+    "N803",   # argument name should be lowercase
+    "N806",   # variable in function should be lowercase
 ]
 
 [tool.ruff.lint.isort]
