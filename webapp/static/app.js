@@ -287,7 +287,7 @@ function drawChecks() {
       const item = document.createElement("li");
       const button = document.createElement("button");
       button.type = "button";
-      button.className = `reading ${STATE_CLASS[r.state] || "absent"}`.trim();
+      button.className = `reading ${STATE_CLASS[r.state] ?? "absent"}`.trim();
       if (r.worse) button.title = `Worse with ${r.worse}`;
       button.disabled = !r.field;
       if (r.field) {

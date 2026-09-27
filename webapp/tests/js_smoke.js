@@ -76,6 +76,14 @@ const sandbox = {
     },
     querySelectorAll: function () { return []; },
     querySelector: function () { return null; },
+    // Enough of an element for the checks list to be built and read back.
+    createElement: function (tag) {
+      return {
+        tag: tag, children: [], className: "", textContent: "", handlers: {},
+        append: function () { this.children.push.apply(this.children, arguments); },
+        addEventListener: function (event, fn) { this.handlers[event] = fn; },
+      };
+    },
   },
   console: console,
   setTimeout: setTimeout,
@@ -87,7 +95,7 @@ const sandbox = {
 // The script mounts itself when it finds its log box, so the stub page deliberately
 // has none: the tests drive the drawing directly rather than the whole page.
 const api = vm.runInNewContext(
-  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme});",
+  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme, drawChecks, readings});",
   sandbox);
 
 const failures = [];
@@ -222,6 +230,32 @@ check(drawn.length === beforeToggle + 2,
 api.toggleTheme();
 check(sandbox.document.documentElement.dataset.theme === "dark", "the switch does not go back");
 check(pill.attributes["aria-checked"] === "true", "the pill did not follow the switch back");
+
+// Each state has to reach the stylesheet as its own class. "ok" once mapped to an empty
+// string, and a "|| fallback" turned that into "absent", so every passing check was drawn
+// in the gray of a reading nobody can judge.
+const list = sandbox.document.getElementById("check-list");
+list.append = function () { this.children.push.apply(this.children, arguments); };
+function drawnClasses() {
+  list.children = [];
+  api.drawChecks();
+  return list.children.map(function (item) { return item.children[0].className; });
+}
+api.readings.signal = payloads.signal.readings;
+api.readings.window = []; api.readings.thickness = []; api.readings.extract = [];
+const fromServer = drawnClasses();
+check(fromServer.length === payloads.signal.readings.length, "not every reading was drawn");
+payloads.signal.readings.forEach(function (r, i) {
+  if (r.state === "ok") {
+    check(fromServer[i] === "reading", "an ok reading was drawn as " + JSON.stringify(fromServer[i]));
+  }
+});
+api.readings.signal = ["ok", "warn", "bad", "unknown"].map(function (state) {
+  return { label: state, value: "", state: state, field: null };
+});
+check(JSON.stringify(drawnClasses()) ===
+      JSON.stringify(["reading", "reading warn", "reading error", "reading absent"]),
+      "states map to the wrong classes: " + JSON.stringify(drawnClasses()));
 
 if (failures.length) {
   failures.forEach(function (f) { console.error("FAIL " + f); });
