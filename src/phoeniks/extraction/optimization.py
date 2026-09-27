@@ -1,17 +1,17 @@
 import logging
-
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
-from typing import Callable
+
 import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.constants import c
-from scipy.optimize import minimize, differential_evolution
+from scipy.optimize import differential_evolution, minimize
 
-from ..types import THzData, OptimizedResult, LayerStack, Layer
-from .error_functions import duvillaret, zhou, duvillaret_grad
-from .path_builder import PathBuilder, PathBuilderConfig
+from ..types import Layer, LayerStack, OptimizedResult, THzData
 from ..utils.validation import validate_layer_stack
+from .error_functions import duvillaret, duvillaret_grad, zhou
+from .path_builder import PathBuilder, PathBuilderConfig
 
 logger = logging.getLogger(__name__)
 

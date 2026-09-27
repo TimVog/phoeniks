@@ -3,7 +3,7 @@ import logging
 import numpy as np
 from matplotlib.ticker import EngFormatter
 
-from ..types import THzData, InterpolatedData
+from ..types import InterpolatedData, THzData
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +67,7 @@ def _ref_spectrum_fwhm(frequency: np.ndarray, ref_spectrum: np.ndarray
 def _detect_snr_band(frequency: np.ndarray, ref_spectrum: np.ndarray,
                      sam_spectrum: np.ndarray, snr_min: float = 3.0
                      ) -> tuple[float | None, float | None]:
-    """SNR-based bandwidth: |S_sam| > snr_min × noise floor.
+    """SNR-based bandwidth: |S_sam| > snr_min * noise floor.
 
     Noise floor = max(|S_ref|) in [f_max/2, f_max]. This upper half of the
     spectrum is guaranteed to be well above the Nyquist limit of any THz-TDS
@@ -96,7 +96,7 @@ def _detect_gd_smoothness(frequency: np.ndarray,
       - Signal calibration: FWHM of |S_ref| → guaranteed good signal
       - Noise calibration:  [f_max/2, f_max]  → guaranteed noise
 
-    Threshold = geometric mean: sqrt(STD_signal × STD_noise).
+    Threshold = geometric mean: sqrt(STD_signal * STD_noise).
     No arbitrary weighting — on a log scale this is exactly the midpoint.
 
     Window size adapts to sample thickness via the time delay between ref
@@ -160,7 +160,7 @@ def _detect_frequency_band(
 
     A) GD smoothness — local STD of group delay must stay below a threshold
        calibrated from the signal (FWHM) and noise ([f_max/2, f_max]) regions.
-    B) SNR floor — sample amplitude must exceed snr_min × noise floor.
+    B) SNR floor — sample amplitude must exceed snr_min * noise floor.
 
     The intersection A ∩ B is used. If it is narrower than the ref spectrum
     FWHM (indicating a likely failure of the GD criterion), falls back to

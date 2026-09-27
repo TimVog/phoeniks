@@ -1,5 +1,5 @@
-from dataclasses import dataclass, field, asdict
 import tomllib
+from dataclasses import asdict, dataclass, field
 
 _TUPLE_KEYS = {"n_bounds", "k_bounds", "freq_range"}  # the fields stored as tuples. Keep in sync with every tuple-typed field below
 

@@ -1,5 +1,5 @@
-import sympy as sp
 import numpy as np
+import sympy as sp
 from scipy.constants import c as c_0
 
 # Symbol registry to ensure consistent symbol objects across the module

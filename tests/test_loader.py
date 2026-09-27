@@ -4,6 +4,7 @@ import pytest
 from phoeniks.io.loader import load
 from phoeniks.types import THzData
 
+
 def test_load_with_valid_arrays():
     # Arrange - set up inputs
     reference_light_time = np.arange(0,10, 1)

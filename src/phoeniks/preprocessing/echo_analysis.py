@@ -7,8 +7,8 @@ from scipy.interpolate import CubicSpline
 from scipy.optimize import minimize
 from scipy.signal import hilbert
 
-from ..types import THzData, EchoAnalysisResult, EchoAnalysisDebug
-from ..utils.signal import measure_pulse_width, find_time_delay
+from ..types import EchoAnalysisDebug, EchoAnalysisResult, THzData
+from ..utils.signal import find_time_delay, measure_pulse_width
 
 logger = logging.getLogger(__name__)
 

@@ -1,12 +1,12 @@
-from .config import ExtractionConfig
-from .utils.provenance import provenance
-
+import csv
 from dataclasses import dataclass
-from typing import Literal
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
-import csv
+
+from .config import ExtractionConfig
+from .utils.provenance import provenance
 
 
 @dataclass

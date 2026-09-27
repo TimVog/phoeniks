@@ -2,14 +2,13 @@ import logging
 from dataclasses import replace
 
 import numpy as np
-from scipy.optimize import minimize, differential_evolution, curve_fit
 from matplotlib.ticker import EngFormatter
+from scipy.optimize import curve_fit, differential_evolution, minimize
 
-
-from ..types import THzData, ThicknessResult, Layer, LayerStack
-from ..utils.analytical import get_initial_refractive_index
-from ..extraction.optimization import _optimize_nk_loop, OptimizationConfig
+from ..extraction.optimization import OptimizationConfig, _optimize_nk_loop
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
+from ..types import Layer, LayerStack, ThicknessResult, THzData
+from ..utils.analytical import get_initial_refractive_index
 from .bounds import compute_search_bounds
 
 logger = logging.getLogger(__name__)

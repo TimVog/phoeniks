@@ -1,8 +1,10 @@
 from pathlib import Path
+
 import numpy as np
 import pytest
+
 import phoeniks
-from phoeniks.config import ExtractionConfig, OptimizeConfig, BandwidthConfig
+from phoeniks.config import BandwidthConfig, ExtractionConfig, OptimizeConfig
 
 FIXTURE = Path(__file__).parent / "data" / "polymer_sample.csv"
 
@@ -50,15 +52,15 @@ def test_facade_equals_manual_pipeline():
     cfg = _cfg()
     facade = phoeniks.extract((time, ref), (time, sam), thickness=1.518e-3, config=cfg)
 
+    from phoeniks.extraction.optimization import OptimizationConfig, optimize_refractive_index
     from phoeniks.io.loader import load
-    from phoeniks.preprocessing.time_domain import cut_time
-    from phoeniks.preprocessing.interpolating import interpolate
     from phoeniks.preprocessing.echo_analysis import analyze_echoes
-    from phoeniks.preprocessing.windowing import window
     from phoeniks.preprocessing.freq_data import calculate_fft
-    from phoeniks.utils.analytical import get_initial_refractive_index
-    from phoeniks.extraction.optimization import optimize_refractive_index, OptimizationConfig
+    from phoeniks.preprocessing.interpolating import interpolate
+    from phoeniks.preprocessing.time_domain import cut_time
+    from phoeniks.preprocessing.windowing import window
     from phoeniks.types import ThicknessResult
+    from phoeniks.utils.analytical import get_initial_refractive_index
     d = load(time, ref, time, sam)
     d = cut_time(d)
     d = interpolate(d)

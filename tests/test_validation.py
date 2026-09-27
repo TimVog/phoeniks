@@ -1,11 +1,11 @@
-import pytest
 import numpy as np
 
-from phoeniks.types import Layer, LayerStack
-from phoeniks.utils.validation import validate_layer_stack
+from phoeniks.io.loader import load
 from phoeniks.preprocessing.interpolating import interpolate
 from phoeniks.preprocessing.time_domain import cut_time
-from phoeniks.io.loader import load
+from phoeniks.types import Layer, LayerStack
+from phoeniks.utils.validation import validate_layer_stack
+
 
 class TestValidateLayerStack:
     """Tests for validate_layer_stack function."""

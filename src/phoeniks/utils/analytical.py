@@ -4,7 +4,7 @@ import numpy as np
 from scipy.constants import c
 from scipy.optimize import minimize
 
-from phoeniks.types import THzData, InitialResult
+from phoeniks.types import InitialResult, THzData
 
 logger = logging.getLogger(__name__)
 

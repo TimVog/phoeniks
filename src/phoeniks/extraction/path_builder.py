@@ -1,14 +1,14 @@
 import logging
-
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 from itertools import combinations_with_replacement
 from math import comb
-import sympy as sp
+
 import numpy as np
+import sympy as sp
 
 from ..types import LayerStack, THzData
-from .path_elements import PathElement, Transmission, Reflection, Propagation, _get_symbol, c_0
+from .path_elements import PathElement, Propagation, Reflection, Transmission, _get_symbol, c_0
 
 logger = logging.getLogger(__name__)
 

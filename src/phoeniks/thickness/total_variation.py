@@ -2,15 +2,15 @@ import logging
 from dataclasses import replace
 
 import numpy as np
-from scipy.optimize import minimize, brentq
-from scipy.constants import c
 from matplotlib.ticker import EngFormatter
+from scipy.constants import c
+from scipy.optimize import brentq, minimize
 
-from ..types import THzData, ThicknessResult, LayerStack, Layer
+from ..extraction.optimization import OptimizationConfig, _optimize_nk_loop
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
-from ..extraction.optimization import _optimize_nk_loop, OptimizationConfig
-from ..utils.signal import find_time_delay
+from ..types import Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
+from ..utils.signal import find_time_delay
 from .bounds import compute_search_bounds
 
 logger = logging.getLogger(__name__)
@@ -544,13 +544,13 @@ def _goumarre_extract_nk_single(omega: float,
     try:
         n_solution, search_result = brentq(delta_phi, n_min, n_max, xtol=1e-10, full_output=True)
     except ValueError:
-        logger.debug(f"Root-find failed.")
+        logger.debug("Root-find failed.")
         return np.nan, np.nan
     if search_result.converged:
         logger.debug(f"Root-find successful, found n={n_solution}")
     else:
         # brentq failed - function doesn't change sign in interval
-        logger.debug(f"Root-find failed.")
+        logger.debug("Root-find failed.")
         return np.nan, np.nan
 
     # 5. Back-calculate k (Eq. 18)

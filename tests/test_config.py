@@ -1,5 +1,13 @@
 import pytest
-from phoeniks.config import ExtractionConfig, OptimizeConfig, WindowConfig, BandwidthConfig, EchoConfig, ThicknessConfig
+
+from phoeniks.config import (
+    BandwidthConfig,
+    EchoConfig,
+    ExtractionConfig,
+    OptimizeConfig,
+    ThicknessConfig,
+    WindowConfig,
+)
 
 
 def test_default_round_trip():

@@ -5,13 +5,12 @@ must emit exactly count_paths(n_layers, max_echoes) paths, each one only once. A
 version reached the same path through several insertion orders and summed it twice, which
 biased the transfer function without changing its shape.
 """
-from phoeniks.types import Layer, LayerStack
-from phoeniks.extraction.path_builder import (PathBuilder, PathBuilderConfig,
-                                              count_paths, _path_key)
-
 import numpy as np
 import pytest
 from scipy.constants import c as c_0
+
+from phoeniks.extraction.path_builder import PathBuilder, PathBuilderConfig, _path_key, count_paths
+from phoeniks.types import Layer, LayerStack
 
 
 def _stack(n_values, thickness=1e-3):

@@ -1,10 +1,17 @@
-from phoeniks.types import THzData, TimeDomainData, InterpolatedData, OptimizedResult, ThicknessResult
-from phoeniks.config import ExtractionConfig, OptimizeConfig
-
-import pytest
-import numpy as np
 import csv
 from pathlib import Path
+
+import numpy as np
+import pytest
+
+from phoeniks.config import ExtractionConfig, OptimizeConfig
+from phoeniks.types import (
+    InterpolatedData,
+    OptimizedResult,
+    ThicknessResult,
+    THzData,
+    TimeDomainData,
+)
 
 
 def _make_full():

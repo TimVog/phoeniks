@@ -1,7 +1,8 @@
 import logging
 
 import numpy as np
-from ..types import THzData, LayerStack
+
+from ..types import LayerStack, THzData
 
 logger = logging.getLogger(__name__)
 

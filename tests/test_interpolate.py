@@ -1,12 +1,12 @@
 import numpy as np
 import pytest
-from matplotlib.ticker import EngFormatter
 from scipy.interpolate import interp1d
 
+from phoeniks.io.loader import load
 from phoeniks.preprocessing.interpolating import interpolate
 from phoeniks.preprocessing.time_domain import cut_time
-from phoeniks.io.loader import load
-from phoeniks.types import THzData, InterpolatedData
+from phoeniks.types import InterpolatedData, THzData
+
 
 def test_interpolate_with_valid_arrays():
     reference_light_time = np.linspace(0,15e-12, 128)

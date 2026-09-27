@@ -5,8 +5,8 @@ from matplotlib.ticker import EngFormatter
 from scipy.signal import get_window
 
 from ..types import InterpolatedData, THzData
-from .echo_analysis import analyze_echoes
 from ..utils.signal import find_time_delay
+from .echo_analysis import analyze_echoes
 
 logger = logging.getLogger(__name__)
 

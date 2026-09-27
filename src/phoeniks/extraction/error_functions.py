@@ -1,5 +1,6 @@
 import numpy as np
 
+
 def duvillaret(H_meas: complex, H_model: complex) -> float:
     """Log-amplitude + wrapped phase, L2 norm.
 

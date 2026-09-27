@@ -1,9 +1,10 @@
 import numpy as np
 import pytest
 
-from phoeniks.preprocessing.time_domain import cut_time
 from phoeniks.io.loader import load
+from phoeniks.preprocessing.time_domain import cut_time
 from phoeniks.types import THzData
+
 
 def test_cut_time_with_valid_arrays():
     reference_light_time = np.linspace(0,15e-12, 1024)

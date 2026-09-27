@@ -1,4 +1,4 @@
-from .optimization import optimize_refractive_index
 from .error_functions import duvillaret, zhou
+from .optimization import optimize_refractive_index
 
-__all__ = ["optimize_refractive_index", "duvillaret", "zhou"]
+__all__ = ["duvillaret", "optimize_refractive_index", "zhou"]
