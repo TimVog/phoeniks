@@ -169,3 +169,9 @@ docs/_build/
 *.swp
 *.swo
 src/phoeniks/_version.py
+
+# Local test examples, not published (the COC example is the public one)
+webapp/sample_data/PE-300_ID_44.csv
+webapp/sample_data/PEEK_ID_96.csv
+webapp/sample_data/pe300/
+webapp/sample_data/peek/

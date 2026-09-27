@@ -1,5 +1,8 @@
-# COC (Topas 6017 S04), sample, mean of 3746 corrected traces
-time [s],amplitude
+# material = COC
+# grade = Topas 6017 S04
+# role = sample
+# averaged_traces = 3746
+# columns = time (s), amplitude (a.u.)
 -7.48945303298659e-11,1.770053223181422e-07
 -7.48611969739959e-11,-2.6822625652784985e-07
 -7.48278636181259e-11,6.142231021379033e-08
