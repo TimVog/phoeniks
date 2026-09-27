@@ -1,0 +1,271 @@
+"""Read time traces from text files in columns, strictly and without guessing.
+
+The reader behind every way into phoeniks that starts from a file, the GUI included, so a
+script reads a file exactly as the screen did. It is strict on purpose: anything it cannot
+read unambiguously is refused with the line that caused it, and being lenient (a decimal
+comma, a unit suggested from the numbers) is the job of whatever sits in front of it.
+
+A file is optional "#" header lines, optional non-numeric lines such as a column-name row,
+then a block of numbers:
+
+    # material = COC
+    # role = reference
+    # columns = time (s), amplitude (a.u.)
+    -7.48945303298659e-11,-2.393401668385997e-07
+    ...
+
+Rules:
+
+- Files are UTF-8. A byte-order mark at the start is ignored.
+- The decimal is a point. A decimal comma is refused by name.
+- The separator is found, not configured: comma, semicolon, tab or whitespace, whichever
+  splits every data line into the same number (at least 2) of numbers. Mixed separators
+  are refused, including a numeric line before the data that would otherwise be skipped.
+- Lines of the form "# key = value" are kept verbatim as hints. Only the columns key
+  is interpreted.
+- Units stand in round brackets, as in "time (ps)". Square brackets are read too.
+- The time unit is never guessed. It comes from the column's unit or is passed explicitly.
+"""
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+# Seconds per unit. THz traces are recorded in fs to ns; anything else is a mistake.
+TIME_UNITS = {"fs": 1e-15, "ps": 1e-12, "ns": 1e-9, "s": 1.0}
+
+# Candidate separators, in the order a tie is reported. None means any run of whitespace.
+_SEPARATORS = {",": "comma", ";": "semicolon", "\t": "tab", None: "whitespace"}
+
+_NUMBER = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
+_DECIMAL_COMMA = re.compile(r"[+-]?[0-9]+,[0-9]+([eE][+-]?[0-9]+)?")
+_KEY_VALUE = re.compile(r"#\s*([A-Za-z_][\w-]*)\s*=\s*(.*?)\s*$")
+# A name, then a unit in matching round or square brackets: "time (ps)", "z [mm]".
+_NAME_UNIT = re.compile(r"(?P<name>.*?)\s*(?:\(\s*(?P<round>[^()\[\]]*?)\s*\)"
+                        r"|\[\s*(?P<square>[^()\[\]]*?)\s*\])\s*")
+
+
+@dataclass
+class Column:
+    """One column: its name and unit when the file declares them, and the values."""
+    index: int
+    name: str | None
+    unit: str | None
+    values: np.ndarray = field(repr=False)
+
+
+@dataclass
+class TraceFile:
+    """What a text file holds, as read. Use trace() to get a time axis in seconds.
+
+    Attributes
+    ----------
+    name : str
+        File name, or the name given to loads().
+    header : dict
+        The "# key = value" lines, values verbatim.
+    comments : tuple of str
+        The other "#" lines, without the "#".
+    skipped : tuple of str
+        Non-numeric lines before the numbers, e.g. a column-name row.
+    separator : str
+        The separator found: "comma", "semicolon", "tab" or "whitespace".
+    columns : tuple of Column
+    sha256 : str
+        Checksum of the file's bytes (read) or of the UTF-8 text (loads).
+    """
+    name: str
+    header: dict[str, str]
+    comments: tuple[str, ...]
+    skipped: tuple[str, ...]
+    separator: str
+    columns: tuple[Column, ...]
+    sha256: str
+
+    def column(self, key: int | str) -> Column:
+        """A column by 0-based position or by declared name."""
+        if isinstance(key, int):
+            if not 0 <= key < len(self.columns):
+                raise ValueError(f"{self.name}: no column {key}, "
+                                 f"the file has {len(self.columns)} (counted from 0)")
+            return self.columns[key]
+        matches = [c for c in self.columns if c.name == key]
+        if not matches:
+            names = [c.name for c in self.columns if c.name]
+            raise ValueError(f"{self.name}: no column named {key!r}, "
+                             f"declared names are {names or 'none'}")
+        if len(matches) > 1:
+            raise ValueError(f"{self.name}: column name {key!r} appears more than once")
+        return matches[0]
+
+    def trace(self, time: int | str = 0, signal: int | str = 1,
+              time_unit: str | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """Time axis in seconds and the signal, ready for phoeniks.load().
+
+        Parameters
+        ----------
+        time, signal : int or str
+            Column by 0-based position or by declared name.
+        time_unit : str, optional
+            One of fs, ps, ns, s. Overrides the unit the file declares. Required when the
+            file declares none: the unit is never guessed from the numbers.
+        """
+        t_col, s_col = self.column(time), self.column(signal)
+        if t_col.index == s_col.index:
+            raise ValueError(f"{self.name}: time and signal are the same column")
+        unit = time_unit if time_unit is not None else t_col.unit
+        if unit is None:
+            raise ValueError(f"{self.name}: the unit of the time column is not declared. "
+                             f"Pass time_unit= (one of {', '.join(TIME_UNITS)}) or declare it, "
+                             f"e.g. '# columns = time (ps), amplitude'")
+        if unit not in TIME_UNITS:
+            raise ValueError(f"{self.name}: time unit {unit!r} is not one of "
+                             f"{', '.join(TIME_UNITS)}")
+        t = t_col.values * TIME_UNITS[unit]
+        steps = np.diff(t)
+        if np.any(steps <= 0):
+            row = int(np.argmax(steps <= 0)) + 1
+            raise ValueError(f"{self.name}: the time column does not increase strictly "
+                             f"(data row {row + 1})")
+        return t, s_col.values
+
+
+def read(path: str | Path) -> TraceFile:
+    """Read a text file in columns. See the module docstring for the rules."""
+    path = Path(path)
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path.name}: not UTF-8 text (byte {raw[exc.start]:#04x} at position "
+                         f"{exc.start}). Save the file as UTF-8") from None
+    return _parse(text, path.name, hashlib.sha256(raw).hexdigest())
+
+
+def loads(text: str, name: str = "text") -> TraceFile:
+    """Read columns from a string, e.g. pasted text. Same rules as read()."""
+    return _parse(text, name, hashlib.sha256(text.encode("utf-8")).hexdigest())
+
+
+def _parse(text: str, name: str, sha256: str) -> TraceFile:
+    # A byte-order mark, which some Windows programs write, would otherwise glue itself to
+    # the first line and turn a header or the first data row into a skipped line.
+    lines = text.removeprefix("\ufeff").splitlines()
+    header: dict[str, str] = {}
+    comments: list[str] = []
+    body: list[tuple[int, str]] = []  # (1-based line number, stripped text)
+    for number, line in enumerate(lines, start=1):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            match = _KEY_VALUE.match(stripped)
+            if match:
+                header[match.group(1)] = match.group(2)
+            else:
+                comments.append(stripped[1:].strip())
+            continue
+        body.append((number, stripped))
+    if not body:
+        raise ValueError(f"{name}: no data lines")
+
+    readings, failures = {}, []
+    for sep in _SEPARATORS:
+        try:
+            block = _read_block(body, sep, name)
+        except ValueError as exc:
+            failures.append(exc)
+            continue
+        if block is not None:
+            readings[sep] = block
+    if not readings:
+        raise _best_refusal(body, failures, name)
+
+    # At most one reading survives: a token that is a number contains no separator, so a
+    # line reads as numbers under one separator only. Tab-separated numbers are the one
+    # exception, readable as tab and as whitespace alike, and those two readings agree.
+    sep = next(iter(readings))
+    start, values = readings[sep]
+
+    skipped = tuple(text_ for _, text_ in body[:start])
+    names = _column_names(header, skipped, sep, values.shape[1], name)
+    columns = tuple(Column(i, n, u, values[:, i].copy()) for i, (n, u) in enumerate(names))
+    return TraceFile(name, header, tuple(comments), skipped, _SEPARATORS[sep], columns, sha256)
+
+
+def _split(line: str, sep: str | None) -> list[str]:
+    return [token.strip() for token in (line.split(sep) if sep else line.split())]
+
+
+def _numeric(tokens: list[str]) -> bool:
+    return len(tokens) >= 2 and all(_NUMBER.fullmatch(t) for t in tokens)
+
+
+def _read_block(body: list[tuple[int, str]], sep: str | None,
+                name: str) -> tuple[int, np.ndarray] | None:
+    """Index of the first data line in body and the numbers.
+
+    None when no line reads as numbers with this separator, ValueError when the data
+    starts but breaks further down.
+    """
+    start = next((i for i, (_, line) in enumerate(body) if _numeric(_split(line, sep))), None)
+    if start is None:
+        return None
+    # A line skipped before the data that is itself numbers would be data lost silently.
+    for number, line in body[:start]:
+        other = next((s for s in _SEPARATORS if _numeric(_split(line, s))), False)
+        if other is not False:
+            raise ValueError(f"{name}, line {number}: reads as numbers split by "
+                             f"{_SEPARATORS[other]}, but the data below is split by "
+                             f"{_SEPARATORS[sep]}. Use one separator throughout")
+    width = len(_split(body[start][1], sep))
+    rows = []
+    for number, line in body[start:]:
+        tokens = _split(line, sep)
+        if len(tokens) != width:
+            raise ValueError(f"{name}, line {number}: {len(tokens)} fields where the data "
+                             f"started with {width} ({_SEPARATORS[sep]} separated)")
+        if not all(_NUMBER.fullmatch(t) for t in tokens):
+            bad = next(t for t in tokens if not _NUMBER.fullmatch(t))
+            raise ValueError(f"{name}, line {number}: {bad!r} is not a number")
+        rows.append([float(t) for t in tokens])
+    return start, np.array(rows)
+
+
+def _best_refusal(body, failures, name) -> ValueError:
+    """The most useful reason why no separator worked."""
+    for _, line in body[:50]:
+        for sep in (";", "\t", None):
+            comma = next((t for t in _split(line, sep) if _DECIMAL_COMMA.fullmatch(t)), None)
+            if comma is not None:
+                return ValueError(f"{name}: the numbers use a decimal comma (e.g. {comma!r}). "
+                                  f"Only a decimal point is read")
+    # A separator that found the start of the data failed inside it, at a line worth naming.
+    if failures:
+        return failures[0]
+    return ValueError(f"{name}: no line reads as numbers in two or more columns")
+
+
+def _column_names(header, skipped, sep, width, name) -> list[tuple[str | None, str | None]]:
+    """Names and units from "# columns = ...", else from a column-name row, else none."""
+    if "columns" in header:
+        entries = [e.strip() for e in header["columns"].split(",")]
+        if len(entries) != width:
+            raise ValueError(f"{name}: '# columns' names {len(entries)} columns, "
+                             f"the data has {width}")
+        return [_name_unit(e) for e in entries]
+    if skipped:
+        tokens = _split(skipped[-1], sep)
+        if len(tokens) == width:
+            return [_name_unit(t) for t in tokens]
+    return [(None, None)] * width
+
+
+def _name_unit(entry: str) -> tuple[str | None, str | None]:
+    match = _NAME_UNIT.fullmatch(entry)
+    if match is None:
+        return (entry or None), None
+    return (match["name"] or None), (match["round"] or match["square"] or None)
