@@ -382,30 +382,33 @@ class THzData:
     def to_csv(self, path, *, header_extra: dict | None = None) -> Path:
         prov = provenance()
 
-        with open(path, 'w', newline='') as fh:
-            # Header
-            fh.write(f"# engine={prov['summary']}; deps={prov['dependencies']}\r\n")
-            if self.config is not None:
-                o = self.config.optimize
-                fh.write(f"# error_function={o.error_function}; "
-                         f"optimizer={o.optimizer}; "
-                         f"n_bounds={o.n_bounds}; "
-                         f"k_bounds={o.k_bounds}\r\n")
-            fh.write(f"# thickness_m={self.thickness_m:.6e}; "
-                     f"thickness_method={self.thickness.method}\r\n")
-            if header_extra is not None:
-                for key, value in header_extra.items():
-                    fh.write(f"# {key}={value}\r\n")
-            writer = csv.writer(fh)
-            writer.writerow(["frequency_THz",
-                             "refractive_index",
-                             "extinction_coefficient",
-                             "absorption_cm-1"])
-            # Data — trim to the valid band: keep in-band rows (incl. in-band NaN), drop out-of-band
+        deps = ", ".join(f"{name} {ver}" for name, ver in prov["dependencies"].items())
+        lines = [f"engine = {prov['summary']}", f"dependencies = {deps}"]
+        if self.config is not None:
+            o = self.config.optimize
+            lines += [f"error_function = {o.error_function}",
+                      f"optimizer = {o.optimizer}",
+                      f"n_bounds = {o.n_bounds}",
+                      f"k_bounds = {o.k_bounds}"]
+        # In mm, the unit calipers read and the GUI asks for. repr is the shortest text that
+        # reads back to the same float, so nothing is rounded beyond the unit conversion.
+        lines += [f"thickness = {float(self.thickness_m) * 1e3!r} mm",
+                  f"thickness_method = {self.thickness.method}"]
+        if header_extra is not None:
+            lines += [f"{key} = {value}" for key, value in header_extra.items()]
+        # Same layout as the input files, so phoeniks.io.text reads a result back by name
+        lines.append("columns = frequency (THz), n, k, alpha (1/cm)")
+
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            for line in lines:
+                fh.write(f"# {line}\n")
+            writer = csv.writer(fh, lineterminator="\n")
+            # Trim to the valid band: keep in-band rows (incl. in-band NaN), drop out-of-band
             fr = self.windowed.freq_range
             mask = ((self.frequency >= fr[0]) & (self.frequency <= fr[1])) if fr is not None \
                    else np.ones(len(self.frequency), dtype=bool)
-            for row in zip(self.freq_thz[mask], self.n[mask], self.k[mask], self.alpha[mask]):
+            for row in zip(self.freq_thz[mask], self.n[mask], self.k[mask], self.alpha[mask],
+                           strict=True):
                 writer.writerow(row)
         return Path(path)
 

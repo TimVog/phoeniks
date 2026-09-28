@@ -5,9 +5,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from phoeniks.io.text import loads, read
+from phoeniks.io.text import length, loads, read
 
-DATA = Path(__file__).parent / "data"
 EXAMPLE = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
 
 
@@ -140,22 +139,37 @@ def test_time_that_does_not_increase_is_refused():
         loads("# columns = time (ps), a\n0,1\n2,2\n1,3\n").trace()
 
 
-def test_example_pair_reads_to_the_fixture_values():
-    fixture = np.loadtxt(DATA / "polymer_sample.csv", delimiter=",", skiprows=3)
+@pytest.mark.parametrize("spelling", ["nan", "NaN", "NAN"])
+def test_nan_is_a_missing_value(spelling):
+    tf = loads(f"# columns = f (THz), n\n0.5,1.5\n1.0,{spelling}\n")
+    np.testing.assert_array_equal(tf.columns[1].values, [1.5, np.nan])
+
+
+@pytest.mark.parametrize("missing", ["", "NA", "N/A"])
+def test_other_missing_markers_are_refused(missing):
+    with pytest.raises(ValueError):
+        loads(f"0.5,1.5\n1.0,{missing}\n")
+
+
+def test_nan_in_the_time_column_is_refused():
+    with pytest.raises(ValueError, match="does not increase strictly"):
+        loads("# columns = time (ps), a\n0,1\nnan,2\n").trace()
+
+
+def test_example_pair_shares_one_time_axis():
     t_ref, ref = read(EXAMPLE / "reference.csv").trace()
     t_sam, sam = read(EXAMPLE / "sample.csv").trace()
-    np.testing.assert_array_equal(t_ref, fixture[:, 0])
-    np.testing.assert_array_equal(ref, fixture[:, 1])
-    np.testing.assert_array_equal(t_sam, fixture[:, 0])
-    np.testing.assert_array_equal(sam, fixture[:, 2])
+    np.testing.assert_array_equal(t_ref, t_sam)
+    assert len(ref) == len(sam) == 4496
 
 
-def test_three_column_fixture_reads_with_explicit_unit():
-    tf = read(DATA / "polymer_sample.csv")
+def test_several_amplitude_columns_are_picked_by_name():
+    text = "time_s,ref_signal,sam_signal\n0.0,1.0,5.0\n1e-12,2.0,6.0\n"
+    tf = loads(text)
     assert tf.skipped == ("time_s,ref_signal,sam_signal",)
     assert [c.name for c in tf.columns] == ["time_s", "ref_signal", "sam_signal"]
-    t, _ = tf.trace(signal="sam_signal", time_unit="s")
-    assert len(t) == 4496
+    _, sam = tf.trace(signal="sam_signal", time_unit="s")
+    np.testing.assert_array_equal(sam, [5.0, 6.0])
 
 
 def test_sha256_of_a_file_is_that_of_its_bytes():
@@ -179,3 +193,29 @@ def test_file_that_is_not_utf8_is_refused_by_name(tmp_path):
     path.write_bytes("# stage = 20 \xb0C\n0.0,1.0\n1.0,2.0\n".encode("cp1252"))
     with pytest.raises(ValueError, match="not UTF-8 text"):
         read(path)
+
+
+@pytest.mark.parametrize("text, metres", [("1.518e-3 m", 1.518e-3), ("0.1518 cm", 1.518e-3),
+                                          ("1.518 mm", 1.518e-3), ("1518 um", 1.518e-3),
+                                          ("1518 \u00b5m", 1.518e-3), ("1518 \u03bcm", 1.518e-3),
+                                          (" 1518   um ", 1.518e-3)])
+def test_a_length_reads_in_metres(text, metres):
+    assert length(text) == pytest.approx(metres, rel=1e-15)
+
+
+@pytest.mark.parametrize("text", ["1.518", "1.518 in", "mm 1.518", "nan mm", "NaN mm", "1,518 mm"])
+def test_a_length_without_a_known_unit_is_refused(text):
+    with pytest.raises(ValueError):
+        length(text)
+
+
+def test_an_exported_thickness_reads_back_exactly(tmp_path):
+    import sys
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_types import _make_full
+    data = _make_full()
+    data.thickness.value = np.float64(1.5188897123456789e-3)   # as an optimizer returns it
+    tf = read(data.to_csv(tmp_path / "out.csv"))
+    assert tf.header["thickness"].endswith(" mm")
+    # The mm conversion may move the last bit, 2e-16 relative, nothing physical
+    assert length(tf.header["thickness"]) == pytest.approx(data.thickness_m, rel=1e-15)

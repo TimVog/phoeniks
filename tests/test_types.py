@@ -82,19 +82,29 @@ def test_to_csv_roundtrip(tmp_path):
     assert isinstance(p, Path)
 
     text = p.read_text()
-    assert "# engine=" in text
-    assert "# sample_id=80" in text
-    assert "n_bounds=(1.4, 1.7)" in text  # fixture-controlled -> pin exactly
-    assert "frequency_THz,refractive_index,extinction_coefficient,absorption_cm-1" in text
+    assert "# engine = phoeniks" in text
+    assert "# sample_id = 80" in text
+    assert "# n_bounds = (1.4, 1.7)\n" in text  # fixture-controlled -> pin exactly
+    assert "# columns = frequency (THz), n, k, alpha (1/cm)\n" in text
+    assert "\r" not in text
     assert "nan" in text
 
-    rows = [r for r in csv.reader(text.splitlines()) if r and not r[0].startswith("#")]
-    header, *data_rows = rows
+    data_rows = [r for r in csv.reader(text.splitlines()) if r and not r[0].startswith("#")]
     # Trim-to-band: only the 2 in-band rows (0.5, 1.0 THz) are written; 1.5 THz is dropped
     assert len(data_rows) == 2
     assert float(data_rows[0][1]) == 1.527             # in-band value survives
     assert data_rows[-1][1] == "nan"                   # in-band NaN survives the trim
     assert max(float(r[0]) for r in data_rows) <= 1.0  # nothing above the band's upper edge
+
+
+def test_to_csv_reads_back_with_the_text_reader(tmp_path):
+    from phoeniks.io.text import read
+    data = _make_full()
+    tf = read(data.to_csv(tmp_path / "out.csv", header_extra={"sample_file": "probe_ä.csv"}))
+    assert [(c.name, c.unit) for c in tf.columns] == [
+        ("frequency", "THz"), ("n", None), ("k", None), ("alpha", "1/cm")]
+    np.testing.assert_array_equal(tf.columns[1].values, [1.527, np.nan])
+    assert tf.header["sample_file"] == "probe_ä.csv"
 
 
 def test_to_csv_omits_config_line_when_none(tmp_path):
@@ -104,8 +114,8 @@ def test_to_csv_omits_config_line_when_none(tmp_path):
     assert isinstance(p, Path)
 
     text = p.read_text()
-    assert "# engine=" in text
-    assert "# error_function=" not in text
-    assert "# thickness_m=" in text
-    assert "frequency_THz,refractive_index,extinction_coefficient,absorption_cm-1" in text
+    assert "# engine = " in text
+    assert "# error_function" not in text
+    assert "# thickness = " in text
+    assert "# columns = " in text
     assert "nan" in text

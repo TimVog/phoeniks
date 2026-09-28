@@ -18,6 +18,8 @@ Rules:
 
 - Files are UTF-8. A byte-order mark at the start is ignored.
 - The decimal is a point. A decimal comma is refused by name.
+- nan, in any case, is read as a missing value. A time column cannot hold one, since it
+  must increase.
 - The separator is found, not configured: comma, semicolon, tab or whitespace, whichever
   splits every data line into the same number (at least 2) of numbers. Mixed separators
   are refused, including a numeric line before the data that would otherwise be skipped.
@@ -37,10 +39,17 @@ import numpy as np
 # Seconds per unit. THz traces are recorded in fs to ns; anything else is a mistake.
 TIME_UNITS = {"fs": 1e-15, "ps": 1e-12, "ns": 1e-9, "s": 1.0}
 
+# Metres per unit, for a length stated in a header such as "thickness = 1.518 mm". The micro
+# sign (U+00B5) and the Greek mu (U+03BC) look alike and are both typed, "um" is the ASCII form.
+LENGTH_UNITS = {"m": 1.0, "cm": 1e-2, "mm": 1e-3,
+                "um": 1e-6, "\u00b5m": 1e-6, "\u03bcm": 1e-6}
+
 # Candidate separators, in the order a tie is reported. None means any run of whitespace.
 _SEPARATORS = {",": "comma", ";": "semicolon", "\t": "tab", None: "whitespace"}
 
-_NUMBER = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
+# nan marks a value that has none, in any case (numpy writes nan, MATLAB NaN). An empty field
+# stays refused: it could as well be a missing column.
+_NUMBER = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?|(?i:nan)")
 _DECIMAL_COMMA = re.compile(r"[+-]?[0-9]+,[0-9]+([eE][+-]?[0-9]+)?")
 _KEY_VALUE = re.compile(r"#\s*([A-Za-z_][\w-]*)\s*=\s*(.*?)\s*$")
 # A name, then a unit in matching round or square brackets: "time (ps)", "z [mm]".
@@ -126,8 +135,10 @@ class TraceFile:
                              f"{', '.join(TIME_UNITS)}")
         t = t_col.values * TIME_UNITS[unit]
         steps = np.diff(t)
-        if np.any(steps <= 0):
-            row = int(np.argmax(steps <= 0)) + 1
+        # A step to or from nan compares false both ways, so ask for positive, not against it
+        rising = steps > 0
+        if not np.all(rising):
+            row = int(np.argmin(rising)) + 1
             raise ValueError(f"{self.name}: the time column does not increase strictly "
                              f"(data row {row + 1})")
         return t, s_col.values
@@ -148,6 +159,22 @@ def read(path: str | Path) -> TraceFile:
 def loads(text: str, name: str = "text") -> TraceFile:
     """Read columns from a string, e.g. pasted text. Same rules as read()."""
     return _parse(text, name, hashlib.sha256(text.encode("utf-8")).hexdigest())
+
+
+def length(text: str) -> float:
+    """A length written as a number and a unit, such as "1.518 mm", in metres.
+
+    The unit is required and never guessed. Units are those of LENGTH_UNITS.
+    """
+    number, _, unit = text.strip().partition(" ")
+    unit = unit.strip()
+    if not _NUMBER.fullmatch(number) or number.lower() == "nan":
+        raise ValueError(f"{text!r} is not a length: expected a number and a unit, "
+                         f"such as 1.518 mm")
+    if unit not in LENGTH_UNITS:
+        raise ValueError(f"{text!r}: length unit {unit!r} is not one of "
+                         f"{', '.join(LENGTH_UNITS)}")
+    return float(number) * LENGTH_UNITS[unit]
 
 
 def _parse(text: str, name: str, sha256: str) -> TraceFile:
