@@ -330,6 +330,13 @@ def test_cancelling_terminates_the_work():
     assert wait_for_job(main.submit_job(request)["id"])["status"] == "done"
 
 
+def test_the_build_stamp_is_the_library_provenance():
+    """The masthead and the first log line state what the output files state."""
+    from phoeniks.utils.provenance import provenance
+    assert f"phoeniks {main.build()['build']}" == provenance()["summary"]
+    assert 'id="build"' in INDEX
+
+
 def test_an_unknown_job_is_a_404():
     with pytest.raises(Exception) as raised:
         main.job_status("nosuchjob")

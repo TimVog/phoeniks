@@ -35,6 +35,7 @@ from pipeline import load_csv, signal_stage
 from pydantic import BaseModel, Field
 
 from phoeniks.config import EchoConfig, ExtractionConfig
+from phoeniks.utils.provenance import provenance
 
 STATIC = resources.bundled("static")
 # The directory the server browses for data. Override with PHOENIKS_DATA_DIR to point
@@ -149,6 +150,13 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/api/build")
+def build() -> dict:
+    """Version and commit of the library doing the work, as its output files state them."""
+    prov = provenance()
+    return {"build": prov["summary"].removeprefix("phoeniks "), "source": prov["source"]}
 
 
 @app.get("/api/files")

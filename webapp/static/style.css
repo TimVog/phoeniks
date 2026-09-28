@@ -216,9 +216,8 @@ main.folded { grid-template-columns: 3.4rem minmax(0, 1fr); }
    column can be scanned without relying on either alone. The glyphs come from `MARKS`, once,
    because two vocabularies for one idea is how they drift.
 
-   Green is not a statement that the answer is right, and the notes are careful to keep saying
-   so: `boundary_loss` and `linear_error` are one-sided, meaning a large reading condemns and a
-   small one certifies nothing. */
+   Green is not a statement that the answer is right: a check can only condemn what it looks
+   at, and a pass certifies nothing beyond it. */
 .reading .mark { color: var(--good); font-weight: 700; text-align: center; }
 .reading.warn .mark { color: var(--warn); }
 .reading.error .mark { color: var(--bad); }

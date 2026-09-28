@@ -72,7 +72,9 @@ function form() {
 }
 
 // ---------------------------------------------------------------------------- the plots
-const CONFIG = { displaylogo: false, responsive: true, scrollZoom: true,
+// No scroll zoom: the canvas scrolls, and a wheel over a plot must scroll it rather than
+// zoom an axis. Zoom is the box drag, and a double click resets.
+const CONFIG = { displaylogo: false, responsive: true, scrollZoom: false,
                  modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] };
 
 /* The plots follow the operating system's theme, like the rest of the program.
@@ -214,16 +216,16 @@ function spectrumPlot(p) {
   const c = theme();
   Plotly.react($("spectrum-plot"), [
     { x: p.freq_thz, y: p.n, name: "n", mode: "lines", line: { color: c.accent, width: 1.4 } },
-    { x: p.freq_thz, y: p.alpha, name: "alpha", mode: "lines", xaxis: "x2", yaxis: "y2",
+    { x: p.freq_thz, y: p.alpha, name: "α", mode: "lines", yaxis: "y2",
       line: { color: c.warn, width: 1.4 } },
   ], Object.assign(base(c), {
     margin: { l: 60, r: 15, t: 20, b: 42 },
-    // A coupled grid shares the frequency axis, so zooming one pane zooms the other.
-    grid: { rows: 2, columns: 1, pattern: "coupled", roworder: "top to bottom" },
-    xaxis: axis(c, { range: p.band_thz }),
-    xaxis2: axis(c, { title: { text: "frequency (THz)" }, range: p.band_thz }),
+    // Both panes on one frequency axis, drawn once under the lower pane, so zooming one
+    // zooms the other and no tick labels sit between them.
+    grid: { rows: 2, columns: 1, pattern: "coupled", roworder: "top to bottom", ygap: 0.12 },
+    xaxis: axis(c, { title: { text: "frequency (THz)" }, range: p.band_thz }),
     yaxis: axis(c, { title: { text: "n" } }),
-    yaxis2: axis(c, { title: { text: "alpha (1/cm)" } }),
+    yaxis2: axis(c, { title: { text: "α (cm<sup>-1</sup>)" } }),
     showlegend: false,
     hovermode: "x unified",
   }), CONFIG);
@@ -446,7 +448,7 @@ async function runSignal() {
     }
     if (!windowOverridden) showWindow(out.plot.window_ps);
     setWindowOrigin(windowOverridden ? "set by hand" : "suggested");
-    $("timing").textContent = `signal ${out.elapsed_ms} ms`;
+    say(`signal and echoes: ${out.elapsed_ms} ms`);
     timePlot(out.plot, out.plot.window_ps, out.plot.t_rolloff_ps);
   } catch (error) {
     readings.signal = [];
@@ -487,7 +489,6 @@ async function run() {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       job = await call("GET", `/api/jobs/${currentJob}`);
       takeServerLines(job);
-      $("timing").textContent = `extraction ${job.elapsed} s`;
     } while (job.status === "running");
 
     if (job.status === "done") {
@@ -565,6 +566,21 @@ function mountGrip() {
   grip.addEventListener("pointercancel", stop);
 }
 
+// What produced this, in the masthead and as the first line of the log. A log is pasted into
+// a bug report, so the build travels with it, and it is written again after a clear so a
+// copied log is never anonymous.
+let buildId = "";
+
+async function stamp() {
+  try {
+    buildId = (await call("GET", "/api/build")).build;
+  } catch {
+    buildId = "build unknown";
+  }
+  $("build").textContent = buildId;
+  say(`phoeniks ${buildId}`);
+}
+
 async function loadFiles() {
   const payload = await call("GET", "/api/files");
   const select = $("file");
@@ -584,7 +600,6 @@ function adoptFileThickness() {
   if (option && option.dataset.thickness) {
     $("thickness_mm").value = (Number(option.dataset.thickness) * 1e3).toFixed(4);
   }
-  $("which").textContent = ` ${$("file").value.replace(/\.csv$/, "")}`;
 }
 
 function mount() {
@@ -650,6 +665,7 @@ function mount() {
   $("clear-log").addEventListener("click", () => {
     lines.length = 0;
     logBox.textContent = "";
+    say(`phoeniks ${buildId}`);
   });
 
   mountGrip();
@@ -670,8 +686,7 @@ function mount() {
     });
   }
   goTo("signal");
-  say("phoeniks ready");
-  loadFiles().then(refresh);
+  stamp().then(loadFiles).then(refresh);
 }
 
 if (typeof document !== "undefined" && document.getElementById("log")) mount();
