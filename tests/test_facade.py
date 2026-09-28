@@ -5,15 +5,15 @@ import pytest
 
 import phoeniks
 from phoeniks.config import BandwidthConfig, ExtractionConfig, OptimizeConfig
+from phoeniks.io.text import read
 
-FIXTURE = Path(__file__).parent / "data" / "polymer_sample.csv"
+EXAMPLE = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
 
 
 def _load():
-    # 2 comment + 1 column-header line
-    d = np.loadtxt(FIXTURE, delimiter=",", skiprows=3)
-    # time, ref, sam
-    return d[:, 0], d[:, 1], d[:, 2]
+    """The COC example, one file per measurement: (time, reference), (time, sample)."""
+    return (read(EXAMPLE / "reference.csv").trace(),
+            read(EXAMPLE / "sample.csv").trace())
 
 
 def _cfg():
@@ -25,9 +25,9 @@ def _cfg():
 
 
 def test_golden_anchor():
-    time, ref, sam = _load()
-    result = phoeniks.extract(reference=(time, ref),
-                              sample=(time, sam),
+    ref, sam = _load()
+    result = phoeniks.extract(reference=ref,
+                              sample=sam,
                               thickness=1.518e-3,
                               config=_cfg())
     i = int(np.nanargmin(np.abs(result.freq_thz - 1.0)))  # nearest 1 THz
@@ -40,17 +40,17 @@ def test_golden_anchor():
 
 
 def test_auto_thickness():
-    time, ref, sam = _load()
-    result = phoeniks.extract((time, ref), (time, sam), thickness="auto", config=_cfg())
+    ref, sam = _load()
+    result = phoeniks.extract(ref, sam, thickness="auto", config=_cfg())
     assert result.thickness.method == "quasi_space"
     assert result.thickness.value * 1e6 == pytest.approx(1518.6, abs=2.0)
     assert np.isfinite(result.n).any()
 
 
 def test_facade_equals_manual_pipeline():
-    time, ref, sam = _load()
+    ref, sam = _load()
     cfg = _cfg()
-    facade = phoeniks.extract((time, ref), (time, sam), thickness=1.518e-3, config=cfg)
+    facade = phoeniks.extract(ref, sam, thickness=1.518e-3, config=cfg)
 
     from phoeniks.extraction.optimization import OptimizationConfig, optimize_refractive_index
     from phoeniks.io.loader import load
@@ -61,7 +61,7 @@ def test_facade_equals_manual_pipeline():
     from phoeniks.preprocessing.windowing import window
     from phoeniks.types import ThicknessResult
     from phoeniks.utils.analytical import get_initial_refractive_index
-    d = load(time, ref, time, sam)
+    d = load(*ref, *sam)
     d = cut_time(d)
     d = interpolate(d)
     d = analyze_echoes(d, n_min=cfg.echo.n_min, n_max=cfg.echo.n_max, max_echoes=cfg.echo.max_echoes)

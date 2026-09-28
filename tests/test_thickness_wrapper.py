@@ -2,28 +2,28 @@
 
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 import phoeniks
 from phoeniks.config import BandwidthConfig, ExtractionConfig, OptimizeConfig
+from phoeniks.io.text import read
 from phoeniks.thickness.extraction import extract_thickness
 
-FIXTURE = Path(__file__).parent / "data" / "polymer_sample.csv"
+EXAMPLE = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
 
 
 def _load():
-    # 2 comment + 1 column-header line
-    d = np.loadtxt(FIXTURE, delimiter=",", skiprows=3)
-    return d[:, 0], d[:, 1], d[:, 2]
+    """The COC example, one file per measurement: (time, reference), (time, sample)."""
+    return (read(EXAMPLE / "reference.csv").trace(),
+            read(EXAMPLE / "sample.csv").trace())
 
 
 def _prepared():
     """A THzData windowed and transformed, ready for a thickness question."""
-    time, ref, sam = _load()
+    ref, sam = _load()
     cfg = ExtractionConfig(optimize=OptimizeConfig(n_bounds=(1.4, 1.8)),
                            bandwidth=BandwidthConfig(freq_low_floor=0.2e12))
-    data = phoeniks.load(time, ref, time, sam)
+    data = phoeniks.load(*ref, *sam)
     data = phoeniks.cut_time(data)
     data = phoeniks.interpolate(data)
     data = phoeniks.analyze_echoes(data, n_min=cfg.echo.n_min, n_max=cfg.echo.n_max,
