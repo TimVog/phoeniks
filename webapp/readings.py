@@ -26,7 +26,7 @@ import numpy as np
 
 from phoeniks.types import THzData
 
-# --- Policy. These are the thresholds, and they are ours, not the library's. ----
+# Policy. These are the thresholds, and they are ours, not the library's.
 
 # An echo has to clear the main pulse by this many pulse widths to be worth trusting.
 ECHO_SEPARATION_WARN = 3.0
@@ -78,7 +78,7 @@ def _pct(x: float) -> str:
     return f"{100 * x:.1f} %"
 
 
-def signal_readings(data: THzData, thickness_m: float) -> list[Reading]:
+def signal_readings(data: THzData) -> list[Reading]:
     """Readings available once echo analysis has run."""
     echoes = data.echoes
     out: list[Reading] = []

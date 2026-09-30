@@ -187,13 +187,14 @@ if (sandboxObserver) {
   check(resized.indexOf("time-plot") >= 0, "a box that changed size did not get redrawn");
 }
 
-api.goTo("signal");
+api.goTo("load");
 const prev = sandbox.document.getElementById("prev");
 const next = sandbox.document.getElementById("next");
 const run = sandbox.document.getElementById("run");
 check(prev.disabled === true, "back should be disabled on the first step");
 check(next.hidden !== true, "next should be offered anywhere but the last step");
 check(run.hidden === true, "the run button belongs to the last step only");
+check(next.disabled === true, "next must wait until both traces are loaded");
 
 api.goTo("extract");
 check(next.hidden === true, "next must be gone on the last step, not merely disabled");

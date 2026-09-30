@@ -253,9 +253,12 @@ main.folded .what { display: none; }
 /* The log has a height rather than a content, so nothing moves when a line is written to it.
    Five lines is the floor: a panel that grows from one line to ten as a run starts makes the
    whole canvas jump exactly when there is something to watch. */
+/* The plots never go below a readable height. The panel above them takes what it needs up to
+   what is left and scrolls beyond that, so a tall step, the Load step with two previews,
+   cannot squeeze the traces to a few pixels. */
 .canvas {
   min-height: 0; display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto var(--log-h, 11rem);
+  grid-template-rows: minmax(0, auto) minmax(18rem, 1fr) auto auto var(--log-h, 11rem);
 }
 
 /* One footer for moving through the workflow, above the log, the same on every step. */
@@ -439,6 +442,8 @@ body.resizing { cursor: row-resize; user-select: none; }
    them, each being `flex: 1`. Stated for the two elements that carry one rather than globally,
    so it is a fix to a known pair and not a rule that quietly outranks every future one. */
 main[hidden], .home[hidden] { display: none; }
+.paste-box[hidden], .paste-pair[hidden], .loaded[hidden], .slot-error[hidden],
+.paste-box textarea[hidden] { display: none; }
 
 /* The front door. Three modes, because the first question is the biggest branch in the
    program: simulation has no files, no ingest and no fit, where extraction has all three.
@@ -771,3 +776,53 @@ table.wings td[data-why]:hover::after, table.wings th[data-why]:hover::after {
 /* Which way a reading gets worse, shown only once it has something to say. A reading
    that has not fired explains itself on hover instead, so a quiet column stays quiet. */
 .reading .worse { display: block; color: var(--muted); font-style: italic; }
+
+/* The Load step. Two slots side by side, reference and sample, the same controls in each. A
+   slot is filled on its own and never together with the other, so they are drawn as two
+   peers rather than as one form. */
+.lede { margin: 0 0 0.7rem; }
+.example-row { margin-left: 0.6rem; white-space: nowrap; color: var(--muted); }
+.example-row select { width: auto; display: inline-block; margin: 0 0.3rem; }
+.slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 0 1.6rem; }
+.slot { min-width: 0; }
+.slot .drop { padding: 1.2rem 1rem; }
+.paste-box { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.6rem; }
+.paste-box textarea, .paste-pair textarea {
+  width: 100%; min-height: 8rem; resize: vertical; padding: 0.4rem 0.45rem;
+  border: 1px solid var(--line); border-radius: 4px;
+  background: var(--bg); color: var(--ink); white-space: pre; overflow-wrap: normal;
+  font: 0.82rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.paste-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.paste-box button { align-self: flex-start; }
+/* A checkbox takes none of the sizing meant for a text field. */
+.check { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; }
+.check input[type="checkbox"] { width: auto; height: auto; margin: 0; }
+.slot-error { color: var(--bad); margin: 0.5rem 0 0; overflow-wrap: anywhere; }
+.loaded { margin-top: 0.6rem; }
+.file-line { margin: 0 0 0.3rem; }
+.fname { font-weight: 600; overflow-wrap: anywhere; }
+.about { color: var(--muted); font-size: 0.88rem; }
+.notes { margin: 0 0 0.5rem; padding-left: 1.1rem; color: var(--muted); font-size: 0.86rem; }
+.loaded .channels { max-width: none; margin-bottom: 0.5rem; }
+.loaded .channels select { min-width: 0; width: auto; }
+.loaded .channels td {
+  font: 0.8rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap;
+}
+.unit-row { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.unit-row .column-unit { width: auto; }
+/* Unanswered and load-bearing: the trace is in no known unit until this is said, and a
+   thousandfold is the size of the mistake. Empty and pulsing rather than prefilled, so the
+   answer is always a choice someone made. */
+.column-unit.wants-answer {
+  min-width: 4.5rem;
+  border-color: var(--warn); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 30%, transparent);
+  animation: wants 1.6s ease-in-out infinite;
+}
+@keyframes wants {
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--warn) 10%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .column-unit.wants-answer { animation: none; }
+}

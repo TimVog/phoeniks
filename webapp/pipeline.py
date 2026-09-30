@@ -18,8 +18,6 @@ need a job running outside the request once thickness search reaches the screen.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
 
 import phoeniks
@@ -36,14 +34,9 @@ from phoeniks.types import ThicknessResult, THzData
 from phoeniks.utils.analytical import get_initial_refractive_index
 
 
-def load_csv(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return (time, reference_signal, sample_signal) from a fixture-format CSV."""
-    d = np.loadtxt(path, delimiter=",", skiprows=3)
-    return d[:, 0], d[:, 1], d[:, 2]
-
-
-def signal_stage(time: np.ndarray,
+def signal_stage(t_ref: np.ndarray,
                  ref: np.ndarray,
+                 t_sam: np.ndarray,
                  sam: np.ndarray,
                  cfg: ExtractionConfig) -> THzData:
     """Everything up to and including echo analysis.
@@ -51,7 +44,9 @@ def signal_stage(time: np.ndarray,
     Leaves `data.echoes` populated with the detected echoes, the suggested window
     and the diagnostic overlay, and stops there.
     """
-    data = phoeniks.load(time, ref, time, sam)
+    # Each trace keeps its own time axis, one file per measurement as an oscilloscope saves
+    # them. interpolate() puts both on one grid.
+    data = phoeniks.load(t_ref, ref, t_sam, sam)
     data = phoeniks.cut_time(data)
     data = phoeniks.interpolate(data)
     data = phoeniks.analyze_echoes(data,

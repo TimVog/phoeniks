@@ -16,12 +16,14 @@ const $ = (id) => document.getElementById(id);
 // they drift: these names are the stylesheet's, not new ones.
 const MARKS = { ok: "●", warn: "▲", bad: "■", unknown: "–" };
 const STATE_CLASS = { ok: "", warn: "warn", bad: "error", unknown: "absent" };
-const STEPS = ["signal", "window", "thickness", "extract"];
+const STEPS = ["load", "signal", "window", "thickness", "extract"];
+const SLOTS = ["reference", "sample"];
+// Picoseconds per unit, for stating an axis the way the plots show it.
+const PS_PER = { fs: 1e-3, ps: 1, ns: 1e3, s: 1e12 };
 const POLL_MS = 300;
 
 const logBox = $("log");
 
-// ------------------------------------------------------------------------------- the log
 // It holds what the program did rather than what it drew, because it exists to be pasted
 // into a message. Server lines arrive already scrubbed of absolute paths; client lines are
 // written here and never contain one.
@@ -41,15 +43,16 @@ function takeServerLines(job) {
   logBox.scrollTop = logBox.scrollHeight;
 }
 
-// ------------------------------------------------------------------------------ the form
 // One place that reads the screen, so nothing else has to know which control a value
 // came from or what it is called on the wire.
 function form() {
   const number = (id) => Number($(id).value);
   const chosen = document.querySelector('input[name="thickness_source"]:checked');
   const body = {
-    file: $("file").value,
-    thickness_mm: number("thickness_mm"),
+    reference: spec("reference"),
+    sample: spec("sample"),
+    // Empty is a valid state: nothing typed, the thickness comes from the data.
+    thickness_mm: $("thickness_mm").value.trim() === "" ? null : number("thickness_mm"),
     echo_n_min: number("echo_n_min"),
     echo_n_max: number("echo_n_max"),
     max_echoes: number("max_echoes"),
@@ -71,7 +74,6 @@ function form() {
   return body;
 }
 
-// ---------------------------------------------------------------------------- the plots
 // No scroll zoom: the canvas scrolls, and a wheel over a plot must scroll it rather than
 // zoom an axis. Zoom is the box drag, and a double click resets.
 const CONFIG = { displaylogo: false, responsive: true, scrollZoom: false,
@@ -241,7 +243,6 @@ function redrawForTheme() {
   if (lastSpectrum) spectrumPlot(lastSpectrum);
 }
 
-// ------------------------------------------------------------------------------ the theme
 /* Light or dark, and which of them is on screen.
  *
  * The choice is one attribute, `data-theme` on the html element, and the stylesheet
@@ -274,11 +275,10 @@ function toggleTheme() {
   redrawForTheme();
 }
 
-// ----------------------------------------------------------------------------- the checks
 // Every reading, from every step, in the rail at once, so choosing a step can never
 // close over a problem. A reading that is not "ok" is a button, and the button is the
 // remedy: it goes to the step, focuses the field the reading names and pulses it.
-const readings = { signal: [], window: [], thickness: [], extract: [] };
+const readings = { load: [], signal: [], window: [], thickness: [], extract: [] };
 const STEP_OF_FIELD = {};
 
 function drawChecks() {
@@ -337,7 +337,6 @@ function goToField(field, state) {
   el.focus({ preventScroll: true });
 }
 
-// ---------------------------------------------------------------------------- the steps
 let current = "signal";
 
 function goTo(step) {
@@ -353,12 +352,315 @@ function goTo(step) {
   // Back stays visible and disabled on the first step, so nothing shifts sideways.
   const at = STEPS.indexOf(step);
   $("prev").disabled = at === 0;
+  $("next").disabled = step === "load" && !loaded();
   $("next").hidden = at === STEPS.length - 1;
   $("run").hidden = at !== STEPS.length - 1;
   $("foot-where").textContent = `step ${at + 1} of ${STEPS.length}`;
 }
 
-// ---------------------------------------------------------------------------- the window
+// One slot per trace. What the server said about the file, and what the person chose from
+// it: which column is time, which is the amplitude, and the time unit, confirmed.
+const slots = { reference: null, sample: null };
+
+function spec(role) {
+  const s = slots[role];
+  if (!s) return null;
+  return { sha256: s.preview.sha256, time: s.time, signal: s.signal, time_unit: s.unit };
+}
+
+function slotReady(role) {
+  const s = slots[role];
+  return Boolean(s && s.time !== null && s.signal !== null && s.confirmed);
+}
+
+function loaded() {
+  return SLOTS.every(slotReady);
+}
+
+// The rail past the Load step opens once both traces are in, and closes again if one goes.
+function updateRail() {
+  for (const button of document.querySelectorAll(".step")) {
+    button.disabled = button.dataset.step !== "load" && !loaded();
+  }
+  $("next").disabled = current === "load" && !loaded();
+}
+
+// Shown in the slot it belongs to, and written to the log as well, because a log pasted
+// into a message is often all there is to go on.
+function slotError(role, message) {
+  $(`${role}-error`).textContent = message;
+  $(`${role}-error`).hidden = !message;
+  if (message) say(`${role}: ${message}`);
+}
+
+async function readInto(role, body) {
+  slotError(role, "");
+  try {
+    adopt(role, await call("POST", "/api/parse", { slot: role, ...body }));
+  } catch (error) {
+    slotError(role, String(error.message || error));
+  }
+}
+
+function adopt(role, preview) {
+  // A time unit the file does not state stays empty until the person chooses one.
+  const declared = preview.time_unit !== null;
+  slots[role] = { preview, time: preview.time, signal: preview.signal,
+                  unit: declared ? preview.time_unit : "", confirmed: declared };
+  $(`${role}-paste`).hidden = true;
+  drawSlot(role);
+  say(`${role}: ${preview.name}, ${preview.rows} rows`);
+  if (declared) say(`${role}: time unit ${preview.time_unit}, from the file`);
+  if (role === "sample") takeStatedThickness(preview);
+  sayAxis(role);
+  loadChanged();
+}
+
+// Where the value in the thickness field came from: "header", "user", "spectrum", or null
+// for an empty field. A value the person typed is never replaced by a file.
+let thicknessFrom = null;
+
+function showThicknessOrigin() {
+  $("thickness-origin").textContent = {
+    header: "showing the thickness the sample file states",
+    user: "showing a value that is measured",
+    spectrum: "showing a value that is from the spectrum",
+  }[thicknessFrom] ?? "no thickness in force";
+}
+
+function takeStatedThickness(preview) {
+  const field = $("thickness_mm");
+  const stated = preview.thickness_mm;
+  if (stated === null) {
+    // A thickness stated by the previous sample file does not belong to this one
+    if (thicknessFrom === "header") {
+      field.value = "";
+      thicknessFrom = null;
+      say("thickness cleared: this sample file states none");
+      showThicknessOrigin();
+    }
+    return;
+  }
+  if (thicknessFrom === "user" && field.value.trim() !== "") {
+    say(`sample: the file states ${stated.toFixed(4)} mm, the typed ${field.value} mm is kept`);
+    return;
+  }
+  field.value = stated.toFixed(4);
+  thicknessFrom = "header";
+  $("thickness_typed").checked = true;
+  say(`thickness ${field.value} mm, from the sample file`);
+  showThicknessOrigin();
+}
+
+// The time axis as the program understood it, in the log. A unit read wrongly shows up here
+// as a span or a step that cannot be right, before anything is computed from it.
+function sayAxis(role) {
+  if (!slotReady(role)) return;
+  const s = slots[role];
+  const column = s.preview.columns[s.time];
+  const [first, last] = column.ends.map((v) => v * PS_PER[s.unit]);
+  const step = (last - first) / (s.preview.rows - 1);
+  say(`${role}: time axis ${first.toFixed(2)} to ${last.toFixed(2)} ps, ` +
+      `${s.preview.rows} points, step ${step.toPrecision(3)} ps`);
+}
+
+function loadChanged() {
+  windowOverridden = false;
+  // Nothing typed means the data has to say, so that is where the thickness step starts.
+  if ($("thickness_mm").value.trim() === "") $("thickness_from_data").checked = true;
+  updateRail();
+  if (loaded()) schedule();
+}
+
+function drawSlot(role) {
+  const s = slots[role];
+  const p = s.preview;
+  $(`${role}-loaded`).hidden = false;
+  $(`${role}-name`).textContent = p.name;
+  $(`${role}-about`).textContent = `${p.rows} rows, ${p.separator} separated`;
+
+  const notes = $(`${role}-notes`);
+  notes.textContent = "";
+  const note = (text) => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    notes.append(item);
+  };
+  if (p.converted) note("decimal commas read as points");
+  for (const line of p.skipped) note(`skipped: ${line}`);
+  for (const [key, value] of Object.entries(p.header)) {
+    if (key !== "columns") note(`${key} = ${value}`);
+  }
+
+  // One dropdown above each column, the column's own name and unit under it, then its first
+  // values, so a column is recognised by its numbers and not only by whoever named it.
+  const roles = $(`${role}-roles`);
+  const names = $(`${role}-colnames`);
+  const head = $(`${role}-head`);
+  roles.textContent = "";
+  names.textContent = "";
+  head.textContent = "";
+  for (const column of p.columns) {
+    const cell = document.createElement("th");
+    const select = document.createElement("select");
+    for (const choice of ["time", "amplitude", "ignore"]) {
+      const option = document.createElement("option");
+      option.value = choice;
+      option.textContent = choice;
+      select.append(option);
+    }
+    select.value = column.index === s.time ? "time"
+      : column.index === s.signal ? "amplitude" : "ignore";
+    select.addEventListener("change", () => chooseRole(role, column.index, select.value));
+    cell.append(select);
+    roles.append(cell);
+
+    const name = document.createElement("th");
+    name.textContent = column.name ? (column.unit ? `${column.name} (${column.unit})` : column.name)
+      : "";
+    names.append(name);
+  }
+  const rows = Math.max(...p.columns.map((c) => c.head.length));
+  for (let i = 0; i < rows; i += 1) {
+    const row = document.createElement("tr");
+    for (const column of p.columns) {
+      const cell = document.createElement("td");
+      const value = column.head[i];
+      cell.textContent = value === undefined ? "" : value === null ? "nan" : String(value);
+      row.append(cell);
+    }
+    head.append(row);
+  }
+
+  const unit = $(`${role}-unit`);
+  unit.value = s.unit;
+  unit.classList.toggle("wants-answer", !s.confirmed);
+  $(`${role}-unit-say`).textContent = !s.confirmed ? "not stated in the file, please choose"
+    : p.time_unit === s.unit ? "as the file states" : "confirmed";
+}
+
+// A role taken by one column is given up by the column that had it, so there is always at
+// most one time and one amplitude, and "ignore" is what the rest are.
+function chooseRole(role, index, choice) {
+  const s = slots[role];
+  if (s.time === index) s.time = null;
+  if (s.signal === index) s.signal = null;
+  if (choice === "time") s.time = index;
+  if (choice === "amplitude") s.signal = index;
+  drawSlot(role);
+  if (choice === "time") sayAxis(role);
+  loadChanged();
+}
+
+function confirmUnit(role) {
+  const s = slots[role];
+  if (!s) return;
+  s.unit = $(`${role}-unit`).value;
+  s.confirmed = s.unit !== "";
+  drawSlot(role);
+  say(`${role}: time unit ${s.unit}, confirmed by user`);
+  sayAxis(role);
+  loadChanged();
+}
+
+function toBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+// The bytes go to the server undecoded, so it decodes them with the library's own rule and
+// the checksum is that of the file. A FileReader decoding text would replace what it cannot
+// read, and a file that is not UTF-8 would be misread instead of refused.
+async function readFile(role, file) {
+  await readInto(role, { name: file.name, data: toBase64(await file.arrayBuffer()) });
+}
+
+// A real open dialog in the window. In a browser the file input stands in for it.
+async function openFile(role) {
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.open_text) {
+    const chosen = await api.open_text();
+    if (chosen) await readInto(role, chosen);
+    return;
+  }
+  const input = $("file-input");
+  input.dataset.slot = role;
+  input.value = "";
+  input.click();
+}
+
+function readPasted(role) {
+  if ($(`${role}-one-column`).checked) {
+    readInto(role, { name: `pasted ${role}`, time_text: $(`${role}-time-text`).value,
+                     signal_text: $(`${role}-signal-text`).value });
+  } else {
+    readInto(role, { name: `pasted ${role}`, text: $(`${role}-text`).value });
+  }
+}
+
+async function loadExamples() {
+  const payload = await call("GET", "/api/examples");
+  const select = $("example");
+  for (const name of payload.examples) {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    select.append(option);
+  }
+  $("load-example").disabled = !payload.examples.length;
+}
+
+async function loadExample() {
+  try {
+    const both = await call("POST", "/api/example", { name: $("example").value });
+    for (const role of SLOTS) {
+      slotError(role, "");
+      adopt(role, both[role]);
+    }
+  } catch (error) {
+    fail(String(error.message || error));
+  }
+}
+
+function mountLoad() {
+  for (const role of SLOTS) {
+    $(`${role}-open`).addEventListener("click", () => openFile(role));
+    $(`${role}-paste-toggle`).addEventListener("click", () => {
+      $(`${role}-paste`).hidden = !$(`${role}-paste`).hidden;
+    });
+    $(`${role}-one-column`).addEventListener("change", () => {
+      const one = $(`${role}-one-column`).checked;
+      $(`${role}-pair`).hidden = !one;
+      $(`${role}-text`).hidden = one;
+    });
+    $(`${role}-read`).addEventListener("click", () => readPasted(role));
+    $(`${role}-unit`).addEventListener("change", () => confirmUnit(role));
+
+    const drop = $(`${role}-drop`);
+    drop.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      drop.classList.add("over");
+    });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (event) => {
+      event.preventDefault();
+      drop.classList.remove("over");
+      const file = event.dataTransfer.files[0];
+      if (file) readFile(role, file);
+    });
+  }
+  $("file-input").addEventListener("change", () => {
+    const file = $("file-input").files[0];
+    if (file) readFile($("file-input").dataset.slot, file);
+  });
+  $("load-example").addEventListener("click", loadExample);
+  updateRail();
+}
+
 let windowOverridden = false;
 let suggestedWindow = [null, null];
 let traceSpan = null;
@@ -395,7 +697,6 @@ function useSuggestedWindow() {
   schedule();
 }
 
-// ------------------------------------------------------------------------------- the wire
 async function call(method, url, body) {
   const options = { method };
   if (body !== undefined) {
@@ -433,7 +734,7 @@ async function refresh() {
 }
 
 async function runSignal() {
-  if (!$("file").value) return;
+  if (!loaded()) return;
   try {
     const out = await call("POST", "/api/signal", form());
     clearFailure();
@@ -448,7 +749,8 @@ async function runSignal() {
     }
     if (!windowOverridden) showWindow(out.plot.window_ps);
     setWindowOrigin(windowOverridden ? "set by hand" : "suggested");
-    say(`signal and echoes: ${out.elapsed_ms} ms`);
+    const found = out.readings.find((r) => r.id === "echo.count" || r.id === "echo.resolution");
+    say(`echo analysis: ${found ? found.value : "done"} (computed in ${out.elapsed_ms} ms)`);
     timePlot(out.plot, out.plot.window_ps, out.plot.t_rolloff_ps);
   } catch (error) {
     readings.signal = [];
@@ -458,23 +760,39 @@ async function runSignal() {
 }
 
 async function runThickness() {
-  if (!$("file").value) return;
+  if (!loaded()) return;
   try {
     const out = await call("POST", "/api/thickness", form());
     readings.thickness = out.readings;
-    if (form().thickness_source === "spectrum" && out.spectrum_um !== null) {
+    const fromData = form().thickness_source === "spectrum";
+    if (fromData && out.spectrum_um !== null) {
       $("thickness_mm").value = (out.spectrum_um / 1e3).toFixed(4);
-      $("thickness-origin").textContent = "showing a value that is from the spectrum";
-    } else {
-      $("thickness-origin").textContent = "showing a value that is measured";
+      thicknessFrom = "spectrum";
+      sayThickness(`thickness ${$("thickness_mm").value} mm, from the spectrum (${out.method})`);
+    } else if (fromData) {
+      // Nothing is put in its place: the person decides what to use instead.
+      if (thicknessFrom === "spectrum") {
+        $("thickness_mm").value = "";
+        thicknessFrom = null;
+      }
+      sayThickness(`thickness from the spectrum: no Fabry-Perot peak found (${out.method}), ` +
+                   "type the measured one");
     }
+    showThicknessOrigin();
   } catch (error) {
     readings.thickness = [];
     fail(String(error.message || error));
   }
 }
 
-// ------------------------------------------------------------------------------ the run
+// Each thickness line once, not on every refresh that arrives at the same answer.
+let lastThicknessLine = null;
+
+function sayThickness(line) {
+  if (line !== lastThicknessLine) say(line);
+  lastThicknessLine = line;
+}
+
 let currentJob = null;
 
 async function run() {
@@ -508,7 +826,6 @@ async function run() {
   }
 }
 
-// ------------------------------------------------------------------------------ the shell
 // Resizing the log by its own border. The floor is five lines measured from the box
 // rather than a number picked to look about right, so it cannot collapse to one line
 // on a different font or zoom.
@@ -581,27 +898,6 @@ async function stamp() {
   say(`phoeniks ${buildId}`);
 }
 
-async function loadFiles() {
-  const payload = await call("GET", "/api/files");
-  const select = $("file");
-  for (const file of payload.files) {
-    const option = document.createElement("option");
-    option.value = file.name;
-    option.textContent = file.name;
-    option.dataset.thickness = file.thickness_m === null ? "" : file.thickness_m;
-    select.append(option);
-  }
-  if (!payload.files.length) return;
-  adoptFileThickness();
-}
-
-function adoptFileThickness() {
-  const option = $("file").selectedOptions[0];
-  if (option && option.dataset.thickness) {
-    $("thickness_mm").value = (Number(option.dataset.thickness) * 1e3).toFixed(4);
-  }
-}
-
 function mount() {
   for (const button of document.querySelectorAll(".step")) {
     button.addEventListener("click", () => goTo(button.dataset.step));
@@ -614,15 +910,15 @@ function mount() {
     if (currentJob) call("DELETE", `/api/jobs/${currentJob}`);
   });
 
-  $("file").addEventListener("change", () => {
-    windowOverridden = false;
-    adoptFileThickness();
-    schedule();
-  });
+  mountLoad();
   for (const id of ["echo_n_min", "echo_n_max", "max_echoes", "thickness_mm",
                     "t_rolloff_ps", "freq_low_floor_thz", "n_min", "n_max"]) {
     $(id).addEventListener("input", schedule);
   }
+  $("thickness_mm").addEventListener("input", () => {
+    thicknessFrom = $("thickness_mm").value.trim() === "" ? null : "user";
+    showThicknessOrigin();
+  });
   $("thickness_method").addEventListener("change", schedule);
   for (const radio of document.querySelectorAll('input[name="thickness_source"]')) {
     radio.addEventListener("change", schedule);
@@ -685,8 +981,8 @@ function mount() {
       redrawForTheme();
     });
   }
-  goTo("signal");
-  stamp().then(loadFiles).then(refresh);
+  goTo("load");
+  stamp().then(loadExamples);
 }
 
 if (typeof document !== "undefined" && document.getElementById("log")) mount();

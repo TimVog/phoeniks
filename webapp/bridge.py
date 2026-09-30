@@ -1,12 +1,13 @@
 """What the page may ask the operating system for, and nothing else.
 
-Only the save dialog so far. A folder picker waits on the session folder, which is a
+An open and a save dialog so far. A folder picker waits on the session folder, which is a
 data model question that is not settled, and a manual window waits on there being a
 manual to open.
 """
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 
 
@@ -24,11 +25,27 @@ class Bridge:
     side.
     """
 
+    def open_text(self) -> dict | None:
+        """A file chosen in the OS dialog, as its name and its bytes in base64.
+
+        The bytes rather than text, so the server decodes them with the library's rule and
+        the checksum is that of the file. The name only, for the same reason save_text
+        returns only a name.
+        """
+        import webview
+
+        window = webview.windows[0]
+        chosen = window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=False)
+        if not chosen:
+            return None
+        path = Path(chosen if isinstance(chosen, str) else chosen[0])
+        return {"name": path.name, "data": base64.b64encode(path.read_bytes()).decode("ascii")}
+
     def save_text(self, suggested: str, text: str) -> str | None:
         import webview
 
         window = webview.windows[0]
-        chosen = window.create_file_dialog(webview.SAVE_DIALOG, save_filename=suggested)
+        chosen = window.create_file_dialog(webview.FileDialog.SAVE, save_filename=suggested)
         if not chosen:
             return None
         target = Path(chosen if isinstance(chosen, str) else chosen[0])

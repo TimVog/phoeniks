@@ -8,7 +8,6 @@ process boundary and have to pickle.
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import results
@@ -26,4 +25,5 @@ def extract(payload: dict[str, Any], report: Any) -> dict[str, Any]:
         done = STAGES.index(stage) + 1 if stage in STAGES else 0
         report(done, len(STAGES), stage)
 
-    return results.extraction_result(Path(payload["path"]), payload["params"], report=announce)
+    return results.extraction_result(tuple(payload["traces"]), payload["params"],
+                                     report=announce)

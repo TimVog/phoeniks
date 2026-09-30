@@ -38,16 +38,27 @@ APP_JS = (WEBAPP / "static" / "app.js").read_text()
 READINGS_PY = (WEBAPP / "readings.py").read_text()
 STYLE = (WEBAPP / "static" / "style.css").read_text()
 
-SAMPLE = "COC_ID_80.csv"
-SAMPLE_MM = 1.5177          # the header thickness of the bundled COC fixture
+SAMPLE_MM = 1.5177          # the caliper thickness of the bundled COC example
 SAMPLE_N = 1.527            # its published index near 1 THz
+
+
+def measurement(name: str = "coc") -> dict:
+    """Both traces of a bundled example, loaded through the Load step's own parser.
+
+    The COC example ships with the program. The others are local data that a public checkout
+    does not have, so their tests skip there.
+    """
+    if name not in main._examples():
+        pytest.skip(f"the {name} example is local data, not bundled")
+    loaded = main.example(main.ExampleRequest(name=name))
+    keys = ("sha256", "time", "signal", "time_unit")
+    return {role: {k: preview[k] for k in keys} for role, preview in loaded.items()}
 
 
 def markup_ids() -> set[str]:
     return set(re.findall(r'id="([^"]+)"', INDEX))
 
 
-# --- the JavaScript guards -------------------------------------------------
 def test_app_js_parses():
     """A script with a syntax error attaches no handlers and fails silently.
 
@@ -104,10 +115,9 @@ def test_reading_fields_exist_in_markup():
     assert not missing, f"readings point at fields that do not exist: {sorted(missing)}"
 
 
-# --- the pipeline guards ---------------------------------------------------
 def test_signal_stage_is_fast_and_sane():
     """The first rail step has to be cheap enough to re-run while typing."""
-    out = main.signal(main.SignalRequest(file=SAMPLE, thickness_mm=SAMPLE_MM))
+    out = main.signal(main.SignalRequest(**measurement(), thickness_mm=SAMPLE_MM))
     assert out["elapsed_ms"] < 500
     by_id = {r["id"]: r for r in out["readings"]}
     assert by_id["echo.count"]["state"] == "ok"
@@ -117,7 +127,7 @@ def test_signal_stage_is_fast_and_sane():
 
 def test_payload_carries_the_overlay():
     """The diagnostic overlay is the reason this pane exists, so it must arrive."""
-    plot = main.signal(main.SignalRequest(file=SAMPLE, thickness_mm=SAMPLE_MM))["plot"]
+    plot = main.signal(main.SignalRequest(**measurement(), thickness_mm=SAMPLE_MM))["plot"]
     assert plot["search_ps"] is not None
     assert len(plot["echo_times_ps"]) >= 1
     assert plot["rejected"], "the rejected candidate and its reason should be shown"
@@ -131,7 +141,7 @@ def test_index_outside_bounds_is_caught_before_the_expensive_stage():
     This is the point of splitting the rail here. Bounds that exclude the true
     index would otherwise only show up after a full extraction.
     """
-    out = main.signal(main.SignalRequest(file=SAMPLE, thickness_mm=SAMPLE_MM,
+    out = main.signal(main.SignalRequest(**measurement(), thickness_mm=SAMPLE_MM,
                                          n_min=SAMPLE_N + 0.1, n_max=SAMPLE_N + 0.4))
     reading = next(r for r in out["readings"] if r["id"] == "echo.index")
     assert reading["state"] == "bad"
@@ -145,7 +155,7 @@ def test_wrong_thickness_is_caught():
     saying overlapping things is how people learn to skip both, so the comparison
     lives in one place and shows all the estimates side by side.
     """
-    out = main.thickness(main.SignalRequest(file=SAMPLE, thickness_mm=SAMPLE_MM * 1.3))
+    out = main.thickness(main.SignalRequest(**measurement(), thickness_mm=SAMPLE_MM * 1.3))
     reading = next(r for r in out["readings"] if r["id"] == "thickness.spread")
     assert reading["state"] == "bad"
     assert reading["field"] == "thickness_mm"
@@ -159,16 +169,16 @@ def test_the_band_floor_reaches_the_thickness_step():
     "no Fabry-Perot peak found" for a sample where there plainly is one. Nothing
     failed, the physics just quietly changed.
     """
-    with_floor = main.thickness(main.SignalRequest(file="PEEK_ID_96.csv", thickness_mm=2.538))
+    with_floor = main.thickness(main.SignalRequest(**measurement("peek"), thickness_mm=2.538))
     assert with_floor["spectrum_um"] == pytest.approx(2515, abs=5)
 
-    without = main.thickness(main.SignalRequest(file="PEEK_ID_96.csv", thickness_mm=2.538,
+    without = main.thickness(main.SignalRequest(**measurement("peek"), thickness_mm=2.538,
                                                 freq_low_floor_thz=None))
     assert without["spectrum_um"] is None
 
 
 def test_a_missing_peak_is_a_reading_and_not_a_crash():
-    out = main.thickness(main.SignalRequest(file="PEEK_ID_96.csv", thickness_mm=2.538,
+    out = main.thickness(main.SignalRequest(**measurement("peek"), thickness_mm=2.538,
                                             freq_low_floor_thz=None))
     reading = next(r for r in out["readings"] if r["id"] == "thickness.spectrum")
     assert reading["state"] == "warn"
@@ -183,7 +193,7 @@ def test_optical_estimates_agreeing_against_a_caliper_is_visible():
     well under a micrometre and sit 3.5 % from the typed caliper value. Which one is
     right is not a threshold's business, but that they disagree is worth saying.
     """
-    out = main.thickness(main.SignalRequest(file="PE-300_ID_44.csv", thickness_mm=3.066))
+    out = main.thickness(main.SignalRequest(**measurement("pe300"), thickness_mm=3.066))
     reading = next(r for r in out["readings"] if r["id"] == "thickness.spread")
     assert reading["state"] == "warn"
     assert out["spectrum_um"] == pytest.approx(2959, abs=5)
@@ -191,7 +201,7 @@ def test_optical_estimates_agreeing_against_a_caliper_is_visible():
 
 def test_extraction_reaches_the_published_index():
     """End to end, against a value the library's own fixture is known to give."""
-    out = main.extract(main.ExtractRequest(file=SAMPLE, thickness_mm=SAMPLE_MM,
+    out = main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
                                            n_min=1.4, n_max=1.7))
     plot = out["plot"]
     n = [v for v in plot["n"] if v is not None]
@@ -202,7 +212,7 @@ def test_extraction_reaches_the_published_index():
 
 
 def window_readings(**knobs) -> dict:
-    out = main.signal(main.SignalRequest(file=SAMPLE, thickness_mm=SAMPLE_MM, **knobs))
+    out = main.signal(main.SignalRequest(**measurement(), thickness_mm=SAMPLE_MM, **knobs))
     return {r["id"]: r for r in out["window_readings"]}
 
 
@@ -242,7 +252,7 @@ def test_the_rolloff_margin_pre_empts_the_library_error():
     assert by_id["window.rolloff"]["field"] == "t_rolloff_ps"
 
     with pytest.raises(Exception) as raised:
-        main.extract(main.ExtractRequest(file=SAMPLE, thickness_mm=SAMPLE_MM,
+        main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
                                          window_start_ps=-70.0, window_end_ps=12.8))
     assert raised.value.status_code == 422
     assert "before time axis" in raised.value.detail
@@ -250,13 +260,13 @@ def test_the_rolloff_margin_pre_empts_the_library_error():
 
 def test_an_override_keeps_the_suggestion_visible():
     """Both windows reach the plot, so a moved edge stays distinguishable."""
-    plot = main.signal(main.SignalRequest(file=SAMPLE, thickness_mm=SAMPLE_MM,
+    plot = main.signal(main.SignalRequest(**measurement(), thickness_mm=SAMPLE_MM,
                                           window_start_ps=-22.5,
                                           window_end_ps=11.0))["plot"]
     assert plot["window_ps"] == [-22.5, 11.0]
     assert plot["suggested_ps"] != plot["window_ps"]
 
-    untouched = main.signal(main.SignalRequest(file=SAMPLE, thickness_mm=SAMPLE_MM))["plot"]
+    untouched = main.signal(main.SignalRequest(**measurement(), thickness_mm=SAMPLE_MM))["plot"]
     assert untouched["window_ps"] == untouched["suggested_ps"]
 
 
@@ -270,8 +280,8 @@ def test_javascript_runs_against_the_real_payloads(tmp_path):
     if node is None:
         pytest.skip("node not installed")
     payloads = {
-        "signal": main.signal(main.SignalRequest(file=SAMPLE, thickness_mm=SAMPLE_MM)),
-        "extraction": main.extract(main.ExtractRequest(file=SAMPLE, thickness_mm=SAMPLE_MM,
+        "signal": main.signal(main.SignalRequest(**measurement(), thickness_mm=SAMPLE_MM)),
+        "extraction": main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
                                                        n_min=1.4, n_max=1.7)),
     }
     path = tmp_path / "payloads.json"
@@ -281,7 +291,6 @@ def test_javascript_runs_against_the_real_payloads(tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
 
 
-# --- the worker process ----------------------------------------------------
 def wait_for_job(job_id: str, timeout_s: float = 90.0) -> dict:
     """Poll a job to completion, the way the screen does."""
     deadline = time.perf_counter() + timeout_s
@@ -299,7 +308,7 @@ def test_both_transports_give_the_same_answer():
     This is the test that keeps the two paths from drifting. The screen uses the job,
     a script uses the request, and neither should be the special one.
     """
-    request = main.ExtractRequest(file=SAMPLE, thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
+    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
     in_request = main.extract(request)
 
     job = wait_for_job(main.submit_job(request)["id"])
@@ -311,7 +320,7 @@ def test_both_transports_give_the_same_answer():
 
 def test_a_job_reports_the_stages_it_passed():
     """Progress is a named stage, not a fraction invented from a loop."""
-    request = main.ExtractRequest(file=SAMPLE, thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
+    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
     job = wait_for_job(main.submit_job(request)["id"])
     assert job["done"] == job["total"] == len(work.STAGES)
     assert any("optimizing n and k" in line for line in job["log"])
@@ -320,7 +329,7 @@ def test_a_job_reports_the_stages_it_passed():
 
 def test_cancelling_terminates_the_work():
     """Cancel has to stop CPU-bound work, which means terminating its process."""
-    request = main.ExtractRequest(file=SAMPLE, thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
+    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
     job_id = main.submit_job(request)["id"]
     cancelled = main.cancel_job(job_id)
     assert cancelled["status"] == "canceled"
@@ -351,12 +360,11 @@ def test_the_log_carries_no_absolute_paths():
     """
     assert jobs.scrub(f"File \"{Path.home()}/secret/thing.py\", line 3") == \
         'File "~/secret/thing.py", line 3'
-    request = main.ExtractRequest(file=SAMPLE, thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
+    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
     job = wait_for_job(main.submit_job(request)["id"])
     assert not any(str(Path.home()) in line for line in job["log"])
 
 
-# --- the native shell ------------------------------------------------------
 def wait_for(url: str, timeout_s: float = 30.0) -> bool:
     deadline = time.perf_counter() + timeout_s
     while time.perf_counter() < deadline:
@@ -383,10 +391,10 @@ def test_the_shell_serves_and_leaves_nothing_behind():
                              cwd=WEBAPP, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True)
     try:
-        assert wait_for(f"http://127.0.0.1:{port}/api/files"), "the shell never started serving"
+        assert wait_for(f"http://127.0.0.1:{port}/api/build"), "the shell never started serving"
         shell.terminate()
         shell.wait(timeout=20)
-        assert not wait_for(f"http://127.0.0.1:{port}/api/files", timeout_s=3), "still serving"
+        assert not wait_for(f"http://127.0.0.1:{port}/api/build", timeout_s=3), "still serving"
         time.sleep(0.5)
         assert not child_pids(shell.pid), "the worker process outlived the server"
     finally:
@@ -451,7 +459,7 @@ def test_the_window_path_is_taken_and_gets_the_served_url(monkeypatch):
         def start():
             # The window is up. Prove the server behind it is answering, which is
             # the one thing a stub could otherwise paper over.
-            with urllib.request.urlopen(opened["url"] + "/api/files", timeout=5) as answer:
+            with urllib.request.urlopen(opened["url"] + "/api/build", timeout=5) as answer:
                 opened["served"] = answer.status
 
     port = run.free_port()
@@ -463,7 +471,7 @@ def test_the_window_path_is_taken_and_gets_the_served_url(monkeypatch):
     assert opened["url"] == f"http://127.0.0.1:{port}"
     assert opened["served"] == 200
     # main() returns only after shutting the server down, so the port is free again.
-    assert not wait_for(f"http://127.0.0.1:{port}/api/files", timeout_s=3)
+    assert not wait_for(f"http://127.0.0.1:{port}/api/build", timeout_s=3)
 
 
 def test_bundled_paths_follow_the_unpack_directory(monkeypatch, tmp_path):
@@ -498,7 +506,7 @@ def test_an_unresolved_echo_sample_gets_an_absorption_caveat():
 
     params = {"thickness_mm": SAMPLE_MM, "n_min": 1.4, "n_max": 1.7}
     cfg = pipeline.config_from(params)
-    data = pipeline.signal_stage(*pipeline.load_csv(main._resolve(SAMPLE)), cfg)
+    data = pipeline.signal_stage(*main._traces(main.SignalRequest(**measurement())), cfg)
     data = pipeline.extraction_stage(data, SAMPLE_MM * 1e-3, cfg)
 
     assert "alpha.thin" not in {r.id for r in reading_rules.extraction_readings(data)}
@@ -509,7 +517,6 @@ def test_an_unresolved_echo_sample_gets_an_absorption_caveat():
     assert caveat.field is None, "nothing the user can type makes a thin sample thick"
 
 
-# --- the grids -------------------------------------------------------------
 class Children(HTMLParser):
     """Direct element children of the first element carrying a given class."""
 
@@ -644,7 +651,6 @@ def test_inputs_that_are_not_text_fields_are_exempted(kind):
         f"an input of type {kind} is on screen with nothing exempting it from the field sizing"
 
 
-# --- the theme -------------------------------------------------------------
 # A display switch looks like the least consequential thing in the program, and the
 # ways it goes wrong are all quiet ones: a palette whose two halves drifted apart, a
 # page pinned light on a dark desktop that keeps the dark scrollbar, a decoration
@@ -786,3 +792,105 @@ def test_the_theme_follows_the_desktop_until_it_is_overridden():
         "the choice is being sent somewhere, which is persistence without the anti-flash half"
     assert "prefers-color-scheme: dark" in APP_JS, \
         "nothing asks the desktop what it wants, so the pill cannot start in the right state"
+
+
+def parsed(**body) -> dict:
+    return main.parse(main.ParseRequest(slot="sample", name="pasted", **body))
+
+
+def test_a_file_is_read_by_the_library_with_its_own_checksum():
+    """The server decodes the bytes itself, so the checksum is the file's, as read() says."""
+    import base64
+
+    from phoeniks.io.text import read
+    path = WEBAPP / "sample_data" / "coc" / "sample.csv"
+    preview = main.parse(main.ParseRequest(
+        slot="sample", name="sample.csv", data=base64.b64encode(path.read_bytes()).decode("ascii")))
+    assert preview["sha256"] == read(path).sha256
+    assert preview["time_unit"] == "s"
+    assert preview["role"] == "sample"
+
+
+def test_text_that_is_not_utf8_is_refused_rather_than_misread():
+    import base64
+    with pytest.raises(Exception) as raised:
+        main.parse(main.ParseRequest(slot="sample", name="latin.csv",
+                                     data=base64.b64encode("0,1\n1,\xb52\n".encode("latin-1"))
+                                     .decode("ascii")))
+    assert raised.value.status_code == 422
+    assert "line 2" in raised.value.detail and "CSV UTF-8" in raised.value.detail
+    assert "binary" in raised.value.detail
+
+
+@pytest.mark.parametrize("magic", [b"PK\x03\x04", b"\xd0\xcf\x11\xe0", b"\x89HDF\r\n"])
+def test_a_binary_file_is_said_to_be_one_rather_than_bad_text(magic):
+    """An xlsx is not text in the wrong encoding, so the message says binary and names it."""
+    import base64
+    with pytest.raises(Exception) as raised:
+        main.parse(main.ParseRequest(slot="sample", name="measurement.xlsx",
+                                     data=base64.b64encode(magic + b"\x00" * 40).decode("ascii")))
+    assert "binary file detected (measurement.xlsx)" in raised.value.detail
+    assert "UTF-8 text file" in raised.value.detail
+
+
+def test_decimal_commas_from_a_spreadsheet_are_read_and_said():
+    preview = parsed(text="Zeit\tSignal\n0,0\t1,5\n0,1\t-2,5e-3\n0,2\t3\n")
+    assert preview["converted"]
+    assert preview["separator"] == "tab"
+    assert preview["columns"][1]["head"] == [1.5, -0.0025, 3.0]
+
+
+def test_commas_that_could_be_separators_are_not_converted():
+    """"1,5,2" is three numbers or one and a half and two, so it is refused, not guessed."""
+    with pytest.raises(Exception) as raised:
+        parsed(text="1,5,2\n3,4\n")
+    assert raised.value.status_code == 422
+
+
+def test_one_column_at_a_time_needs_matching_rows():
+    preview = parsed(time_text="0,0\n0,1\n0,2", signal_text="1,5\n2,5\n3,5")
+    assert preview["columns"][0]["head"] == [0.0, 0.1, 0.2]
+    with pytest.raises(Exception) as raised:
+        parsed(time_text="0\n1\n2", signal_text="1\n2")
+    assert "3 rows" in raised.value.detail and "2" in raised.value.detail
+
+
+def test_a_time_unit_the_file_does_not_state_is_left_to_the_person():
+    preview = parsed(text="0\t1\n100\t2\n")
+    assert preview["time_unit"] is None
+
+
+def test_a_stated_thickness_becomes_the_measured_one():
+    preview = parsed(text="# thickness = 1.518 mm\n# columns = time (ps), amplitude\n0,1\n1,2\n")
+    assert preview["thickness_mm"] == pytest.approx(1.518)
+
+
+def test_an_example_name_cannot_reach_outside_the_folder():
+    with pytest.raises(Exception) as raised:
+        main.example(main.ExampleRequest(name="../tests"))
+    assert raised.value.status_code == 404
+
+
+def test_a_trace_the_server_forgot_asks_to_be_loaded_again():
+    request = main.SignalRequest(**measurement())
+    request.sample.sha256 = "0" * 64
+    with pytest.raises(Exception) as raised:
+        main.signal(request)
+    assert raised.value.status_code == 409
+
+
+def test_a_slot_holds_one_file_and_forgets_the_one_it_replaces():
+    import traces
+    spec = measurement()["sample"]
+    parsed(text="# columns = time (ps), amplitude\n0,1\n1,2\n")
+    with pytest.raises(LookupError):
+        traces.trace(spec)
+
+
+def test_nothing_typed_is_a_valid_state_until_the_extraction():
+    out = main.thickness(main.SignalRequest(**measurement()))
+    assert out["spectrum_um"] == pytest.approx(1518.9, abs=1)
+    with pytest.raises(Exception) as raised:
+        main.submit_job(main.ExtractRequest(**measurement()))
+    assert raised.value.status_code == 422
+    assert "no thickness" in raised.value.detail

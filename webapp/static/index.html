@@ -31,14 +31,16 @@
   <nav class="rail" aria-label="steps">
     <div class="steps">
       <ol>
-        <li><button type="button" class="step is-on" data-step="signal">
-          <span class="num">1</span><span class="what">signal and echoes</span></button></li>
+        <li><button type="button" class="step is-on" data-step="load">
+          <span class="num">1</span><span class="what">load traces</span></button></li>
+        <li><button type="button" class="step" data-step="signal">
+          <span class="num">2</span><span class="what">signal and echoes</span></button></li>
         <li><button type="button" class="step" data-step="window">
-          <span class="num">2</span><span class="what">window and band</span></button></li>
+          <span class="num">3</span><span class="what">window and band</span></button></li>
         <li><button type="button" class="step" data-step="thickness">
-          <span class="num">3</span><span class="what">thickness</span></button></li>
+          <span class="num">4</span><span class="what">thickness</span></button></li>
         <li><button type="button" class="step" data-step="extract">
-          <span class="num">4</span><span class="what">extraction</span></button></li>
+          <span class="num">5</span><span class="what">extraction</span></button></li>
       </ol>
     </div>
 
@@ -52,15 +54,92 @@
     <div class="canvas-body">
       <div id="error" hidden></div>
 
-      <section class="panel is-on" data-panel="signal">
+      <!-- One reference and one sample, each on its own: a file, or pasted text. Every route
+           ends in the same parser, and nothing fills both slots at once, because an
+           oscilloscope saves one file per measurement. -->
+      <section class="panel is-on" data-panel="load">
+        <p class="lede say">Load one reference and one sample trace, each from a file or pasted.
+          <span class="example-row">Or try the <select id="example"></select>
+          <button type="button" id="load-example">example</button></span></p>
+        <div class="slots">
+          <fieldset class="slot" id="reference-slot" data-slot="reference">
+            <legend>reference</legend>
+            <div class="drop" id="reference-drop">
+              <p class="drop-say">drop the reference file here</p>
+              <p class="drop-or"><button type="button" class="linky" id="reference-open">open a file</button>
+                or <button type="button" class="linky" id="reference-paste-toggle">paste it</button></p>
+            </div>
+            <div class="paste-box" id="reference-paste" hidden>
+              <label class="check"><input type="checkbox" id="reference-one-column">
+                one column at a time</label>
+              <textarea id="reference-text" spellcheck="false"
+                placeholder="time and amplitude, e.g. copied from a spreadsheet"></textarea>
+              <div class="paste-pair" id="reference-pair" hidden>
+                <textarea id="reference-time-text" spellcheck="false" placeholder="time"></textarea>
+                <textarea id="reference-signal-text" spellcheck="false" placeholder="amplitude"></textarea>
+              </div>
+              <button type="button" id="reference-read">read</button>
+            </div>
+            <p class="slot-error" id="reference-error" hidden></p>
+            <div class="loaded" id="reference-loaded" hidden>
+              <p class="file-line"><span class="fname" id="reference-name"></span>
+                <span class="about" id="reference-about"></span></p>
+              <ul class="notes" id="reference-notes"></ul>
+              <table class="channels">
+                <thead><tr id="reference-roles"></tr><tr id="reference-colnames"></tr></thead>
+                <tbody id="reference-head"></tbody>
+              </table>
+              <div class="unit-row">
+                <span class="name">time unit</span>
+                <select id="reference-unit" class="column-unit">
+                  <option value=""></option><option>fs</option><option>ps</option><option>ns</option><option>s</option>
+                </select>
+                <span class="about" id="reference-unit-say"></span>
+              </div>
+            </div>
+          </fieldset>
+          <fieldset class="slot" id="sample-slot" data-slot="sample">
+            <legend>sample</legend>
+            <div class="drop" id="sample-drop">
+              <p class="drop-say">drop the sample file here</p>
+              <p class="drop-or"><button type="button" class="linky" id="sample-open">open a file</button>
+                or <button type="button" class="linky" id="sample-paste-toggle">paste it</button></p>
+            </div>
+            <div class="paste-box" id="sample-paste" hidden>
+              <label class="check"><input type="checkbox" id="sample-one-column">
+                one column at a time</label>
+              <textarea id="sample-text" spellcheck="false"
+                placeholder="time and amplitude, e.g. copied from a spreadsheet"></textarea>
+              <div class="paste-pair" id="sample-pair" hidden>
+                <textarea id="sample-time-text" spellcheck="false" placeholder="time"></textarea>
+                <textarea id="sample-signal-text" spellcheck="false" placeholder="amplitude"></textarea>
+              </div>
+              <button type="button" id="sample-read">read</button>
+            </div>
+            <p class="slot-error" id="sample-error" hidden></p>
+            <div class="loaded" id="sample-loaded" hidden>
+              <p class="file-line"><span class="fname" id="sample-name"></span>
+                <span class="about" id="sample-about"></span></p>
+              <ul class="notes" id="sample-notes"></ul>
+              <table class="channels">
+                <thead><tr id="sample-roles"></tr><tr id="sample-colnames"></tr></thead>
+                <tbody id="sample-head"></tbody>
+              </table>
+              <div class="unit-row">
+                <span class="name">time unit</span>
+                <select id="sample-unit" class="column-unit">
+                  <option value=""></option><option>fs</option><option>ps</option><option>ns</option><option>s</option>
+                </select>
+                <span class="about" id="sample-unit-say"></span>
+              </div>
+            </div>
+          </fieldset>
+        </div>
+        <input type="file" id="file-input" hidden>
+      </section>
+
+      <section class="panel" data-panel="signal">
         <div class="split">
-          <div>
-            <fieldset>
-              <legend>measurement</legend>
-              <label><span class="name">sample</span><span class="var"></span>
-                <select id="file"></select><span class="unit"></span></label>
-            </fieldset>
-          </div>
           <div>
             <fieldset>
               <legend>echo search</legend>

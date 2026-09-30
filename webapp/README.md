@@ -64,8 +64,9 @@ uvicorn main:app --reload                 # while working on the server itself
 ```
 
 `run.py` picks a free port unless given `--port`, and without pywebview installed it
-says so and points at `--no-window` rather than failing. Point it at your own data
-with `PHOENIKS_DATA_DIR=/path/to/csvs`.
+says so and points at `--no-window` rather than failing. Your own traces are loaded in
+the first step, one reference and one sample file (or pasted columns), each a text file
+in columns with a time and an amplitude column.
 
 ## Packaging
 

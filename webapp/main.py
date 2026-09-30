@@ -17,58 +17,55 @@ Run it:
 
 from __future__ import annotations
 
+import base64
 import copy
-import os
-import re
 from contextlib import asynccontextmanager, contextmanager
 from functools import lru_cache
-from pathlib import Path
+from typing import Literal
 
 import jobs
 import resources
 import results
+import traces
 import work
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pipeline import load_csv, signal_stage
+from pipeline import signal_stage
 from pydantic import BaseModel, Field
 
 from phoeniks.config import EchoConfig, ExtractionConfig
 from phoeniks.utils.provenance import provenance
 
 STATIC = resources.bundled("static")
-# The directory the server browses for data. Override with PHOENIKS_DATA_DIR to point
-# at your own folder of CSVs in the same format as the bundled examples. The default
-# is the bundled examples themselves, which in a packaged build live wherever the
-# bundle was unpacked and are read-only.
-DATA_ROOT = Path(os.environ.get("PHOENIKS_DATA_DIR", resources.bundled("sample_data"))).resolve()
-
-_THICKNESS_RE = re.compile(r"thickness_m=([0-9.eE+-]+)")
+# The bundled examples, one folder per measurement holding reference.csv and sample.csv. They
+# go through the same parser as a file someone opens, so the example is also the smoke test
+# of the real path.
+EXAMPLES = resources.bundled("sample_data")
 
 
-# --- Data access, with a path traversal guard ------------------------------
-def _resolve(name: str) -> Path:
-    """Map a requested file name to a path inside DATA_ROOT, or 404.
-
-    Path(name).name strips any directory part, so "../secret" cannot escape, and we
-    then confirm the file really sits under DATA_ROOT.
-    """
-    path = (DATA_ROOT / Path(name).name).resolve()
-    if path.parent != DATA_ROOT or not path.is_file():
-        raise HTTPException(status_code=404, detail=f"no such data file: {name!r}")
-    return path
+class TraceSpec(BaseModel):
+    """One loaded trace, named by content: which file, which columns, which time unit."""
+    sha256: str
+    time: int = Field(ge=0)
+    signal: int = Field(ge=0)
+    time_unit: Literal["fs", "ps", "ns", "s"]
 
 
-def _header_thickness(path: Path) -> float | None:
-    """Thickness in metres from the CSV header, or None. Used only as a default."""
-    with path.open() as f:
-        head = f.read(512)
-    match = _THICKNESS_RE.search(head)
-    return float(match.group(1)) if match else None
+class ParseRequest(BaseModel):
+    """One slot's input: a file's bytes, pasted columns, or one pasted column each."""
+    slot: Literal["reference", "sample"]
+    name: str
+    data: str | None = None
+    text: str | None = None
+    time_text: str | None = None
+    signal_text: str | None = None
 
 
-# --- Requests --------------------------------------------------------------
+class ExampleRequest(BaseModel):
+    name: str
+
+
 class SignalRequest(BaseModel):
     """Knobs of the first two rail steps. Field names match the frontend's ids.
 
@@ -76,8 +73,10 @@ class SignalRequest(BaseModel):
     when absent. That is the only representation of the choice: a suggestion that
     has been accepted and one that has been reproduced by hand are the same window.
     """
-    file: str
-    thickness_mm: float = Field(gt=0)
+    reference: TraceSpec
+    sample: TraceSpec
+    # None is a valid state: nothing typed, the thickness comes from the data.
+    thickness_mm: float | None = Field(default=None, gt=0)
     echo_n_min: float = 1.3
     echo_n_max: float = 8.0
     max_echoes: int = Field(default=5, ge=1)
@@ -101,18 +100,36 @@ class ExtractRequest(SignalRequest):
     """The earlier steps' knobs plus the last step's own."""
 
 
+def _key(spec: TraceSpec) -> tuple:
+    return (spec.sha256, spec.time, spec.signal, spec.time_unit)
+
+
+def _traces(request: SignalRequest) -> tuple:
+    """(reference time, reference, sample time, sample) for the request's two traces."""
+    t_ref, ref = traces.trace(request.reference.model_dump())
+    t_sam, sam = traces.trace(request.sample.model_dump())
+    return t_ref, ref, t_sam, sam
+
+
+def _signal_stage(request: SignalRequest):
+    return _cached_signal_stage(_key(request.reference), _key(request.sample),
+                                request.echo_n_min, request.echo_n_max, request.max_echoes)
+
+
 @lru_cache(maxsize=8)
-def _cached_signal_stage(name: str, n_min: float, n_max: float, max_echoes: int):
+def _cached_signal_stage(reference: tuple, sample: tuple, n_min: float, n_max: float,
+                         max_echoes: int):
     """Signal stage, memoised on the inputs that change its result.
 
     The extraction step needs the signal step's output, and re-running it on every
-    extraction would be wasteful for something the user did not change. This cache
-    is the seam where a real job model goes once thickness search reaches the screen
-    and a request can no longer wait for the answer.
+    extraction would be wasteful for something the user did not change. The traces are
+    keyed by content, so loading the same file again hits the same entry.
     """
-    path = _resolve(name)
+    names = ("sha256", "time", "signal", "time_unit")
+    t_ref, ref = traces.trace(dict(zip(names, reference, strict=True)))
+    t_sam, sam = traces.trace(dict(zip(names, sample, strict=True)))
     cfg = ExtractionConfig(echo=EchoConfig(n_min=n_min, n_max=n_max, max_echoes=max_echoes))
-    return signal_stage(*load_csv(path), cfg)
+    return signal_stage(t_ref, ref, t_sam, sam, cfg)
 
 
 @contextmanager
@@ -127,12 +144,19 @@ def _reported():
         yield
     except HTTPException:
         raise
+    except LookupError as exc:
+        # A trace the server no longer holds, after a restart. The screen loads it again.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        # The reader's and the library's refusals are written for the person, so they go out
+        # as they are. A type name in front of them is developer lingo.
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
+        # Anything else is a defect, and its type is what a bug report needs.
         raise HTTPException(status_code=422,
                             detail=f"{type(exc).__name__}: {exc}") from exc
 
 
-# --- App -------------------------------------------------------------------
 RUNNER = jobs.JobRunner()
 
 
@@ -159,33 +183,55 @@ def build() -> dict:
     return {"build": prov["summary"].removeprefix("phoeniks "), "source": prov["source"]}
 
 
-@app.get("/api/files")
-def files() -> dict:
-    """The data files the server can see, with their header thickness as a default."""
-    if not DATA_ROOT.is_dir():
-        return {"files": []}
-    return {"files": [{"name": p.name, "thickness_m": _header_thickness(p)}
-                      for p in sorted(DATA_ROOT.glob("*.csv"))]}
+@app.post("/api/parse")
+def parse(request: ParseRequest) -> dict:
+    """The Load step: read one slot's input and say what it holds."""
+    with _reported():
+        return traces.parse(request.slot, request.name, data=request.data, text=request.text,
+                            time_text=request.time_text, signal_text=request.signal_text)
+
+
+@app.get("/api/examples")
+def examples() -> dict:
+    """The bundled measurements, each a folder with reference.csv and sample.csv."""
+    return {"examples": sorted(_examples())}
+
+
+@app.post("/api/example")
+def example(request: ExampleRequest) -> dict:
+    """Both slots of a bundled measurement, through the same parser as any other file."""
+    if request.name not in _examples():
+        raise HTTPException(status_code=404, detail=f"no such example: {request.name!r}")
+    folder = EXAMPLES / request.name
+    with _reported():
+        return {role: traces.parse(role, f"{request.name}/{role}.csv",
+                                   data=base64.b64encode((folder / f"{role}.csv").read_bytes())
+                                   .decode("ascii"))
+                for role in ("reference", "sample")}
+
+
+def _examples() -> list[str]:
+    # Listed rather than taken from the request, so a name can never reach outside the folder
+    if not EXAMPLES.is_dir():
+        return []
+    return [d.name for d in EXAMPLES.iterdir()
+            if (d / "reference.csv").is_file() and (d / "sample.csv").is_file()]
 
 
 @app.post("/api/signal")
 def signal(request: SignalRequest) -> dict:
     """Rail steps one and two: what the echo analysis found, and the window on it."""
     with _reported():
-        data = _cached_signal_stage(request.file, request.echo_n_min,
-                                    request.echo_n_max, request.max_echoes)
-        return results.signal_result(_resolve(request.file), request.model_dump(),
-                                     data=copy.deepcopy(data))
+        return results.signal_result(None, request.model_dump(),
+                                     data=copy.deepcopy(_signal_stage(request)))
 
 
 @app.post("/api/thickness")
 def thickness(request: SignalRequest) -> dict:
     """Rail step three: ask the data what it thinks the thickness is."""
     with _reported():
-        data = _cached_signal_stage(request.file, request.echo_n_min,
-                                    request.echo_n_max, request.max_echoes)
-        return results.thickness_result(_resolve(request.file), request.model_dump(),
-                                        data=copy.deepcopy(data))
+        return results.thickness_result(None, request.model_dump(),
+                                        data=copy.deepcopy(_signal_stage(request)))
 
 
 @app.post("/api/extract")
@@ -196,21 +242,25 @@ def extract(request: ExtractRequest) -> dict:
     screen uses the job below, which is the same function in another process.
     """
     with _reported():
-        data = _cached_signal_stage(request.file, request.echo_n_min,
-                                    request.echo_n_max, request.max_echoes)
-        return results.extraction_result(_resolve(request.file), request.model_dump(),
-                                         data=copy.deepcopy(data))
+        return results.extraction_result(None, request.model_dump(),
+                                         data=copy.deepcopy(_signal_stage(request)))
 
 
-# --- the same work, out of the request ------------------------------------
 @app.post("/api/jobs")
 def submit_job(request: ExtractRequest) -> dict:
     """Hand the extraction to a worker process and answer immediately."""
-    path = _resolve(request.file)
+    if request.thickness_mm is None:
+        raise HTTPException(status_code=422, detail="no thickness in force: type the measured "
+                                                    "one, or take it from the data")
+    with _reported():
+        arrays = _traces(request)
+    # The arrays travel with the job rather than a path: the worker reads no file, and
+    # about 100 kB pickles without effort.
     job = RUNNER.submit(
         "extraction", work.extract,
-        {"path": str(path), "params": request.model_dump()},
-        preamble=[f"{request.file} at {request.thickness_mm} mm, "
+        {"traces": arrays, "params": request.model_dump()},
+        preamble=[f"{traces.name_of(request.reference.model_dump())} and "
+                  f"{traces.name_of(request.sample.model_dump())} at {request.thickness_mm} mm, "
                   f"n in [{request.n_min}, {request.n_max}]"],
     )
     return {"id": job.id}
