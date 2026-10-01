@@ -8,7 +8,8 @@ Every stage is already exported from the package root and the facade is a thin c
 over them, so stopping in the middle needs nothing from the library. This module
 splits the chain at the one place where a person has something to say.
 
-    signal_stage      load, cut, interpolate, analyze_echoes
+    preprocess_stage  load, cut, interpolate
+    echo_stage        analyze_echoes
     extraction_stage  window, fft, bandwidth, thickness, initial guess, optimize
 
 The split is also the cost boundary. The signal stage is fast enough to re-run
@@ -34,27 +35,42 @@ from phoeniks.types import ThicknessResult, THzData
 from phoeniks.utils.analytical import get_initial_refractive_index
 
 
-def signal_stage(t_ref: np.ndarray,
-                 ref: np.ndarray,
-                 t_sam: np.ndarray,
-                 sam: np.ndarray,
-                 cfg: ExtractionConfig) -> THzData:
-    """Everything up to and including echo analysis.
+def preprocess_stage(t_ref: np.ndarray,
+                     ref: np.ndarray,
+                     t_sam: np.ndarray,
+                     sam: np.ndarray,
+                     max_frequency: float = 30e12) -> THzData:
+    """Both traces on one equidistant grid, the first thing done to what was loaded.
 
-    Leaves `data.echoes` populated with the detected echoes, the suggested window
-    and the diagnostic overlay, and stops there.
+    Each trace keeps its own time axis, one file per measurement as an oscilloscope saves
+    them, and interpolate() puts both on one grid. Data sampled finer than max_frequency
+    needs is low-pass filtered and resampled. Nothing is cut: the screen has no field for
+    it yet, and cut_time() without bounds returns the traces whole.
     """
-    # Each trace keeps its own time axis, one file per measurement as an oscilloscope saves
-    # them. interpolate() puts both on one grid.
     data = phoeniks.load(t_ref, ref, t_sam, sam)
     data = phoeniks.cut_time(data)
-    data = phoeniks.interpolate(data)
+    return phoeniks.interpolate(data, max_frequency=max_frequency)
+
+
+def echo_stage(data: THzData, cfg: ExtractionConfig) -> THzData:
+    """The echo analysis on preprocessed traces, leaving data.echoes with the detected
+    echoes, the suggested window and the diagnostic overlay."""
     data = phoeniks.analyze_echoes(data,
                                    n_min=cfg.echo.n_min,
                                    n_max=cfg.echo.n_max,
                                    max_echoes=cfg.echo.max_echoes)
     data.config = cfg
     return data
+
+
+def signal_stage(t_ref: np.ndarray,
+                 ref: np.ndarray,
+                 t_sam: np.ndarray,
+                 sam: np.ndarray,
+                 cfg: ExtractionConfig,
+                 max_frequency: float = 30e12) -> THzData:
+    """Everything up to and including the echo analysis, for a caller holding raw traces."""
+    return echo_stage(preprocess_stage(t_ref, ref, t_sam, sam, max_frequency), cfg)
 
 
 def extraction_stage(data: THzData,

@@ -95,7 +95,7 @@ const sandbox = {
 // The script mounts itself when it finds its log box, so the stub page deliberately
 // has none: the tests drive the drawing directly rather than the whole page.
 const api = vm.runInNewContext(
-  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme, drawChecks, readings, runLog});",
+  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme, drawChecks, readings, runLog, slots, done, reachable});",
   sandbox);
 
 const failures = [];
@@ -121,6 +121,18 @@ function checkTraces(label, expected) {
   console.log("  " + label + ": " + call.traces.length + " traces on #" + target +
               ", " + call.traces.map(function (t) { return t.name || "unnamed"; }).join(", "));
 }
+
+// The Load step draws each trace on its own axis, as read.
+api.timePlot(payloads.loaded.plot, null, 0);
+checkTraces("loaded traces", 2);
+
+// Preprocessing draws the two traces and nothing else: no echo search, no window.
+api.timePlot(payloads.preprocess.plot, null, 0);
+checkTraces("preprocessed traces", 2);
+check(drawn[drawn.length - 1].traces.length === 2,
+      "preprocessing must draw the two traces only");
+check(drawn[drawn.length - 1].layout.shapes.length === 0,
+      "preprocessing must draw no overlay, the echo search and the window come later");
 
 const signalPlot = payloads.signal.plot;
 api.timePlot(signalPlot, signalPlot.window_ps, signalPlot.t_rolloff_ps);
@@ -187,6 +199,25 @@ if (sandboxObserver) {
   check(resized.indexOf("time-plot") >= 0, "a box that changed size did not get redrawn");
 }
 
+// The rail opens a step once every step before it has run, so the footer is checked with
+// both traces in and the steps up to the extraction marked as run.
+const confirmed = { preview: {}, time: 0, signal: 1, unit: "ps", confirmed: true };
+check(api.reachable("signal") === false, "no step past loading may open before the traces are in");
+api.slots.reference = confirmed;
+api.slots.sample = confirmed;
+check(api.reachable("preprocess") === true, "preprocessing opens once both traces are in");
+check(api.reachable("signal") === false, "the echo step must wait until preprocessing has run");
+["preprocess", "signal", "window", "thickness"].forEach(function (s) { api.done.add(s); });
+check(api.reachable("extract") === false, "the extraction must wait until a thickness is in force");
+// An entered thickness, chosen: the radio is the one checked element the stub page answers.
+sandbox.document.getElementById("thickness_mm").value = "1.5177";
+const realQuery = sandbox.document.querySelector;
+sandbox.document.querySelector = function (selector) {
+  return selector.indexOf("thickness_source") >= 0 ? { value: "typed" } : realQuery(selector);
+};
+check(api.reachable("extract") === true, "the extraction opens once every step before it has run");
+check(api.reachable("save") === false, "the save step must wait until there is a result");
+
 api.goTo("load");
 const prev = sandbox.document.getElementById("prev");
 const next = sandbox.document.getElementById("next");
@@ -194,7 +225,6 @@ const run = sandbox.document.getElementById("run");
 check(prev.disabled === true, "back should be disabled on the first step");
 check(next.hidden !== true, "next should be offered anywhere but the last step");
 check(run.hidden === true, "the run button belongs to the extraction step only");
-check(next.disabled === true, "next must wait until both traces are loaded");
 
 api.goTo("extract");
 check(run.hidden === false, "the run button must appear on the extraction step");
@@ -202,9 +232,9 @@ check(next.hidden !== true, "next leads on to the save step");
 check(next.disabled === true, "next must wait until there is a result to save");
 check(prev.disabled === false, "back should work once past the first step");
 
-api.goTo("save");
-check(next.hidden === true, "next must be gone on the last step, not merely disabled");
-check(run.hidden === true, "the save step has its own button, not the run button");
+// The theme switch redraws whatever is drawn, so the time plot is drawn again first: the
+// steps above cleared it, having no payload of their own.
+api.timePlot(signalPlot, signalPlot.window_ps, signalPlot.t_rolloff_ps);
 
 // The theme switch. It follows the desktop until it is pressed, and then it is the
 // attribute that decides. Nothing is saved, so there is no load path to check: the

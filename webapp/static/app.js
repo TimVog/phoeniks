@@ -16,7 +16,7 @@ const $ = (id) => document.getElementById(id);
 // they drift: these names are the stylesheet's, not new ones.
 const MARKS = { ok: "●", warn: "▲", bad: "■", unknown: "–" };
 const STATE_CLASS = { ok: "", warn: "warn", bad: "error", unknown: "absent" };
-const STEPS = ["load", "signal", "window", "thickness", "extract", "save"];
+const STEPS = ["load", "preprocess", "signal", "window", "thickness", "extract", "save"];
 const SLOTS = ["reference", "sample"];
 // Picoseconds per unit, for stating an axis the way the plots show it.
 const PS_PER = { fs: 1e-3, ps: 1, ns: 1e3, s: 1e12 };
@@ -32,6 +32,7 @@ let serverLinesShown = 0;
 
 function say(message) {
   lines.push(`${new Date().toTimeString().slice(0, 8)}  ${message}`);
+  if (!logBox) return;   // the stub page in the tests has none
   logBox.textContent = lines.join("\n");
   logBox.scrollTop = logBox.scrollHeight;
 }
@@ -64,24 +65,25 @@ function takeServerLines(job) {
 // came from or what it is called on the wire.
 function form() {
   const number = (id) => Number($(id).value);
-  const chosen = document.querySelector('input[name="thickness_source"]:checked');
   const body = {
     reference: spec("reference"),
     sample: spec("sample"),
-    // Empty is a valid state: nothing typed, the thickness comes from the data. A value from
-    // the header or the spectrum goes out unrounded, the field only shows it rounded.
-    thickness_mm: thicknessExact !== null ? thicknessExact
-      : $("thickness_mm").value.trim() === "" ? null : number("thickness_mm"),
-    thickness_origin: { header: "sample file header", user: "typed", spectrum: "spectrum" }[
-      thicknessFrom] ?? null,
+    // The thickness in force, null while there is none, and where it came from.
+    thickness_mm: thicknessInForce(),
+    thickness_origin: thicknessInForce() === null ? null
+      : source() === "spectrum" ? "spectrum" : enteredFromHeader ? "sample file header" : "typed",
+    entered_mm: enteredMm(),
+    spectrum_mm: computedMm,
+    compute_spectrum: false,
     echo_n_min: number("echo_n_min"),
     echo_n_max: number("echo_n_max"),
     max_echoes: number("max_echoes"),
+    max_frequency_thz: number("max_frequency_thz"),
     n_min: number("n_min"),
     n_max: number("n_max"),
     t_rolloff_ps: number("t_rolloff_ps"),
     freq_low_floor_thz: $("freq_low_floor_thz").value === "" ? null : number("freq_low_floor_thz"),
-    thickness_source: chosen ? chosen.value : "typed",
+    thickness_source: source(),
     thickness_method: $("thickness_method").value,
     window_start_ps: null,
     window_end_ps: null,
@@ -164,13 +166,15 @@ function marker(x, color, dash, strong) {
  * dragging, letting go, and only then finding out you overshot. */
 function buildShapes(p, windowPs, rolloffPs) {
   const c = theme();
-  const shapes = [marker(windowPs[0], c.ink, "solid", true),
-                  marker(windowPs[1], c.ink, "solid", true)];
+  if (!p.main_pulse_ps) return [];
+  const shapes = windowPs ? [marker(windowPs[0], c.ink, "solid", true),
+                             marker(windowPs[1], c.ink, "solid", true)] : [];
   if (p.search_ps) {
     shapes.push(band(p.search_ps.start, p.search_ps.end_full, tint(c.accent, 0.07)));
     shapes.push(marker(p.search_ps.end_first, c.accent, "dash"));
   }
   shapes.push(band(p.main_pulse_ps[0], p.main_pulse_ps[1], tint(c.muted, 0.22)));
+  if (!windowPs) return shapes;
   // The roll-off shoulders sit outside the flat region, so what the window keeps in
   // full is the gap between the two shaded strips, not the gap between the edges.
   shapes.push(band(windowPs[0] - rolloffPs, windowPs[0], tint(c.ink, 0.09)));
@@ -187,8 +191,27 @@ function buildShapes(p, windowPs, rolloffPs) {
 let lastTimePayload = null;
 
 function previewWindow(windowPs, rolloffPs) {
-  if (!lastTimePayload) return;
+  if (!lastTimePayload || !lastTimePayload.echo_times_ps) return;
   Plotly.relayout($("time-plot"), { shapes: buildShapes(lastTimePayload, windowPs, rolloffPs) });
+}
+
+// The time plot shows what the steps up to the one on screen have found: the traces from
+// preprocessing on, the echo search from the echo step on, the window from its own step on.
+function drawTime() {
+  const at = STEPS.indexOf(current);
+  if (lastEchoPayload && at >= STEPS.indexOf("signal")) {
+    const withWindow = at >= STEPS.indexOf("window") && done.has("window");
+    const windowPs = withWindow
+      ? [Number($("window_start_ps").value), Number($("window_end_ps").value)] : null;
+    timePlot(lastEchoPayload, windowPs, Number($("t_rolloff_ps").value));
+  } else if (lastTracePayload && at >= STEPS.indexOf("preprocess")) {
+    timePlot(lastTracePayload, null, 0);
+  } else if (lastLoadedPayload) {
+    timePlot(lastLoadedPayload, null, 0);
+  } else if (lastTimePayload) {
+    lastTimePayload = null;
+    if (Plotly.purge) Plotly.purge($("time-plot"));
+  }
 }
 
 /* The plot is read and never edited. Two attempts at editing it were both worse:
@@ -199,21 +222,22 @@ function timePlot(p, windowPs, rolloffPs) {
   lastTimePayload = p;
   lastWindow = [windowPs, rolloffPs];
   const c = theme();
+  // As loaded, each trace has its own time axis. From preprocessing on they share one.
   const traces = [
-    { x: p.time_ps, y: p.reference, name: "reference", mode: "lines",
+    { x: p.reference_time_ps || p.time_ps, y: p.reference, name: "reference", mode: "lines",
       line: { color: c.muted, width: 1.2 } },
-    { x: p.time_ps, y: p.sample, name: "sample", mode: "lines",
+    { x: p.sample_time_ps || p.time_ps, y: p.sample, name: "sample", mode: "lines",
       line: { color: c.accent, width: 1.4 } },
   ];
   if (p.residual) {
     traces.push({ x: p.time_ps, y: p.residual, name: "residual", mode: "lines",
                   line: { color: c.third, width: 1, dash: "dot" }, visible: "legendonly" });
   }
-  if (p.echo_times_ps.length) {
+  if (p.echo_times_ps && p.echo_times_ps.length) {
     traces.push({ x: p.echo_times_ps, y: p.echo_amplitudes, name: "echo found",
                   mode: "markers", marker: { color: c.good, size: 10, symbol: "diamond" } });
   }
-  const rejected = p.rejected.filter((r) => r.time_ps !== null);
+  const rejected = (p.rejected || []).filter((r) => r.time_ps !== null);
   if (rejected.length) {
     traces.push({ x: rejected.map((r) => r.time_ps), y: rejected.map((r) => r.amplitude),
                   name: "echo rejected", mode: "markers",
@@ -223,8 +247,8 @@ function timePlot(p, windowPs, rolloffPs) {
   }
   Plotly.react($("time-plot"), traces, Object.assign(base(c), {
     margin: { l: 55, r: 15, t: 28, b: 42 },
-    xaxis: axis(c, { title: { text: "light time (ps)" } }),
-    yaxis: axis(c, { title: { text: "signal (V)" } }),
+    xaxis: axis(c, { title: { text: "Light time (ps)" } }),
+    yaxis: axis(c, { title: { text: "Signal (V)" } }),
     legend: { orientation: "h", y: 1.14, x: 0 },
     shapes: buildShapes(p, windowPs, rolloffPs),
     hovermode: "closest",
@@ -246,7 +270,7 @@ function spectrumPlot(p) {
     // Both panes on one frequency axis, drawn once under the lower pane, so zooming one
     // zooms the other and no tick labels sit between them.
     grid: { rows: 2, columns: 1, pattern: "coupled", roworder: "top to bottom", ygap: 0.12 },
-    xaxis: axis(c, { title: { text: "frequency (THz)" }, range: p.band_thz }),
+    xaxis: axis(c, { title: { text: "Frequency (THz)" }, range: p.band_thz }),
     yaxis: axis(c, { title: { text: "n" } }),
     yaxis2: axis(c, { title: { text: "α (cm<sup>-1</sup>)" } }),
     showlegend: false,
@@ -296,10 +320,12 @@ function toggleTheme() {
   redrawForTheme();
 }
 
-// Every reading, from every step, in the rail at once, so choosing a step can never
-// close over a problem. A reading that is not "ok" is a button, and the button is the
-// remedy: it goes to the step, focuses the field the reading names and pulses it.
-const readings = { load: [], signal: [], window: [], thickness: [], extract: [], save: [] };
+// The readings of every step that has run, in the rail at once, so choosing a step can never
+// close over a problem. A step that has not run has none: what was not checked is not
+// listed. A reading that is not "ok" is a button, and the button is the remedy: it goes to
+// the step, focuses the field the reading names and pulses it.
+const readings = { load: [], preprocess: [], signal: [], window: [], thickness: [], extract: [],
+                   save: [] };
 const STEP_OF_FIELD = {};
 
 function drawChecks() {
@@ -358,9 +384,65 @@ function goToField(field, state) {
   el.focus({ preventScroll: true });
 }
 
-let current = "signal";
+let current = "load";
+
+// The steps that have run on the inputs as they are now. A step runs when it is entered, so
+// nothing is computed, or written to the log, before the person gets there. Changing an
+// input of a step takes every later step out of here again, and its results off the screen.
+const done = new Set();
+const ENTER = {
+  preprocess: () => runPreprocess(),
+  signal: () => runSignal(),
+  window: () => runWindow(),
+  thickness: () => runThickness(),
+  extract: () => runBounds(),
+};
+
+// A step being entered, so a second click while it runs does not run it, and log it, twice.
+const entering = {};
+
+async function enter(step) {
+  if (done.has(step)) return;
+  if (!entering[step]) {
+    entering[step] = (async () => {
+      if (!ENTER[step] || await ENTER[step]()) done.add(step);
+    })().finally(() => { delete entering[step]; });
+  }
+  await entering[step];
+  updateRail();
+}
+
+function clearAfter(step) {
+  const later = STEPS.slice(STEPS.indexOf(step) + 1);
+  for (const s of later) {
+    done.delete(s);
+    readings[s] = [];
+  }
+  if (later.includes("signal")) lastEchoPayload = null;
+  if (later.includes("window")) lastWindowLine = null;
+  if (later.includes("thickness")) forgetComputed();
+  if (later.includes("extract")) {
+    lastResult = null;
+    lastSpectrum = null;
+    $("spectrum-plot").hidden = true;
+  }
+  drawChecks();
+  drawTime();
+  updateRail();
+}
+
+// A step can be chosen once every step before it has run, and the save step once there is
+// a result to save.
+function reachable(step) {
+  if (step === "load") return true;
+  if (!loaded()) return false;
+  if (step === "save" && !lastResult) return false;
+  if (STEPS.indexOf(step) > STEPS.indexOf("thickness") && thicknessInForce() === null) return false;
+  return STEPS.slice(1, STEPS.indexOf(step)).every((s) => done.has(s));
+}
 
 function goTo(step) {
+  if (!reachable(step)) return;
   current = step;
   for (const button of document.querySelectorAll(".step")) {
     button.classList.toggle("is-on", button.dataset.step === step);
@@ -377,6 +459,8 @@ function goTo(step) {
   $("run").hidden = step !== "extract";
   updateRail();
   $("foot-where").textContent = `step ${at + 1} of ${STEPS.length}`;
+  drawTime();
+  enter(step).then(drawTime);
 }
 
 // One slot per trace. What the server said about the file, and what the person chose from
@@ -398,14 +482,13 @@ function loaded() {
   return SLOTS.every(slotReady);
 }
 
-// The rail past the Load step opens once both traces are in, and closes again if one goes.
-// The save step opens once there is a result.
 function updateRail() {
   for (const button of document.querySelectorAll(".step")) {
-    const step = button.dataset.step;
-    button.disabled = (step !== "load" && !loaded()) || (step === "save" && !lastResult);
+    button.disabled = !reachable(button.dataset.step);
   }
-  $("next").disabled = (current === "load" && !loaded()) || (current === "extract" && !lastResult);
+  const following = STEPS[STEPS.indexOf(current) + 1];
+  $("next").disabled = following === undefined || !reachable(following)
+    || (current !== "load" && current !== "extract" && !done.has(current));
 }
 
 // Shown in the slot it belongs to, and written to the log as well, because a log pasted
@@ -448,18 +531,27 @@ function adopt(role, preview, fromFile) {
   loadChanged();
 }
 
-// Where the value in the thickness field came from: "header", "user", "spectrum", or null
-// for an empty field. A value the person typed is never replaced by a file.
-let thicknessFrom = null;
-// The unrounded value in mm when it came from the header or the spectrum, else null.
-let thicknessExact = null;
+// The thickness step's two sources. The entered value is typed, or taken from the sample
+// file's header until someone types over it. The computed one is what the chosen method gave
+// when it was asked, in mm, and null before that.
+let enteredFromHeader = false;
+let headerMm = null;
+let computedMm = null;
 
-function showThicknessOrigin() {
-  $("thickness-origin").textContent = {
-    header: "showing the thickness the sample file states",
-    user: "showing a value that is measured",
-    spectrum: "showing a value that is from the spectrum",
-  }[thicknessFrom] ?? "no thickness in force";
+function source() {
+  const chosen = document.querySelector('input[name="thickness_source"]:checked');
+  return chosen ? chosen.value : "spectrum";
+}
+
+// The entered value unrounded when it came from the header, which the field shows rounded.
+function enteredMm() {
+  const text = $("thickness_mm").value.trim();
+  if (text === "") return null;
+  return enteredFromHeader ? headerMm : Number(text);
+}
+
+function thicknessInForce() {
+  return source() === "spectrum" ? computedMm : enteredMm();
 }
 
 function takeStatedThickness(preview) {
@@ -467,25 +559,24 @@ function takeStatedThickness(preview) {
   const stated = preview.thickness_mm;
   if (stated === null) {
     // A thickness stated by the previous sample file does not belong to this one
-    if (thicknessFrom === "header") {
+    if (enteredFromHeader) {
       field.value = "";
-      thicknessFrom = null;
-      thicknessExact = null;
+      enteredFromHeader = false;
+      headerMm = null;
+      $("thickness-note").textContent = "";
       say("thickness cleared: this sample file states none");
-      showThicknessOrigin();
     }
     return;
   }
-  if (thicknessFrom === "user" && field.value.trim() !== "") {
+  if (!enteredFromHeader && field.value.trim() !== "") {
     say(`sample: the file states ${stated.toFixed(4)} mm, the typed ${field.value} mm is kept`);
     return;
   }
   field.value = stated.toFixed(4);
-  thicknessFrom = "header";
-  thicknessExact = stated;
-  $("thickness_typed").checked = true;
+  enteredFromHeader = true;
+  headerMm = stated;
+  $("thickness-note").textContent = "extracted from the file header";
   say(`thickness ${field.value} mm, from the sample file`);
-  showThicknessOrigin();
 }
 
 // The time axis as the program understood it, in the log. A unit read wrongly shows up here
@@ -502,11 +593,12 @@ function sayAxis(role) {
 
 function loadChanged() {
   windowOverridden = false;
-  lastResult = null;
-  // Nothing typed means the data has to say, so that is where the thickness step starts.
+  lastLoadedPayload = null;
+  lastTracePayload = null;
+  // Nothing entered means the data has to say, so that is where the thickness step starts.
   if ($("thickness_mm").value.trim() === "") $("thickness_from_data").checked = true;
-  updateRail();
-  if (loaded()) schedule();
+  clearAfter("load");
+  if (loaded()) showLoaded();
 }
 
 function drawSlot(role) {
@@ -723,7 +815,7 @@ function windowChanged(from) {
   showWindow([start, end]);
   setWindowOrigin("set by hand");
   previewWindow([start, end], Number($("t_rolloff_ps").value));
-  schedule();
+  changed("window");
 }
 
 function useSuggestedWindow() {
@@ -731,7 +823,7 @@ function useSuggestedWindow() {
   showWindow(suggestedWindow);
   setWindowOrigin("suggested");
   previewWindow(suggestedWindow, Number($("t_rolloff_ps").value));
-  schedule();
+  changed("window");
 }
 
 async function call(method, url, body) {
@@ -759,24 +851,80 @@ function clearFailure() {
 
 let debounce = null;
 
-function schedule() {
+// An input of a step changed: every later step's result goes, and the step itself runs again
+// once the typing stops. Its fields are on its own panel, so it is the step on screen.
+function changed(step) {
+  clearAfter(step);
+  done.delete(step);
   clearTimeout(debounce);
-  debounce = setTimeout(refresh, 250);
+  debounce = setTimeout(() => enter(step).then(drawTime), 250);
 }
 
-async function refresh() {
-  await runSignal();
-  await runThickness();
-  drawChecks();
-}
-
-async function runSignal() {
-  if (!loaded()) return;
+async function attempt(work) {
   try {
-    const out = await call("POST", "/api/signal", form());
+    await work();
     clearFailure();
+    drawChecks();
+    return true;
+  } catch (error) {
+    fail(String(error.message || error));
+    return false;
+  }
+}
+
+// The traces as preprocessing left them, and the echo search on them. Kept apart because
+// each step draws only what has been found up to it.
+let lastLoadedPayload = null;
+let lastTracePayload = null;
+let lastEchoPayload = null;
+
+// The traces as they were read, for the Load step's plot. Loading was logged line by line
+// already, and this computes nothing, so it writes nothing to the log.
+async function showLoaded() {
+  try {
+    lastLoadedPayload = (await call("POST", "/api/loaded", form())).plot;
+    drawTime();
+  } catch (error) {
+    fail(String(error.message || error));
+  }
+}
+
+function runPreprocess() {
+  return attempt(async () => {
+    readings.preprocess = [];
+    const out = await call("POST", "/api/preprocess", form());
+    readings.preprocess = out.readings;
+    lastTracePayload = out.plot;
+    for (const r of out.readings) say(`preprocessing, ${r.label.toLowerCase()}: ${r.value}`);
+    say(`preprocessing computed in ${out.elapsed_ms} ms`);
+  });
+}
+
+function runSignal() {
+  return attempt(async () => {
+    readings.signal = [];
+    const out = await call("POST", "/api/signal", form());
     readings.signal = out.readings;
+    lastEchoPayload = out.plot;
+    const found = out.readings.find((r) => r.id === "echo.count" || r.id === "echo.resolution");
+    say(`echo analysis: ${found ? found.value : "done"} (computed in ${out.elapsed_ms} ms)`);
+    // What the first echo implies, the rough values the later steps are compared against
+    for (const r of out.readings.filter((x) => x.id === "echo.index" || x.id === "echo.estimate")) {
+      say(`echo analysis, ${r.label.toLowerCase()}: ${r.value}`);
+    }
+  });
+}
+
+// The window is the echo analysis's suggestion until a person moves it. The same request as
+// the echo step, which the server answers from its cache, with the window in force.
+let lastWindowLine = null;
+
+function runWindow() {
+  return attempt(async () => {
+    readings.window = [];
+    const out = await call("POST", "/api/signal", form());
     readings.window = out.window_readings;
+    lastEchoPayload = out.plot;
     suggestedWindow = out.plot.suggested_ps;
     traceSpan = [out.plot.time_ps[0], out.plot.time_ps[out.plot.time_ps.length - 1]];
     for (const id of ["window_start_slide", "window_end_slide"]) {
@@ -785,43 +933,59 @@ async function runSignal() {
       $(id).step = 0.05;
     }
     if (!windowOverridden) showWindow(out.plot.window_ps);
-    setWindowOrigin(windowOverridden ? "set by hand" : "suggested");
-    const found = out.readings.find((r) => r.id === "echo.count" || r.id === "echo.resolution");
-    say(`echo analysis: ${found ? found.value : "done"} (computed in ${out.elapsed_ms} ms)`);
-    timePlot(out.plot, out.plot.window_ps, out.plot.t_rolloff_ps);
-  } catch (error) {
-    readings.signal = [];
-    readings.window = [];
-    fail(String(error.message || error));
-  }
+    const origin = windowOverridden ? "set by hand" : "suggested";
+    setWindowOrigin(origin);
+    const [start, end] = out.plot.window_ps;
+    const line = `window ${start.toFixed(2)} to ${end.toFixed(2)} ps, ${origin}, roll-off ` +
+                 `${out.plot.t_rolloff_ps} ps, band floor ${$("freq_low_floor_thz").value} THz`;
+    if (line !== lastWindowLine) say(line);
+    lastWindowLine = line;
+  });
 }
 
-async function runThickness() {
-  if (!loaded()) return;
-  try {
-    const out = await call("POST", "/api/thickness", form());
-    readings.thickness = out.readings;
-    const fromData = form().thickness_source === "spectrum";
-    if (fromData && out.spectrum_um !== null) {
-      $("thickness_mm").value = (out.spectrum_um / 1e3).toFixed(4);
-      thicknessFrom = "spectrum";
-      thicknessExact = out.spectrum_um / 1e3;
-      sayThickness(`thickness ${$("thickness_mm").value} mm, from the spectrum (${out.method})`);
-    } else if (fromData) {
-      // Nothing is put in its place: the person decides what to use instead.
-      if (thicknessFrom === "spectrum") {
-        $("thickness_mm").value = "";
-        thicknessFrom = null;
-        thicknessExact = null;
-      }
-      sayThickness(`thickness from the spectrum: no Fabry-Perot peak found (${out.method}), ` +
-                   "type the measured one");
-    }
-    showThicknessOrigin();
-  } catch (error) {
+// Entering the step compares what is there, the entered value against the echo's estimate.
+// The method runs only when compute is pressed.
+function runThickness(compute = false) {
+  return attempt(async () => {
     readings.thickness = [];
-    fail(String(error.message || error));
-  }
+    const out = await call("POST", "/api/thickness", { ...form(), compute_spectrum: compute });
+    readings.thickness = out.readings;
+    if (!compute) return;
+    computedMm = out.spectrum_um === null ? null : out.spectrum_um / 1e3;
+    $("thickness-computed").textContent = computedMm === null
+      ? `no Fabry-Perot peak found (${out.method})`
+      : `${computedMm.toFixed(4)} mm, ${out.method}`;
+    sayThickness(computedMm === null
+      ? `thickness from the spectrum: no Fabry-Perot peak found (${out.method})`
+      : `thickness ${computedMm.toFixed(4)} mm, from the spectrum (${out.method})`);
+  });
+}
+
+function forgetComputed() {
+  computedMm = null;
+  lastThicknessLine = null;
+  $("thickness-computed").textContent = "";
+}
+
+async function computeThickness() {
+  $("thickness_from_data").checked = true;
+  clearAfter("thickness");
+  forgetComputed();
+  if (await runThickness(true)) done.add("thickness");
+  updateRail();
+}
+
+// Entering the extraction: the optimizer bounds against the echo's index, before any fit.
+// Kept apart from what a run reports, which joins them below.
+let boundsReadings = [];
+
+function runBounds() {
+  return attempt(async () => {
+    boundsReadings = [];
+    readings.extract = [];
+    boundsReadings = (await call("POST", "/api/bounds", form())).readings;
+    readings.extract = [...boundsReadings];
+  });
 }
 
 // Each thickness line once, not on every refresh that arrives at the same answer.
@@ -918,7 +1082,8 @@ async function run() {
     } while (job.status === "running");
 
     if (job.status === "done") {
-      readings.extract = job.result.readings;
+      readings.extract = [...boundsReadings, ...job.result.readings];
+      done.add("extract");
       spectrumPlot(job.result.plot);
       drawChecks();
       lastResult = { csv: job.result.csv, reference: request.reference, sample: request.sample,
@@ -928,7 +1093,7 @@ async function run() {
       updateRail();
       say("result not saved yet, the save step writes it");
     } else if (job.status === "failed") {
-      readings.extract = [];
+      readings.extract = [...boundsReadings];
       fail(job.error);
     }
   } catch (error) {
@@ -940,9 +1105,10 @@ async function run() {
   }
 }
 
-// Resizing the log by its own border. The floor is five lines measured from the box
-// rather than a number picked to look about right, so it cannot collapse to one line
-// on a different font or zoom.
+// Resizing the log by its own border. The floor is two lines measured from the box rather
+// than a number picked to look about right, so it stays two lines on any font or zoom. The
+// log starts at that floor, leaving the height to the plots.
+const LOG_LINES = 2;
 /* Plotly draws at the size the box was when it drew, and `responsive` only watches
    the window. Every other thing that changes the box is invisible to it: dragging the
    log taller, the spectrum appearing beside the traces, the panel above growing a row.
@@ -968,7 +1134,7 @@ function mountGrip() {
     const style = getComputedStyle(logBox);
     const line = parseFloat(style.lineHeight) || 20;
     const pad = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
-    return 5 * line + pad + head.offsetHeight;
+    return LOG_LINES * line + pad + head.offsetHeight;
   };
   const apply = (height) => {
     const ceiling = Math.max(floor(), canvas.clientHeight * 0.7);
@@ -995,6 +1161,11 @@ function mountGrip() {
   };
   grip.addEventListener("pointerup", stop);
   grip.addEventListener("pointercancel", stop);
+
+  apply(floor());
+  // The window can be resized smaller than the log, so the floor is re-applied rather than
+  // only checked while dragging.
+  window.addEventListener("resize", () => apply(document.querySelector(".console").offsetHeight));
 }
 
 // What produced this, in the masthead and as the first line of the log. A log is pasted into
@@ -1025,9 +1196,16 @@ function mount() {
   });
 
   mountLoad();
-  for (const id of ["echo_n_min", "echo_n_max", "max_echoes", "thickness_mm",
-                    "t_rolloff_ps", "freq_low_floor_thz", "n_min", "n_max"]) {
-    $(id).addEventListener("input", schedule);
+  // Each field belongs to one step.
+  $("max_frequency_thz").addEventListener("input", () => changed("preprocess"));
+  for (const id of ["n_min", "n_max"]) {
+    $(id).addEventListener("input", () => changed("extract"));
+  }
+  for (const id of ["echo_n_min", "echo_n_max", "max_echoes"]) {
+    $(id).addEventListener("input", () => changed("signal"));
+  }
+  for (const id of ["t_rolloff_ps", "freq_low_floor_thz"]) {
+    $(id).addEventListener("input", () => changed("window"));
   }
   $("browse").addEventListener("click", pickFolder);
   $("save").addEventListener("click", save);
@@ -1037,14 +1215,24 @@ function mount() {
     drawSave();
   });
   try { $("save-folder").value = localStorage.getItem(FOLDER_KEY) || ""; } catch { /* none */ }
-  $("thickness_mm").addEventListener("input", () => {
-    thicknessFrom = $("thickness_mm").value.trim() === "" ? null : "user";
-    thicknessExact = null;
-    showThicknessOrigin();
+  // Clicking into the field is choosing it, whether to fill it or to type over the header's.
+  $("thickness_mm").addEventListener("focus", () => {
+    if ($("thickness_typed").checked) return;
+    $("thickness_typed").checked = true;
+    changed("thickness");
   });
-  $("thickness_method").addEventListener("change", schedule);
+  $("thickness_mm").addEventListener("input", () => {
+    enteredFromHeader = false;
+    $("thickness-note").textContent = "";
+    changed("thickness");
+  });
+  $("thickness_method").addEventListener("change", () => {
+    forgetComputed();
+    changed("thickness");
+  });
+  $("thickness-compute").addEventListener("click", computeThickness);
   for (const radio of document.querySelectorAll('input[name="thickness_source"]')) {
-    radio.addEventListener("change", schedule);
+    radio.addEventListener("change", () => changed("thickness"));
   }
   for (const id of ["window_start_ps", "window_end_ps"]) {
     $(id).addEventListener("input", () => windowChanged("field"));

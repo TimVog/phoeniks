@@ -24,15 +24,17 @@ from functools import lru_cache
 from typing import Literal
 
 import jobs
+import readings
 import resources
 import results
+import serialize
 import session
 import traces
 import work
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pipeline import signal_stage
+from pipeline import config_from, echo_stage, preprocess_stage
 from pydantic import BaseModel, Field
 
 from phoeniks.config import EchoConfig, ExtractionConfig
@@ -78,9 +80,17 @@ class SignalRequest(BaseModel):
     sample: TraceSpec
     # None is a valid state: nothing typed, the thickness comes from the data.
     thickness_mm: float | None = Field(default=None, gt=0)
+    # The thickness step's own fields. The entered value, whether or not it is in force, and
+    # the value the spectrum gave before, so the readings keep it without running the method
+    # again. compute_spectrum is the person asking the data for its thickness.
+    entered_mm: float | None = Field(default=None, gt=0)
+    spectrum_mm: float | None = Field(default=None, gt=0)
+    compute_spectrum: bool = True
     echo_n_min: float = 1.3
     echo_n_max: float = 8.0
     max_echoes: int = Field(default=5, ge=1)
+    # Above this, preprocessing low-pass filters and resamples. Raised to keep a finer grid.
+    max_frequency_thz: float = Field(default=30.0, gt=0)
     n_min: float = 1.3
     n_max: float = 8.0
     window_start_ps: float | None = None
@@ -130,25 +140,38 @@ def _traces(request: SignalRequest) -> tuple:
     return t_ref, ref, t_sam, sam
 
 
+def _preprocess_stage(request: SignalRequest):
+    return _cached_preprocess_stage(_key(request.reference), _key(request.sample),
+                                    request.max_frequency_thz)
+
+
 def _signal_stage(request: SignalRequest):
     return _cached_signal_stage(_key(request.reference), _key(request.sample),
-                                request.echo_n_min, request.echo_n_max, request.max_echoes)
+                                request.max_frequency_thz, request.echo_n_min,
+                                request.echo_n_max, request.max_echoes)
 
 
 @lru_cache(maxsize=8)
-def _cached_signal_stage(reference: tuple, sample: tuple, n_min: float, n_max: float,
-                         max_echoes: int):
-    """Signal stage, memoised on the inputs that change its result.
-
-    The extraction step needs the signal step's output, and re-running it on every
-    extraction would be wasteful for something the user did not change. The traces are
-    keyed by content, so loading the same file again hits the same entry.
-    """
+def _cached_preprocess_stage(reference: tuple, sample: tuple, max_frequency_thz: float):
+    """Preprocessing, memoised on the traces. The traces are keyed by content, so loading
+    the same file again hits the same entry."""
     names = ("sha256", "time", "signal", "time_unit")
     t_ref, ref = traces.trace(dict(zip(names, reference, strict=True)))
     t_sam, sam = traces.trace(dict(zip(names, sample, strict=True)))
+    return preprocess_stage(t_ref, ref, t_sam, sam, max_frequency_thz * 1e12)
+
+
+@lru_cache(maxsize=8)
+def _cached_signal_stage(reference: tuple, sample: tuple, max_frequency_thz: float,
+                         n_min: float, n_max: float, max_echoes: int):
+    """Echo analysis on the preprocessed traces, memoised on the inputs that change it.
+
+    The later steps need its output, and re-running it on every request would be wasteful
+    for something the user did not change.
+    """
     cfg = ExtractionConfig(echo=EchoConfig(n_min=n_min, n_max=n_max, max_echoes=max_echoes))
-    return signal_stage(t_ref, ref, t_sam, sam, cfg)
+    preprocessed = _cached_preprocess_stage(reference, sample, max_frequency_thz)
+    return echo_stage(copy.deepcopy(preprocessed), cfg)
 
 
 @contextmanager
@@ -235,6 +258,29 @@ def _examples() -> list[str]:
         return []
     return [d.name for d in EXAMPLES.iterdir()
             if (d / "reference.csv").is_file() and (d / "sample.csv").is_file()]
+
+
+@app.post("/api/loaded")
+def loaded(request: SignalRequest) -> dict:
+    """The Load step's plot: both traces as they were read, before any processing."""
+    with _reported():
+        return {"plot": serialize.loaded_payload(*_traces(request))}
+
+
+@app.post("/api/bounds")
+def bounds(request: SignalRequest) -> dict:
+    """Entering the extraction step: the bounds against the echo's index, before any fit."""
+    with _reported():
+        data = copy.deepcopy(_signal_stage(request))
+        data.config = config_from(request.model_dump())
+        return {"readings": readings.as_dicts(readings.bounds_readings(data))}
+
+
+@app.post("/api/preprocess")
+def preprocess(request: SignalRequest) -> dict:
+    """The preprocessing step: both traces on one grid, and what that did to them."""
+    with _reported():
+        return results.preprocess_result(_preprocess_stage(request), request.model_dump())
 
 
 @app.post("/api/signal")

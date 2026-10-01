@@ -39,6 +39,27 @@ def _series(x: np.ndarray, significant: int = 6) -> list:
     return [None if not np.isfinite(v) else float(v) for v in x]
 
 
+def loaded_payload(t_ref: np.ndarray, ref: np.ndarray, t_sam: np.ndarray,
+                   sam: np.ndarray) -> dict:
+    """The two traces as they were loaded, each on its own time axis, nothing done to them."""
+    return {
+        "reference_time_ps": _series(t_ref * PS),
+        "reference": _series(ref),
+        "sample_time_ps": _series(t_sam * PS),
+        "sample": _series(sam),
+    }
+
+
+def trace_payload(data: THzData) -> dict:
+    """The two traces on their common grid, before anything is searched in them."""
+    interpolated = data.interpolated
+    return {
+        "time_ps": _series(interpolated.time * PS),
+        "reference": _series(interpolated.ref_time_signal),
+        "sample": _series(interpolated.sam_time_signal),
+    }
+
+
 def signal_payload(data: THzData,
                    window: tuple[float, float] | None = None,
                    t_rolloff: float = 5e-12) -> dict:

@@ -33,16 +33,18 @@
       <ol>
         <li><button type="button" class="step is-on" data-step="load">
           <span class="num">1</span><span class="what">load traces</span></button></li>
+        <li><button type="button" class="step" data-step="preprocess">
+          <span class="num">2</span><span class="what">preprocessing</span></button></li>
         <li><button type="button" class="step" data-step="signal">
-          <span class="num">2</span><span class="what">signal and echoes</span></button></li>
+          <span class="num">3</span><span class="what">signal and echoes</span></button></li>
         <li><button type="button" class="step" data-step="window">
-          <span class="num">3</span><span class="what">window and band</span></button></li>
+          <span class="num">4</span><span class="what">window and band</span></button></li>
         <li><button type="button" class="step" data-step="thickness">
-          <span class="num">4</span><span class="what">thickness</span></button></li>
+          <span class="num">5</span><span class="what">thickness</span></button></li>
         <li><button type="button" class="step" data-step="extract">
-          <span class="num">5</span><span class="what">extraction</span></button></li>
+          <span class="num">6</span><span class="what">extraction</span></button></li>
         <li><button type="button" class="step" data-step="save">
-          <span class="num">6</span><span class="what">save</span></button></li>
+          <span class="num">7</span><span class="what">save</span></button></li>
       </ol>
     </div>
 
@@ -140,6 +142,24 @@
         <input type="file" id="file-input" hidden>
       </section>
 
+      <!-- Both traces onto one equidistant grid. Data sampled finer than the highest
+           frequency kept needs is low-pass filtered and resampled first. -->
+      <section class="panel" data-panel="preprocess">
+        <p class="lede say">Both traces are put on one common time grid. Data sampled finer
+          than the highest frequency kept needs is low-pass filtered and resampled, which
+          makes everything after this faster.</p>
+        <div class="split">
+          <div>
+            <fieldset>
+              <legend>grid</legend>
+              <label><span class="name">highest frequency kept</span>
+                <span class="var">f<sub>max</sub></span>
+                <input id="max_frequency_thz" value="30"><span class="unit">THz</span></label>
+            </fieldset>
+          </div>
+        </div>
+      </section>
+
       <section class="panel" data-panel="signal">
         <div class="split">
           <div>
@@ -198,26 +218,31 @@
           <div>
             <fieldset>
               <legend>where the thickness comes from</legend>
+              <!-- Two sources, each in its own row, so a computed value never lands in the
+                   field a person types into. The radio says which one is used. -->
               <div class="label pick">
                 <span class="name"><input type="radio" id="thickness_typed"
-                  name="thickness_source" value="typed" checked>
-                  <label for="thickness_typed">measured</label></span>
+                  name="thickness_source" value="typed">
+                  <label for="thickness_typed">entered</label></span>
                 <span class="var">d</span>
                 <input id="thickness_mm">
                 <span class="unit">mm</span>
               </div>
+              <div class="label note-row">
+                <span class="origin" id="thickness-note"></span></div>
               <div class="label pick">
                 <span class="name"><input type="radio" id="thickness_from_data"
-                  name="thickness_source" value="spectrum">
+                  name="thickness_source" value="spectrum" checked>
                   <label for="thickness_from_data">from the data</label></span>
                 <span class="var"></span>
                 <select id="thickness_method">
                   <option value="quasi_space">quasi_space</option>
                 </select>
-                <span class="unit"></span>
+                <span class="unit"><button type="button" id="thickness-compute">compute</button>
+                </span>
               </div>
               <div class="label note-row">
-                <span class="origin" id="thickness-origin"></span></div>
+                <span class="origin" id="thickness-computed"></span></div>
             </fieldset>
           </div>
         </div>

@@ -78,6 +78,59 @@ def _pct(x: float) -> str:
     return f"{100 * x:.1f} %"
 
 
+def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
+    """What putting both traces on one grid did to them: the sampling and the grid.
+
+    Two readings, always, because both were checked. A step that changed nothing says so in
+    green, which is a finding and not filler.
+    """
+    raw, grid = data.raw, data.interpolated.time
+    dt = grid[1] - grid[0]
+    measured = min(np.min(np.diff(raw.ref_time)), np.min(np.diff(raw.sam_time)))
+
+    if dt > measured * (1 + 1e-6):
+        sampling = Reading(
+            id="preprocess.sampling",
+            label="Sampling",
+            value=f"{measured * 1e15:.1f} fs measured, low-pass at {max_frequency / 1e12:g} THz "
+                  f"and resampled to {dt * 1e15:.1f} fs",
+            state="warn",
+            worse=f"signal expected above {max_frequency / 1e12:g} THz",
+        )
+    else:
+        sampling = Reading(
+            id="preprocess.sampling",
+            label="Sampling",
+            value=f"{dt * 1e15:.1f} fs, resolves up to {1 / (2 * dt) / 1e12:.1f} THz, "
+                  "kept as measured",
+            state="ok",
+            worse="",
+        )
+
+    # Kept as measured: both traces were sampled at exactly the grid's points, so the
+    # spline only reproduces them.
+    tolerance = 1e-3 * dt
+    kept = all(len(t) == len(grid) and np.allclose(t, grid, rtol=0, atol=tolerance)
+               for t in (raw.ref_time, raw.sam_time))
+    span = f"{len(grid)} points, {grid[0] * 1e12:.2f} to {grid[-1] * 1e12:.2f} ps"
+    filled = [f"{role} zero-filled over {width * 1e12:.2f} ps"
+              for role, t in (("reference", raw.ref_time), ("sample", raw.sam_time))
+              if (width := max(t[0] - grid[0], 0) + max(grid[-1] - t[-1], 0)) > tolerance]
+    if kept:
+        value, state = f"both traces already on one grid, {span}", "ok"
+    else:
+        value = ", ".join([f"interpolated onto one grid, {span}", *filled])
+        state = "warn" if filled else "ok"
+    grid_reading = Reading(
+        id="preprocess.grid",
+        label="Common time grid",
+        value=value,
+        state=state,
+        worse="time axes that cover different spans" if filled else "",
+    )
+    return [sampling, grid_reading]
+
+
 def signal_readings(data: THzData) -> list[Reading]:
     """Readings available once echo analysis has run."""
     echoes = data.echoes
@@ -118,16 +171,25 @@ def signal_readings(data: THzData) -> list[Reading]:
         ))
 
     if echoes.n is not None:
-        n_lo, n_hi = data.config.optimize.n_bounds
-        inside = n_lo <= echoes.n <= n_hi
+        # A value, not a verdict: the echo is only searched where the echo step's index
+        # range puts it, so the index it implies always lies inside that range.
         out.append(Reading(
             id="echo.index",
             label="Index implied by echo timing",
-            value=f"n = {echoes.n:.3f}, bounds {n_lo:.2f} to {n_hi:.2f}",
-            state="ok" if inside else "bad",
-            worse="the implied index leaving the optimizer bounds",
-            field="n_min",
+            value=f"n = {echoes.n:.3f}",
+            state="ok",
+            worse="",
         ))
+        # The first echo's delay and height against the main pulse give d and alpha too.
+        # A rough estimate, which the thickness step compares the other estimates against.
+        if echoes.d is not None and echoes.alpha is not None:
+            out.append(Reading(
+                id="echo.estimate",
+                label="Thickness and absorption from the first echo",
+                value=f"d = {echoes.d * 1e3:.4f} mm, α = {echoes.alpha / 100:.2f} cm⁻¹",  # noqa: RUF001
+                state="ok",
+                worse="",
+            ))
     else:
         out.append(Reading(
             id="echo.index",
@@ -139,6 +201,27 @@ def signal_readings(data: THzData) -> list[Reading]:
         ))
 
     return out
+
+
+def bounds_readings(data: THzData) -> list[Reading]:
+    """The optimizer bounds against the index the echo implies, before the fit runs.
+
+    Bounds that exclude the true index send the fit into the (n-1)d trap, and that would
+    otherwise only show after the expensive stage. Nothing to say without a resolved echo.
+    """
+    n = data.echoes.n
+    if n is None:
+        return []
+    n_lo, n_hi = data.config.optimize.n_bounds
+    inside = n_lo <= n <= n_hi
+    return [Reading(
+        id="extract.bounds",
+        label="Echo index within the bounds",
+        value=f"n = {n:.3f}, {'inside' if inside else 'outside'}",
+        state="ok" if inside else "bad",
+        worse="the index from the echo leaving the optimizer bounds",
+        field="n_min",
+    )]
 
 
 def extraction_readings(data: THzData) -> list[Reading]:
@@ -322,16 +405,20 @@ THICKNESS_SPREAD_WARN = 0.02
 THICKNESS_SPREAD_BAD = 0.05
 
 
-def thickness_readings(estimates: dict[str, float | None], live_m: float) -> list[Reading]:
+def thickness_readings(estimates: dict[str, float | None], live_m: float | None,
+                       spectrum_asked: bool = True) -> list[Reading]:
     """Readings about the thickness in force and the other estimates of it.
 
     `estimates` maps a source name to metres, or to None where that source had
-    nothing to say.
+    nothing to say. The spectrum is read only when it was asked: a method nobody ran
+    has no reading.
     """
     out: list[Reading] = []
     spectrum = estimates.get("spectrum")
 
-    if spectrum is None:
+    if not spectrum_asked:
+        pass
+    elif spectrum is None:
         out.append(Reading(
             id="thickness.spectrum",
             label="Thickness from the spectrum",
@@ -351,7 +438,7 @@ def thickness_readings(estimates: dict[str, float | None], live_m: float) -> lis
         ))
 
     known = {name: value for name, value in estimates.items() if value is not None}
-    if len(known) >= 2:
+    if len(known) >= 2 and live_m:
         widest = max(known.values())
         narrowest = min(known.values())
         spread = (widest - narrowest) / live_m

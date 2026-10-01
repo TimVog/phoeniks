@@ -135,17 +135,85 @@ def test_payload_carries_the_overlay():
     assert len(plot["time_ps"]) == len(plot["sample"]) == len(plot["reference"])
 
 
-def test_index_outside_bounds_is_caught_before_the_expensive_stage():
-    """The cheap step catches the (n-1)d trap, and it names the bounds field.
+def test_the_load_step_shows_the_traces_as_read():
+    """Each trace on its own axis, in picoseconds, and nothing searched in them yet."""
+    plot = main.loaded(main.SignalRequest(**measurement()))["plot"]
+    assert set(plot) == {"reference_time_ps", "reference", "sample_time_ps", "sample"}
+    assert len(plot["reference_time_ps"]) == len(plot["reference"]) == 4496
+    assert plot["sample_time_ps"][0] == pytest.approx(-74.8945, abs=1e-3)
 
-    This is the point of splitting the rail here. Bounds that exclude the true
+
+def test_preprocessing_says_what_it_did_and_nothing_more():
+    """Both readings are always there, green when the grid was kept as measured, and the
+    plot carries the traces only, the echo search being the next step's."""
+    out = main.preprocess(main.SignalRequest(**measurement()))
+    by_id = {r["id"]: r for r in out["readings"]}
+    assert set(by_id) == {"preprocess.sampling", "preprocess.grid"}
+    assert by_id["preprocess.sampling"]["state"] == "ok"
+    assert "kept as measured" in by_id["preprocess.sampling"]["value"]
+    assert by_id["preprocess.grid"]["state"] == "ok"
+    assert "already on one grid" in by_id["preprocess.grid"]["value"]
+    assert set(out["plot"]) == {"time_ps", "reference", "sample"}
+    json.dumps(out)
+
+
+def test_a_lower_frequency_limit_resamples_and_says_so():
+    """The COC example is sampled at 33.3 fs, 15 THz. A 10 THz limit has to filter, resample
+    to 50 fs, and say so, and the echo analysis has to run on that grid, not a cached one."""
+    request = main.SignalRequest(**measurement(), max_frequency_thz=10.0)
+    out = main.preprocess(request)
+    sampling = {r["id"]: r for r in out["readings"]}["preprocess.sampling"]
+    assert sampling["state"] == "warn"
+    assert "low-pass at 10 THz" in sampling["value"] and "50.0 fs" in sampling["value"]
+    time_ps = main.signal(request)["plot"]["time_ps"]
+    assert time_ps[1] - time_ps[0] == pytest.approx(0.05, rel=1e-3)
+
+
+def test_the_frequency_limit_is_in_the_result_header():
+    """A saved run has to say which limit preprocessing applied."""
+    out = main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
+                                           n_min=1.4, n_max=1.7))
+    assert "# max_frequency = 30.0 THz\n" in out["csv"]
+
+
+def test_the_echo_step_states_its_rough_estimates():
+    """The first echo's delay and height give n, d and alpha, which the screen shows."""
+    by_id = {r["id"]: r for r in main.signal(main.SignalRequest(**measurement()))["readings"]}
+    assert "n = 1.5" in by_id["echo.index"]["value"]
+    assert "d = 1.5" in by_id["echo.estimate"]["value"]
+    assert "cm⁻¹" in by_id["echo.estimate"]["value"]
+
+
+def test_entering_the_thickness_step_runs_no_method():
+    """Only compute asks the spectrum. Before that there is no spectrum reading at all, and a
+    value it gave before comes back without the method running again."""
+    request = dict(**measurement(), entered_mm=SAMPLE_MM, thickness_source="typed")
+    out = main.thickness(main.SignalRequest(**request, compute_spectrum=False))
+    assert out["spectrum_um"] is None
+    ids = [r["id"] for r in out["readings"]]
+    assert "thickness.spectrum" not in ids
+    assert "thickness.spread" in ids, "entered against the echo estimate is still compared"
+    again = main.thickness(main.SignalRequest(**request, compute_spectrum=False,
+                                              spectrum_mm=1.5185))
+    assert again["spectrum_um"] == pytest.approx(1518.5)
+    assert "thickness.spectrum" in [r["id"] for r in again["readings"]]
+
+
+def test_index_outside_bounds_is_caught_before_the_expensive_stage():
+    """Entering the extraction catches the (n-1)d trap, and it names the bounds field.
+
+    This is the point of checking on entry. Bounds that exclude the true
     index would otherwise only show up after a full extraction.
     """
-    out = main.signal(main.SignalRequest(**measurement(), thickness_mm=SAMPLE_MM,
-                                         n_min=SAMPLE_N + 0.1, n_max=SAMPLE_N + 0.4))
-    reading = next(r for r in out["readings"] if r["id"] == "echo.index")
+    request = main.SignalRequest(**measurement(), thickness_mm=SAMPLE_MM,
+                                 n_min=SAMPLE_N + 0.1, n_max=SAMPLE_N + 0.4)
+    reading = next(r for r in main.bounds(request)["readings"] if r["id"] == "extract.bounds")
     assert reading["state"] == "bad"
     assert reading["field"] == "n_min"
+    # The echo step itself states the index and judges nothing: inside its own search range
+    # by construction, and the bounds belong to the extraction step.
+    echo = next(r for r in main.signal(request)["readings"] if r["id"] == "echo.index")
+    assert echo["state"] == "ok" and "bounds" not in echo["value"]
 
 
 def test_wrong_thickness_is_caught():
@@ -280,6 +348,8 @@ def test_javascript_runs_against_the_real_payloads(tmp_path):
     if node is None:
         pytest.skip("node not installed")
     payloads = {
+        "loaded": main.loaded(main.SignalRequest(**measurement())),
+        "preprocess": main.preprocess(main.SignalRequest(**measurement())),
         "signal": main.signal(main.SignalRequest(**measurement(), thickness_mm=SAMPLE_MM)),
         "extraction": main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
                                                        n_min=1.4, n_max=1.7)),

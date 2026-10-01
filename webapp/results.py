@@ -22,12 +22,28 @@ from pipeline import (
 )
 
 
+def preprocess_result(data, params: dict) -> dict:
+    """The preprocessing step: the traces on their common grid, and the two readings on it."""
+    started = timer.perf_counter()
+    return {
+        "plot": serialize.trace_payload(data),
+        "readings": readings_module.as_dicts(
+            readings_module.preprocess_readings(data, max_frequency(params))),
+        "elapsed_ms": round(1e3 * (timer.perf_counter() - started), 1),
+    }
+
+
+def max_frequency(params: dict) -> float:
+    """The highest frequency preprocessing keeps, in Hz."""
+    return params.get("max_frequency_thz", 30.0) * 1e12
+
+
 def signal_result(traces: tuple, params: dict, data=None) -> dict:
     """Rail steps one and two: what the echo analysis found, and the window on it."""
     started = timer.perf_counter()
     cfg = config_from(params)
     if data is None:
-        data = signal_stage(*traces, cfg)
+        data = signal_stage(*traces, cfg, max_frequency(params))
     data.config = cfg
 
     override = window_override(params)
@@ -67,7 +83,7 @@ def extraction_result(traces: tuple, params: dict, data=None, report=None,
     cfg = config_from(params)
     if data is None:
         announce("reading the traces")
-        data = signal_stage(*traces, cfg)
+        data = signal_stage(*traces, cfg, max_frequency(params))
 
     origin = params.get("thickness_origin")
     method = params.get("thickness_method", "quasi_space") if origin == "spectrum" \
@@ -93,6 +109,7 @@ def result_file(data, params: dict, header: dict) -> str:
     # Beside thickness_method, which to_csv writes just before these lines
     extra = {"thickness_source": params.get("thickness_origin") or "typed"} | header
     extra |= {
+        "max_frequency": f"{params.get('max_frequency_thz', 30.0)!r} THz",
         "echo_n_range": f"{params.get('echo_n_min', 1.3)!r} to {params.get('echo_n_max', 8.0)!r}",
         "max_echoes": str(params.get("max_echoes", 5)),
         # The flat region on the sample. The reference's window is the same one shifted by
@@ -119,24 +136,38 @@ def thickness_result(traces: tuple, params: dict, data=None) -> dict:
     started = timer.perf_counter()
     cfg = config_from(params)
     if data is None:
-        data = signal_stage(*traces, cfg)
+        data = signal_stage(*traces, cfg, max_frequency(params))
     data.config = cfg
 
-    value, method = estimate_thickness(data, cfg, params.get("thickness_method", "quasi_space"))
-    spectrum = None if value != value else value  # nan is how the library says "not found"
+    # The spectrum is asked only when the person asks for it. A value it gave before comes
+    # back with the request, so the readings keep it without running the method again.
+    method = params.get("thickness_method", "quasi_space")
+    computed = params.get("compute_spectrum", True)
+    if computed:
+        value, method = estimate_thickness(data, cfg, method)
+        spectrum = None if value != value else value  # nan is how the library says "not found"
+    else:
+        spectrum = None if params.get("spectrum_mm") is None else params["spectrum_mm"] * 1e-3
+        computed = spectrum is not None
 
-    # Nothing typed is a valid state: the thickness then has to come from the data.
-    typed = None if params.get("thickness_mm") is None else params["thickness_mm"] * 1e-3
-    estimates = {"typed": typed, "echo": data.echoes.d, "spectrum": spectrum}
-    live = spectrum if (params.get("thickness_source") == "spectrum" and spectrum) else typed
+    # The entered value, from the person or the file header, whichever route is in force.
+    # Nothing entered is a valid state: the thickness then has to come from the data.
+    # A caller that sends only thickness_mm with the typed route means that value.
+    entered = params.get("entered_mm")
+    if entered is None and params.get("thickness_source") != "spectrum":
+        entered = params.get("thickness_mm")
+    entered = None if entered is None else entered * 1e-3
+    estimates = {"entered": entered, "echo": data.echoes.d, "spectrum": spectrum}
+    live = spectrum if (params.get("thickness_source") == "spectrum" and spectrum) else entered
     # Only the scale the spread between the estimates is measured against. The thickness the
     # extraction uses is never filled in here: nothing in force means it refuses to run.
     if live is None:
-        live = spectrum
+        live = spectrum or data.echoes.d
 
     return {
         "spectrum_um": None if spectrum is None else spectrum * 1e6,
         "method": method,
-        "readings": readings_module.as_dicts(readings_module.thickness_readings(estimates, live)),
+        "readings": readings_module.as_dicts(
+            readings_module.thickness_readings(estimates, live, spectrum_asked=computed)),
         "elapsed_ms": round(1e3 * (timer.perf_counter() - started), 1),
     }
