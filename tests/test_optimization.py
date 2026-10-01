@@ -65,3 +65,61 @@ def test_without_on_frequency_the_result_is_unchanged():
     np.testing.assert_array_equal(plain.optimized.n, watched.optimized.n)
     assert plain.optimized.n[~np.isnan(plain.optimized.n)].size > 100
     assert watched.optimized.k == pytest.approx(plain.optimized.k, nan_ok=True)
+
+
+def test_a_frequency_the_optimizer_did_not_converge_at_is_nan(monkeypatch, caplog):
+    """A minimizer that gives up hands back where it stopped, usually the start value. That
+    must not pass for a result: it is left as NaN, and the log says how many, once."""
+    import phoeniks.extraction.optimization as optimization
+    real = optimization._run_inner_optimizer
+    calls = [0]
+
+    def every_tenth_fails(*args, **kwargs):
+        calls[0] += 1
+        result = real(*args, **kwargs)
+        if calls[0] % 10 == 0:
+            result.success = False
+        return result
+    monkeypatch.setattr(optimization, "_run_inner_optimizer", every_tenth_fails)
+
+    seen = []
+    with caplog.at_level("WARNING", logger=optimization.logger.name):
+        data = optimize_refractive_index(
+            _prepared(), config=OptimizationConfig(n_bounds=(1.4, 1.8), k_bounds=(-0.05, 1.0)),
+            on_frequency=lambda *args: seen.append(args))
+
+    total = len(seen)
+    failed = sum(np.isnan(n) for _, _, _, n, _ in seen)
+    assert failed == total // 10
+    in_band = ~np.isnan(data.windowed.frequency) & (data.windowed.frequency >= 0.2e12) \
+        & (data.windowed.frequency <= data.windowed.freq_range[1])
+    assert np.count_nonzero(np.isnan(data.optimized.n[in_band])) == failed
+    summaries = [r for r in caplog.records if "did not converge" in r.getMessage()]
+    assert len(summaries) == 1
+    assert f"{failed} of {total} frequencies" in summaries[0].getMessage()
+
+
+def test_every_frequency_of_the_example_converges():
+    """The clean COC trace converges everywhere, so leaving failures as NaN costs it nothing."""
+    data = optimize_refractive_index(
+        _prepared(), config=OptimizationConfig(n_bounds=(1.4, 1.8), k_bounds=(-0.05, 1.0)))
+    lo, hi = data.windowed.freq_range
+    band = (data.windowed.frequency >= lo) & (data.windowed.frequency <= hi)
+    assert not np.any(np.isnan(data.optimized.n[band]))
+
+
+def test_solutions_on_a_bound_are_summed_up_in_one_line(caplog):
+    """COC has n of about 1.53, so an upper bound of 1.5 pins part of the band to it. One
+    line says how many, rather than one per frequency."""
+    import phoeniks.extraction.optimization as optimization
+    with caplog.at_level("DEBUG", logger=optimization.logger.name):
+        data = optimize_refractive_index(
+            _prepared(), config=OptimizationConfig(n_bounds=(1.3, 1.5), k_bounds=(-0.05, 1.0)))
+    lo, hi = data.windowed.freq_range
+    band = (data.windowed.frequency >= lo) & (data.windowed.frequency <= hi)
+    n = data.optimized.n[band]
+    pinned = int(np.count_nonzero(np.isclose(n, 1.3) | np.isclose(n, 1.5)))
+    assert pinned > 100
+    lines = [r.getMessage() for r in caplog.records if "sits on a bound" in r.getMessage()]
+    assert lines == [f"n sits on a bound of [1.30, 1.50] at {pinned} of {band.sum()} frequencies."]
+    assert not [r for r in caplog.records if "close to boundaries" in r.getMessage()]

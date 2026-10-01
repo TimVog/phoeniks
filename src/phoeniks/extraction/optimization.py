@@ -53,12 +53,6 @@ class OptimizationConfig:
     k_bounds: tuple[float, float] = (-0.1, np.inf)
     freq_step: int = 1
 
-def _log_boundary_warning(idx, total, omega_i, name, value, bounds):
-    logger.debug(f"Idx: {idx} of {total} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
-                 f"Found solution {value:.2f} for {name} is close to boundaries "
-                 f"[{bounds[0]:.2f}, {bounds[1]:.2f}].")
-
-
 def _correct_phase_offset_linear(omega: np.ndarray,
                                   H_measured: np.ndarray) -> tuple[np.ndarray, int]:
     """
@@ -383,6 +377,9 @@ def _optimize_nk_loop(
     prev_result = None
     peak_result = None
     done = 0
+    unconverged = 0
+    n_on_bound = 0
+    k_on_bound = 0
 
     for phase, indices in enumerate([sweep_up, sweep_down]):
         if phase == 1 and peak_result is not None:
@@ -447,6 +444,12 @@ def _optimize_nk_loop(
                         return grad_func(H_measured[idx], H_i, dH_i)
 
                 result = _run_inner_optimizer(objective, n_i, k_i, config, jac=jac)
+                # A minimizer that did not converge hands back where it stopped, often the start
+                # value, which would pass for a result. It is no result, so it is left as NaN,
+                # and the tracking falls back to the analytical start for the next frequency.
+                if not result.success:
+                    unconverged += 1
+                    result = SimpleNamespace(x=np.array([np.nan, np.nan]))
             n_optimal[idx], k_optimal[idx] = result.x
             prev_result = result
             done += 1
@@ -456,13 +459,25 @@ def _optimize_nk_loop(
             if idx == peak_idx:
                 peak_result = result
 
-            # Boundary warnings - only warn for concerning cases
-            # n at either bound is concerning
+            # Solutions on a bound, counted for one line at the end. n at either bound is
+            # concerning. k at its upper bound is, k = 0 at the lower is normal for a
+            # transparent material.
             if np.isclose(result.x[0], config.n_bounds[0]) or np.isclose(result.x[0], config.n_bounds[1]):
-                _log_boundary_warning(idx, len(omega), omega_i, "n", result.x[0], config.n_bounds)
-            # k at upper bound is concerning; k=0 (lower bound) is normal for transparent materials
+                n_on_bound += 1
             if np.isclose(result.x[1], config.k_bounds[1]) and not np.isinf(config.k_bounds[1]):
-                _log_boundary_warning(idx, len(omega), omega_i, "k", result.x[1], config.k_bounds)
+                k_on_bound += 1
+
+    # One line for all of them: a hard band can fail at a thousand frequencies, and a warning
+    # each would bury the log.
+    if unconverged:
+        logger.warning(f"The optimizer did not converge at {unconverged} of {len(omega)} "
+                       f"frequencies, which are left as NaN.")
+    if n_on_bound:
+        logger.warning(f"n sits on a bound of [{config.n_bounds[0]:.2f}, {config.n_bounds[1]:.2f}] "
+                       f"at {n_on_bound} of {len(omega)} frequencies.")
+    if k_on_bound:
+        logger.warning(f"k sits on its upper bound {config.k_bounds[1]:.2f} "
+                       f"at {k_on_bound} of {len(omega)} frequencies.")
 
     return n_optimal, k_optimal, freq_mask
 
