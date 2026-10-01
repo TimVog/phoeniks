@@ -179,18 +179,27 @@
         </div>
       </section>
 
+      <!-- One row per bound, the slider in the row with its field, so a bound is set in one
+           place. The bounds are in the sample's time: the reference gets the same window,
+           moved earlier by the delay between the two pulses, drawn in the plot below. -->
       <section class="panel" data-panel="window">
-        <div class="split">
+        <div class="split window-split">
           <div>
             <fieldset>
-              <legend>flat region</legend>
-              <label><span class="name">start</span><span class="var">t₀</span>
-                <input id="window_start_ps"><span class="unit">ps</span></label>
-              <label><span class="name">end</span><span class="var">t₁</span>
-                <input id="window_end_ps"><span class="unit">ps</span></label>
+              <legend>flat region, in the sample's time</legend>
+              <label class="slide-row"><span class="name">start
+                  <span class="tag" id="window-start-tag">suggested</span></span>
+                <span class="var">t₀</span>
+                <input id="window_start_ps"><span class="unit">ps</span>
+                <input type="range" id="window_start_slide"></label>
+              <label class="slide-row"><span class="name">end
+                  <span class="tag" id="window-end-tag">suggested</span></span>
+                <span class="var">t₁</span>
+                <input id="window_end_ps"><span class="unit">ps</span>
+                <input type="range" id="window_end_slide"></label>
               <div class="label note-row">
-                <span class="origin" id="window-origin"></span>
-                <button type="button" id="window-auto" hidden>use the suggestion</button></div>
+                <span><button type="button" class="small" id="window-auto" disabled>back to the
+                  suggestion</button></span></div>
             </fieldset>
           </div>
           <div>
@@ -202,14 +211,6 @@
                 <input id="freq_low_floor_thz" value="0.2"><span class="unit">THz</span></label>
             </fieldset>
           </div>
-        </div>
-        <!-- Its own control, so a drag on the plot always means zoom. Always live: a
-             control that has to be unlocked before it answers looks broken. -->
-        <div class="sliders">
-          <label class="label"><span class="name">start</span><span class="var"></span>
-            <input type="range" id="window_start_slide"><span class="unit"></span></label>
-          <label class="label"><span class="name">end</span><span class="var"></span>
-            <input type="range" id="window_end_slide"><span class="unit"></span></label>
         </div>
       </section>
 
@@ -238,8 +239,7 @@
                 <select id="thickness_method">
                   <option value="quasi_space">quasi_space</option>
                 </select>
-                <span class="unit"><button type="button" id="thickness-compute">compute</button>
-                </span>
+                <span class="unit"></span>
               </div>
               <div class="label note-row">
                 <span class="origin" id="thickness-computed"></span></div>
@@ -264,13 +264,14 @@
         </div>
       </section>
 
-      <!-- A session is a folder: the traces as they arrived in raw/, each saved run in
+      <!-- A session is one zip file: the traces as they arrived in raw/, each saved run in
            runs/. Written at the end rather than on loading, because only a result that has
            been looked at is worth keeping. -->
       <section class="panel" data-panel="save">
-        <p class="lede say">Saving writes a session folder: the reference and the sample exactly
-          as they arrived in raw/, and each saved run in runs/, with its result and the log.
-          Later runs of the same traces go into the same session.</p>
+        <p class="lede say">Saving writes the session as one zip file: the reference and the
+          sample exactly as they arrived in raw/, and each saved run in runs/, with its result
+          and the log. Later runs of the same traces are added to the same zip. Share the zip
+          as it is, an unpacked folder is only a copy of it.</p>
         <fieldset>
           <legend>where</legend>
           <label><span class="name">folder</span><span class="var"></span>
@@ -283,22 +284,27 @@
         <p><button type="button" class="primary" id="save" disabled>save</button></p>
         <p class="about" id="save-report"></p>
       </section>
-    </div>
 
-    <!-- The traces stay on screen through every step, because they are the thing
-         being reasoned about and not the property of one panel. -->
-    <div class="plots">
-      <div id="time-plot" class="plot"></div>
-      <div id="spectrum-plot" class="plot" hidden></div>
+      <!-- The traces stay on screen through every step, because they are the thing
+           being reasoned about and not the property of one panel. They scroll with the
+           panel above them rather than taking whatever height it leaves. -->
+      <div class="plots">
+        <div id="time-plot" class="plot"></div>
+        <div id="raw-spectrum-plot" class="plot" hidden></div>
+        <div id="spectrum-plot" class="plot" hidden></div>
+      </div>
     </div>
 
     <!-- One footer for moving through the workflow, above the log, the same on
          every step, so the next thing to do is always in the same place. -->
     <div class="foot">
-      <button type="button" id="prev">back</button>
       <span id="foot-where" class="where"></span>
-      <button type="button" id="stop" class="danger" disabled>cancel</button>
+      <button type="button" id="prev">back</button>
+      <!-- One forward action at a time, always in the rightmost place, so a repeated click
+           there never lands on back -->
+      <button type="button" id="stop" class="danger" hidden>cancel</button>
       <button type="button" id="run" class="primary">extract n and alpha</button>
+      <button type="button" id="compute" class="primary" hidden>compute thickness</button>
       <button type="button" id="next" class="primary">next</button>
     </div>
 

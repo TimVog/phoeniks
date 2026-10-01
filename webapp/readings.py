@@ -74,6 +74,13 @@ class Reading:
     field: str | None = None
 
 
+def length(metres: float) -> str:
+    """A thickness as a person reads it: mm, or um below 1 mm, to 1 um. Files keep repr."""
+    if metres < 1e-3:
+        return f"{metres * 1e6:.0f} µm"
+    return f"{metres * 1e3:.3f} mm"
+
+
 def _pct(x: float) -> str:
     return f"{100 * x:.1f} %"
 
@@ -186,7 +193,7 @@ def signal_readings(data: THzData) -> list[Reading]:
             out.append(Reading(
                 id="echo.estimate",
                 label="Thickness and absorption from the first echo",
-                value=f"d = {echoes.d * 1e3:.4f} mm, α = {echoes.alpha / 100:.2f} cm⁻¹",  # noqa: RUF001
+                value=f"d = {length(echoes.d)}, α = {echoes.alpha / 100:.2f} cm⁻¹",  # noqa: RUF001
                 state="ok",
                 worse="",
             ))
@@ -431,7 +438,7 @@ def thickness_readings(estimates: dict[str, float | None], live_m: float | None,
         out.append(Reading(
             id="thickness.spectrum",
             label="Thickness from the spectrum",
-            value=f"{spectrum * 1e6:.1f} um",
+            value=length(spectrum),
             state="ok",
             worse="",
             field="thickness_method",
@@ -447,10 +454,10 @@ def thickness_readings(estimates: dict[str, float | None], live_m: float | None,
             state = "bad"
         elif spread >= THICKNESS_SPREAD_WARN:
             state = "warn"
-        detail = ", ".join(f"{name} {value * 1e6:.1f}" for name, value in sorted(known.items()))
+        detail = ", ".join(f"{name} {length(value)}" for name, value in sorted(known.items()))
         out.append(Reading(
             id="thickness.spread",
-            label="Estimates of the thickness (um)",
+            label="Estimates of the thickness",
             value=f"{detail} ({_pct(spread)} apart)",
             state=state,
             worse="the estimates drifting further apart",

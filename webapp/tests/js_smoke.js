@@ -69,7 +69,7 @@ const sandbox = {
           on: function (event, fn) { this.handlers[event] = fn; },
           closest: function () { return { dataset: { step: "3" } }; },
           scrollIntoView: function () {}, focus: function () {},
-          classList: { add: function () {}, remove: function () {} },
+          classList: { add: function () {}, remove: function () {}, toggle: function () {} },
         };
       }
       return this._elements[id];
@@ -95,7 +95,7 @@ const sandbox = {
 // The script mounts itself when it finds its log box, so the stub page deliberately
 // has none: the tests drive the drawing directly rather than the whole page.
 const api = vm.runInNewContext(
-  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme, drawChecks, readings, runLog, slots, done, reachable});",
+  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme, drawChecks, readings, runLog, slots, done, reachable, rawSpectrumPlot, tint});",
   sandbox);
 
 const failures = [];
@@ -134,6 +134,26 @@ check(drawn[drawn.length - 1].traces.length === 2,
 check(drawn[drawn.length - 1].layout.shapes.length === 0,
       "preprocessing must draw no overlay, the echo search and the window come later");
 
+// A tint has to be a colour Plotly can draw: rgba, never a CSS color-mix(), which it draws as
+// nothing at all, invisible shading and an empty legend marker.
+check(api.tint("#2f6b46", 0.14) === "rgba(47, 107, 70, 0.14)", "tint must give rgba");
+check(api.tint("#abc", 0.5) === "rgba(170, 187, 204, 0.5)", "tint must read short hex");
+
+// The spectra as loaded, with the highest frequency kept over them. COC reaches 15 THz, so a
+// 30 THz limit takes nothing away and a 10 THz one takes away what lies above it.
+api.rawSpectrumPlot(payloads.raw_spectra.plot, 30);
+checkTraces("spectra as loaded", 2);
+const names = function () {
+  return drawn[drawn.length - 1].layout.shapes.map(function (s) { return s.name; });
+};
+check(names().indexOf("filtered out") < 0, "nothing is filtered out above the data's reach");
+api.rawSpectrumPlot(payloads.raw_spectra.plot, 10);
+const cut = drawn[drawn.length - 1].layout.shapes.filter(function (s) {
+  return s.name === "filtered out";
+})[0];
+check(cut && cut.x0 === 10 && Math.abs(cut.x1 - 15) < 1e-3,
+      "the part above 10 THz up to the data's 15 THz must be marked as filtered out");
+
 const signalPlot = payloads.signal.plot;
 api.timePlot(signalPlot, signalPlot.window_ps, signalPlot.t_rolloff_ps);
 checkTraces("time domain", 3);
@@ -149,33 +169,86 @@ const timeDiv = sandbox.document.getElementById("time-plot");
 check(Object.keys(timeDiv.handlers).length === 0,
       "the plot must bind no interaction handlers, it is read and not edited");
 
-// Moving an edge redraws the overlay locally. Waiting for the round trip means
-// dragging, letting go, and only then finding out you overshot.
-const before = timeLayout.shapes.map(function (s) { return s.x0; });
-api.previewWindow([signalPlot.window_ps[0] - 4, signalPlot.window_ps[1] + 4],
-                  signalPlot.t_rolloff_ps);
-check(relaidOut.length === 1, "moving the window did not redraw the overlay on its own");
-if (relaidOut.length) {
-  const after = relaidOut[0].shapes.map(function (s) { return s.x0; });
-  check(after[0] !== before[0] && after[1] !== before[1],
-        "both window edges should have moved: " + JSON.stringify(after.slice(0, 2)));
-  check(after.length === before.length + 2,
-        "an overridden window has to keep the suggestion drawn beside it");
+// Three panes on one time axis: the sample, the residual the echo search reads on a log
+// axis, and the reference. Every trace is named, so nothing in the legend is guessed.
+const named = function (call, name) {
+  return call.traces.filter(function (t) { return t.name === name; })[0];
+};
+const echoCall = drawn[drawn.length - 1];
+check(echoCall.layout.yaxis.type === "log", "the residual pane, on top, must be on a log axis");
+check(named(echoCall, "sample").yaxis === "y2" && named(echoCall, "reference").yaxis === "y3",
+      "the sample in the middle and the reference at the bottom");
+check(named(echoCall, "sample").legend === "legend2" && named(echoCall, "reference").legend
+      === "legend3" && echoCall.layout.legend3, "each pane needs a legend of its own");
+check(echoCall.traces.every(function (t) { return t.name; }), "every trace needs a legend name");
+check(echoCall.layout.shapes.every(function (s) { return !s.showlegend || s.name; }),
+      "every shape in the legend needs a name");
+
+// Each echo found gets a quiet line and its number.
+const echoLines = echoCall.layout.shapes.filter(function (s) {
+  return signalPlot.echo_times_ps.indexOf(s.x0) >= 0 && s.type === "line";
+});
+check(echoLines.length === signalPlot.echo_times_ps.length, "one line per echo found");
+check(echoLines.every(function (s) { return s.y1 <= echoCall.layout.legend.y; }),
+      "the echo lines must stop below the legend above the top pane");
+check(JSON.stringify(echoCall.layout.annotations.map(function (a) { return a.text; })) ===
+      JSON.stringify(signalPlot.echo_times_ps.map(function (_, i) { return String(i + 1); })),
+      "the echoes must be numbered 1, 2, ... in order");
+
+// The window is a Tukey curve per trace: one inside its flat region, zero well outside it,
+// and the reference's moved earlier by the delay between the pulses.
+const win = signalPlot.window_ps;
+const sampleWindow = named(echoCall, "sample window");
+const referenceWindow = named(echoCall, "reference window");
+check(sampleWindow && referenceWindow, "both windows must be drawn from the window step on");
+if (sampleWindow && referenceWindow) {
+  const at = function (curve, t) {
+    let best = 0;
+    signalPlot.time_ps.forEach(function (x, i) {
+      if (Math.abs(x - t) < Math.abs(signalPlot.time_ps[best] - t)) best = i;
+    });
+    return curve.y[best];
+  };
+  const middle = (win[0] + win[1]) / 2;
+  check(at(sampleWindow, middle) === 1, "the window must be flat inside its region");
+  check(at(sampleWindow, win[0] - signalPlot.t_rolloff_ps - 1) === 0,
+        "the window must be zero before its roll-off");
+  const shift = signalPlot.ref_window_shift_ps;
+  check(shift > 0 && at(referenceWindow, win[0] - shift + 0.1) === 1
+        && at(sampleWindow, win[0] - shift + 0.1) < 1,
+        "the reference window must sit earlier by the delay between the pulses");
 }
 
-const moved = api.buildShapes(signalPlot, [-30, 30], 5);
-check(moved[0].x0 === -30 && moved[1].x0 === 30,
-      "buildShapes must honour the window it is given");
+// The echo step itself draws no window: it is the next step's.
+api.timePlot(signalPlot, null, signalPlot.t_rolloff_ps);
+check(!named(drawn[drawn.length - 1], "sample window"), "no window before the window step");
+
+// Moving an edge redraws at once. Waiting for the round trip means dragging, letting go,
+// and only then finding out you overshot.
+const drawnBefore = drawn.length;
+api.previewWindow([win[0] - 4, win[1] + 4], signalPlot.t_rolloff_ps);
+check(drawn.length === drawnBefore + 1, "moving the window did not redraw on its own");
+const moved = drawn[drawn.length - 1];
+check(named(moved, "suggested window"),
+      "an overridden window has to keep the suggestion drawn beside it");
 
 // Every colour has to come from the stylesheet, so the plots follow the desktop's
 // theme like the rest of the program. A literal here is a plot that stays light
 // inside a dark window.
-const painted = JSON.stringify([timeLayout, drawn[0].traces, moved]);
+const painted = JSON.stringify([timeLayout, echoCall.traces, moved.traces]);
 const literals = painted.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
 check(literals.length === 0,
       "hard-coded colours in the drawing: " + JSON.stringify(literals.slice(0, 5)));
 check(painted.indexOf("var--ink") >= 0 && painted.indexOf("var--accent") >= 0,
       "the drawing does not read its colours from the stylesheet");
+
+// Before a run the panes are drawn empty, axes and titles only, so it is clear what comes
+api.spectrumPlot(null);
+const emptySpectrum = drawn[drawn.length - 1];
+check(emptySpectrum.traces.every(function (t) { return t.x.length === 0; }),
+      "the empty spectrum must hold no data");
+check(JSON.stringify(emptySpectrum.layout.annotations.map(function (a) { return a.text; }))
+      === JSON.stringify(["Refractive index", "Absorption"]), "each pane needs its title");
 
 api.spectrumPlot(payloads.extraction.plot);
 checkTraces("spectrum", 2);
@@ -218,6 +291,21 @@ sandbox.document.querySelector = function (selector) {
 check(api.reachable("extract") === true, "the extraction opens once every step before it has run");
 check(api.reachable("save") === false, "the save step must wait until there is a result");
 
+// With the data to say the thickness, compute stands where next would, until it ran
+let chosenSource = "spectrum";
+sandbox.document.querySelector = function (selector) {
+  return selector.indexOf("thickness_source") >= 0 ? { value: chosenSource } : realQuery(selector);
+};
+api.goTo("thickness");
+const computeButton = sandbox.document.getElementById("compute");
+const nextButton = sandbox.document.getElementById("next");
+check(computeButton.hidden === false && nextButton.hidden === true,
+      "from the data, compute takes next's place before it ran");
+chosenSource = "typed";
+api.goTo("thickness");
+check(computeButton.hidden === true && nextButton.hidden === false,
+      "with an entered thickness, next is the way on");
+
 api.goTo("load");
 const prev = sandbox.document.getElementById("prev");
 const next = sandbox.document.getElementById("next");
@@ -228,8 +316,7 @@ check(run.hidden === true, "the run button belongs to the extraction step only")
 
 api.goTo("extract");
 check(run.hidden === false, "the run button must appear on the extraction step");
-check(next.hidden !== true, "next leads on to the save step");
-check(next.disabled === true, "next must wait until there is a result to save");
+check(next.hidden === true, "no next on the extraction until there is a result: run is the action");
 check(prev.disabled === false, "back should work once past the first step");
 
 // The theme switch redraws whatever is drawn, so the time plot is drawn again first: the

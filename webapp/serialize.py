@@ -13,8 +13,10 @@ like.
 from __future__ import annotations
 
 import numpy as np
+from scipy.interpolate import CubicSpline
 
 from phoeniks.types import THzData
+from phoeniks.utils.signal import find_time_delay
 
 PS = 1e12   # seconds to picoseconds
 THZ = 1e12  # hertz to terahertz
@@ -48,6 +50,42 @@ def loaded_payload(t_ref: np.ndarray, ref: np.ndarray, t_sam: np.ndarray,
         "sample_time_ps": _series(t_sam * PS),
         "sample": _series(sam),
     }
+
+
+def raw_spectra_payload(t_ref: np.ndarray, ref: np.ndarray, t_sam: np.ndarray,
+                        sam: np.ndarray) -> dict:
+    """Each trace's amplitude spectrum as loaded, in dB below the reference's peak.
+
+    For the preprocessing step, which asks how high in frequency the data reaches and what
+    the highest frequency kept takes away. Each trace on its own time axis, so nothing is
+    put on a common grid. A trace with even steps is transformed as it is. One with uneven
+    steps is first put on its smallest step by the cubic spline phoeniks.interpolate()
+    uses, which oversamples rather than filters, and the payload says so.
+    """
+    spectra = {role: _spectrum(t, x) for role, t, x in (("reference", t_ref, ref),
+                                                        ("sample", t_sam, sam))}
+    peak = np.max(spectra["reference"][1])
+    payload = {}
+    for role, (freq, amplitude, step, interpolated) in spectra.items():
+        with np.errstate(divide="ignore"):
+            db = 20 * np.log10(amplitude / peak)
+        payload[role] = {
+            "freq_thz": _series(freq / THZ),
+            "db": _series(db, significant=4),
+            "nyquist_thz": float(1 / (2 * step) / THZ),
+            "interpolated": interpolated,
+        }
+    return payload
+
+
+def _spectrum(t: np.ndarray, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, float, bool]:
+    steps = np.diff(t)
+    step = float(np.min(steps))
+    uneven = bool((np.max(steps) - step) > 1e-6 * step)
+    if uneven:
+        t_even = np.arange(t[0], t[-1], step)
+        x = CubicSpline(t, x)(t_even)
+    return np.fft.rfftfreq(len(x), step), np.abs(np.fft.rfft(x)), step, uneven
 
 
 def trace_payload(data: THzData) -> dict:
@@ -110,6 +148,16 @@ def signal_payload(data: THzData,
 
     if debug.residual is not None:
         payload["residual"] = _series(debug.residual)
+    # What the echo search reads: the Hilbert envelope of that residual over the search region
+    if debug.envelope is not None and debug.time_search is not None:
+        payload["envelope"] = _series(debug.envelope)
+        payload["envelope_time_ps"] = _series(debug.time_search * PS)
+    # The reference window is the sample window moved earlier by whole samples of the
+    # cross-correlation delay, worked out here exactly as phoeniks.window() does it.
+    delay, _, _ = find_time_delay(interpolated.time, interpolated.ref_time_signal,
+                                  interpolated.sam_time_signal)
+    step = interpolated.time[1] - interpolated.time[0]
+    payload["ref_window_shift_ps"] = float(round(delay / step) * step * PS)
 
     for peak in debug.rejected_peaks or []:
         payload["rejected"].append({

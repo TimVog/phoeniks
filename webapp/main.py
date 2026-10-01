@@ -276,6 +276,22 @@ def bounds(request: SignalRequest) -> dict:
         return {"readings": readings.as_dicts(readings.bounds_readings(data))}
 
 
+@app.post("/api/raw_spectra")
+def raw_spectra(request: SignalRequest) -> dict:
+    """The preprocessing step's spectrum: each trace as loaded, against the highest frequency
+    kept. Computed once per pair, the highest frequency kept only moves a line over it."""
+    with _reported():
+        return {"plot": _cached_raw_spectra(_key(request.reference), _key(request.sample))}
+
+
+@lru_cache(maxsize=8)
+def _cached_raw_spectra(reference: tuple, sample: tuple) -> dict:
+    names = ("sha256", "time", "signal", "time_unit")
+    t_ref, ref = traces.trace(dict(zip(names, reference, strict=True)))
+    t_sam, sam = traces.trace(dict(zip(names, sample, strict=True)))
+    return serialize.raw_spectra_payload(t_ref, ref, t_sam, sam)
+
+
 @app.post("/api/preprocess")
 def preprocess(request: SignalRequest) -> dict:
     """The preprocessing step: both traces on one grid, and what that did to them."""
@@ -326,7 +342,8 @@ def submit_job(request: ExtractRequest) -> dict:
         "extraction", work.extract,
         {"traces": arrays, "params": request.model_dump(), "header": header},
         preamble=[f"{traces.name_of(request.reference.model_dump())} and "
-                  f"{traces.name_of(request.sample.model_dump())} at {request.thickness_mm} mm, "
+                  f"{traces.name_of(request.sample.model_dump())} at "
+                  f"{readings.length(request.thickness_mm * 1e-3)}, "
                   f"n in [{request.n_min}, {request.n_max}]"],
     )
     return {"id": job.id}

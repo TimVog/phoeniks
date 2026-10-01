@@ -251,14 +251,12 @@ main.folded .fold { text-align: center; transform: scaleX(-1); }
 main.folded .what { display: none; }
 
 /* The log has a height rather than a content, so nothing moves when a line is written to it.
-   Five lines is the floor: a panel that grows from one line to ten as a run starts makes the
-   whole canvas jump exactly when there is something to watch. */
-/* The plots never go below a readable height. The panel above them takes what it needs up to
-   what is left and scrolls beyond that, so a tall step, the Load step with two previews,
-   cannot squeeze the traces to a few pixels. */
+   Two lines is the floor and the start, measured in app.js, leaving the height to the plots.
+   The panel and the plots scroll together above the footer: every plot has a readable height
+   of its own instead of whatever a tall panel, the Load step with two previews, leaves. */
 .canvas {
   min-height: 0; display: grid;
-  grid-template-rows: minmax(0, auto) minmax(18rem, 1fr) auto auto var(--log-h, 11rem);
+  grid-template-rows: minmax(0, 1fr) auto auto var(--log-h, 4rem);
 }
 
 /* One footer for moving through the workflow, above the log, the same on every step. */
@@ -388,14 +386,16 @@ button:disabled { opacity: 0.45; cursor: default; }
   font-family: ui-monospace, monospace; font-size: 0.85rem; max-height: 14rem; overflow: auto;
 }
 /* phoeniks draws more than one thing at a time: the traces are the shared context for every
-   step and the spectra arrive after an extraction, so the plots are a stack that shares the
-   space rather than one pane with a height of its own. */
-.plots { min-height: 0; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 0.6rem;
-         padding: 0 1.5rem 0.8rem; overflow: hidden; }
+   step and the spectra arrive after an extraction. Each plot has a height of its own, most of
+   the window and never below what a stack of panes needs, and the canvas scrolls to it. */
+.plots { display: grid; gap: 0.8rem; padding: 0.8rem 0 0.4rem; }
 /* `overflow: hidden` as well as the resize observer: the observer keeps the drawing
-   the right size, and this makes the moment between a box shrinking and Plotly being
-   told about it invisible rather than a plot spilling over the footer. */
-.plot { min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
+   the right size, and this makes the moment between a box changing and Plotly being
+   told about it invisible rather than a plot spilling over its border. */
+.plot { height: max(22rem, 55vh); overflow: hidden; border: 1px solid var(--line);
+        border-radius: 6px; }
+/* Three panes from the echo step on, each needing room for its own axis. */
+#time-plot { height: max(36rem, 80vh); }
 /* The footer and the log sit above whatever is behind them, so nothing shows through
    even while a redraw is in flight. */
 .foot, .console, .grip { position: relative; z-index: 1; }
@@ -763,11 +763,18 @@ table.wings td[data-why]:hover::after, table.wings th[data-why]:hover::after {
 #set-readings .filelist.apart { margin-top: 1rem; border-top: 2px solid var(--line);
                                 padding-top: 0.4rem; }
 
-/* phoeniks: the window sliders and the inline radio pair. */
-.sliders { margin-top: 0.4rem; }
+/* phoeniks: a window bound is one row, the slider after the unit. The column is wider than
+   a plain form's so the slider has room to be dragged. */
+.window-split { grid-template-columns: minmax(26rem, 3fr) minmax(18rem, 2fr); }
+.window-split > :first-child { max-width: 46rem; }
+label.slide-row { grid-template-columns: var(--form-cols) minmax(8rem, 1.4fr); }
 /* A slider is not a text field and must not take its height, border or ground. */
-.sliders input[type="range"] { width: 100%; height: auto; padding: 0; border: none;
-                               background: none; accent-color: var(--accent); }
+.slide-row input[type="range"] { width: 100%; height: auto; padding: 0; border: none;
+                                 background: none; accent-color: var(--accent); }
+/* Shown only while a bound is still the echo analysis's suggestion. */
+.tag { margin-left: 0.35rem; padding: 0 0.35rem; border: 1px solid var(--line);
+       border-radius: 3px; color: var(--muted); font-size: 0.72rem; }
+button.small { height: auto; width: auto; padding: 0.1rem 0.5rem; font-size: 0.78rem; }
 .note-row { grid-template-columns: 1fr; gap: 0.5rem; }
 .note-row .origin { display: inline; }
 .origin { color: var(--muted); font-style: italic; font-size: 0.8rem; }
@@ -819,9 +826,6 @@ table.wings td[data-why]:hover::after, table.wings th[data-why]:hover::after {
   min-width: 4.5rem;
   border-color: var(--warn); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 30%, transparent);
   animation: wants 1.6s ease-in-out infinite;
-}
-@keyframes wants {
-  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--warn) 10%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) {
   .column-unit.wants-answer { animation: none; }

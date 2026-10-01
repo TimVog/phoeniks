@@ -142,65 +142,97 @@ function base(colors) {
   };
 }
 
-function band(x0, x1, color) {
-  return { type: "rect", xref: "x", yref: "paper", x0, x1, y0: 0, y1: 1,
-           fillcolor: color, line: { width: 0 }, layer: "below", editable: false };
+// A shaded stretch of time over one pane, named in the legend so it does not have to be
+// guessed. yref "y2 domain" is the middle pane's full height.
+function band(x0, x1, color, name, yref = "paper") {
+  return { type: "rect", xref: "x", yref, x0, x1, y0: 0, y1: 1, fillcolor: color,
+           line: { width: 0 }, layer: "below", editable: false, name, showlegend: Boolean(name) };
 }
 
-// The overlay tints have to work on either ground, so they are the theme's own ink
-// and accent at low alpha rather than two fixed greys that only read on white.
+// The overlay tints have to work on either ground, so they are the theme's own colours
+// at low alpha rather than fixed greys that only read on white. As rgba, because Plotly
+// does not read CSS color-mix() and draws such a fill as nothing at all.
 function tint(color, alpha) {
-  return `color-mix(in srgb, ${color} ${Math.round(alpha * 100)}%, transparent)`;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (!hex) return color;
+  const digits = hex[1].length === 3 ? [...hex[1]].map((d) => d + d).join("") : hex[1];
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(digits.slice(i, i + 2), 16));
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function marker(x, color, dash, strong) {
-  return { type: "line", xref: "x", yref: "paper", x0: x, x1: x, y0: 0, y1: 1,
-           line: { color, width: strong ? 2 : 1, dash: dash || "dot" } };
+function marker(x, color, dash, name, yref = "paper") {
+  return { type: "line", xref: "x", yref, x0: x, x1: x, y0: 0, y1: 1, editable: false,
+           line: { color, width: 1, dash: dash || "dot" }, name, showlegend: Boolean(name) };
 }
 
-/* The overlay, built from a payload and whatever window is in force.
- *
- * Its own function because the window moves far more often than the traces do. Moving
- * a slider redraws these locally and at once, while the readings behind them catch up
- * on the debounce. Waiting for a round trip to see where an edge landed means
- * dragging, letting go, and only then finding out you overshot. */
-function buildShapes(p, windowPs, rolloffPs) {
+/* What the echo search did, drawn quietly: a faint background where it looked, the end of
+ * the first-echo search dashed over the residual and the sample, and a muted line at each
+ * echo found, through the panes but not into the legends above them. */
+const PANES_TOP = 0.92;
+
+function buildShapes(p) {
   const c = theme();
   if (!p.main_pulse_ps) return [];
-  const shapes = windowPs ? [marker(windowPs[0], c.ink, "solid", true),
-                             marker(windowPs[1], c.ink, "solid", true)] : [];
+  const shapes = [];
   if (p.search_ps) {
-    shapes.push(band(p.search_ps.start, p.search_ps.end_full, tint(c.accent, 0.07)));
-    shapes.push(marker(p.search_ps.end_first, c.accent, "dash"));
+    shapes.push(band(p.search_ps.start, p.search_ps.end_full, tint(c.accent, 0.06), null,
+                     "y domain"));
+    shapes.push(Object.assign(marker(p.search_ps.end_first, c.accent, "dash",
+                                     "first-echo search end", "y domain"), { legend: "legend" }));
+    shapes.push(marker(p.search_ps.end_first, c.accent, "dash", null, "y2 domain"));
   }
-  shapes.push(band(p.main_pulse_ps[0], p.main_pulse_ps[1], tint(c.muted, 0.22)));
-  if (!windowPs) return shapes;
-  // The roll-off shoulders sit outside the flat region, so what the window keeps in
-  // full is the gap between the two shaded strips, not the gap between the edges.
-  shapes.push(band(windowPs[0] - rolloffPs, windowPs[0], tint(c.ink, 0.09)));
-  shapes.push(band(windowPs[1], windowPs[1] + rolloffPs, tint(c.ink, 0.09)));
-  // An overridden window keeps the suggestion drawn, so what the echo analysis
-  // produced stays distinguishable from what a person set.
-  if (p.suggested_ps[0] !== windowPs[0] || p.suggested_ps[1] !== windowPs[1]) {
-    shapes.push(marker(p.suggested_ps[0], c.muted, "dashdot"));
-    shapes.push(marker(p.suggested_ps[1], c.muted, "dashdot"));
+  for (const t of p.echo_times_ps) {
+    shapes.push(Object.assign(marker(t, tint(c.muted, 0.5), "solid", null),
+                              { y1: PANES_TOP, layer: "below" }));
   }
   return shapes;
 }
 
+// Each echo's number beside its line, near the top of the sample pane, where nothing else is
+// drawn at an echo's time: the sample there is small, and the markers sit in the pane above.
+function echoNumbers(p) {
+  const c = theme();
+  return p.echo_times_ps.map((t, i) => ({
+    x: t, xref: "x", y: 0.95, yref: "y2 domain", text: String(i + 1), showarrow: false,
+    xanchor: "left", xshift: 3, font: { color: tint(c.muted, 0.8), size: 11 },
+  }));
+}
+
+/* The window phoeniks applies: flat between the two edges, a cosine roll-off of the given
+ * length outside each, zero beyond. The same Tukey shape phoeniks.window() builds. */
+function tukey(time, start, end, rolloff) {
+  return time.map((t) => {
+    if (t === null || t <= start - rolloff || t >= end + rolloff) return 0;
+    if (t >= start && t <= end) return 1;
+    const into = t < start ? t - (start - rolloff) : end + rolloff - t;
+    return 0.5 * (1 - Math.cos(Math.PI * into / rolloff));
+  });
+}
+
 let lastTimePayload = null;
 
+// Moving a slider redraws at once, while the readings behind it catch up on the debounce.
+// Waiting for a round trip to see where an edge landed means dragging, letting go, and only
+// then finding out you overshot.
 function previewWindow(windowPs, rolloffPs) {
-  if (!lastTimePayload || !lastTimePayload.echo_times_ps) return;
-  Plotly.relayout($("time-plot"), { shapes: buildShapes(lastTimePayload, windowPs, rolloffPs) });
+  if (!lastTimePayload || !lastTimePayload.main_pulse_ps) return;
+  timePlot(lastTimePayload, windowPs, rolloffPs);
 }
 
 // The time plot shows what the steps up to the one on screen have found: the traces from
 // preprocessing on, the echo search from the echo step on, the window from its own step on.
 function drawTime() {
   const at = STEPS.indexOf(current);
+  // Preprocessing is about the spectrum, and the extraction and the save about the result,
+  // n and alpha, so the traces step aside there. They were shown on loading and come back
+  // with the echo search.
+  $("time-plot").hidden = current === "preprocess" || at >= STEPS.indexOf("extract");
+  drawRawSpectrum();
+  drawSpectrum();
   if (lastEchoPayload && at >= STEPS.indexOf("signal")) {
-    const withWindow = at >= STEPS.indexOf("window") && done.has("window");
+    // From the window step on, whenever its fields hold a window, also while it is being
+    // moved and its step is running again.
+    const withWindow = at >= STEPS.indexOf("window") && $("window_start_ps").value !== "";
     const windowPs = withWindow
       ? [Number($("window_start_ps").value), Number($("window_end_ps").value)] : null;
     timePlot(lastEchoPayload, windowPs, Number($("t_rolloff_ps").value));
@@ -222,6 +254,10 @@ function timePlot(p, windowPs, rolloffPs) {
   lastTimePayload = p;
   lastWindow = [windowPs, rolloffPs];
   const c = theme();
+  if (p.main_pulse_ps) {
+    echoPlot(p, windowPs, rolloffPs, c);
+    return;
+  }
   // As loaded, each trace has its own time axis. From preprocessing on they share one.
   const traces = [
     { x: p.reference_time_ps || p.time_ps, y: p.reference, name: "reference", mode: "lines",
@@ -229,53 +265,170 @@ function timePlot(p, windowPs, rolloffPs) {
     { x: p.sample_time_ps || p.time_ps, y: p.sample, name: "sample", mode: "lines",
       line: { color: c.accent, width: 1.4 } },
   ];
-  if (p.residual) {
-    traces.push({ x: p.time_ps, y: p.residual, name: "residual", mode: "lines",
-                  line: { color: c.third, width: 1, dash: "dot" }, visible: "legendonly" });
-  }
-  if (p.echo_times_ps && p.echo_times_ps.length) {
-    traces.push({ x: p.echo_times_ps, y: p.echo_amplitudes, name: "echo found",
-                  mode: "markers", marker: { color: c.good, size: 10, symbol: "diamond" } });
-  }
-  const rejected = (p.rejected || []).filter((r) => r.time_ps !== null);
-  if (rejected.length) {
-    traces.push({ x: rejected.map((r) => r.time_ps), y: rejected.map((r) => r.amplitude),
-                  name: "echo rejected", mode: "markers",
-                  marker: { color: c.bad, size: 11, symbol: "x" },
-                  text: rejected.map((r) => r.reason),
-                  hovertemplate: "%{x:.2f} ps<br>%{text}<extra></extra>" });
-  }
   Plotly.react($("time-plot"), traces, Object.assign(base(c), {
-    margin: { l: 55, r: 15, t: 28, b: 42 },
+    margin: { l: 60, r: 15, t: 28, b: 60 },
     xaxis: axis(c, { title: { text: "Light time (ps)" } }),
     yaxis: axis(c, { title: { text: "Signal (V)" } }),
-    legend: { orientation: "h", y: 1.14, x: 0 },
-    shapes: buildShapes(p, windowPs, rolloffPs),
+    legend: { orientation: "h", y: 1.1, x: 0 },
+    shapes: [],
     hovermode: "closest",
     dragmode: "zoom",
   }), CONFIG);
 }
 
+/* From the echo step on, three panes on one time axis, so a zoom moves all three, each with
+ * its own legend. On top what the echo search reads, the ranges a person may want to change:
+ * the sample minus the shifted and scaled reference, on a log axis, with the envelope it
+ * searched and what it found and threw away. Then the sample, whose echoes must not be cut,
+ * and the reference. From the window step on, the sample and the reference get their own
+ * window on a right axis, the reference's moved earlier by the delay between the two
+ * pulses, as phoeniks.window() does. */
+function echoPlot(p, windowPs, rolloffPs, c) {
+  const magnitude = (values) => values.map((v) => (v === null || v === 0 ? null : Math.abs(v)));
+  const traces = [];
+  if (p.residual) {
+    traces.push({ x: p.time_ps, y: magnitude(p.residual), name: "residual",
+                  mode: "lines", yaxis: "y", legend: "legend",
+                  line: { color: c.muted, width: 0.8 } });
+  }
+  if (p.envelope) {
+    traces.push({ x: p.envelope_time_ps, y: magnitude(p.envelope), name: "envelope",
+                  mode: "lines", yaxis: "y", legend: "legend",
+                  line: { color: c.third, width: 1.3 } });
+  }
+  if (p.echo_times_ps.length) {
+    traces.push({ x: p.echo_times_ps, y: p.echo_amplitudes, name: "echo found", yaxis: "y",
+                  legend: "legend", mode: "markers",
+                  marker: { color: c.good, size: 10, symbol: "diamond" } });
+  }
+  const rejected = p.rejected.filter((r) => r.time_ps !== null && r.amplitude);
+  if (rejected.length) {
+    traces.push({ x: rejected.map((r) => r.time_ps), y: rejected.map((r) => r.amplitude),
+                  name: "echo rejected", yaxis: "y", legend: "legend", mode: "markers",
+                  marker: { color: c.bad, size: 11, symbol: "x" },
+                  text: rejected.map((r) => r.reason),
+                  hovertemplate: "%{x:.2f} ps<br>%{text}<extra></extra>" });
+  }
+  traces.push({ x: p.time_ps, y: p.sample, name: "sample", mode: "lines", yaxis: "y2",
+                legend: "legend2", line: { color: c.accent, width: 1.3 } });
+  traces.push({ x: p.time_ps, y: p.reference, name: "reference", mode: "lines", yaxis: "y3",
+                legend: "legend3", line: { color: c.ink, width: 1.1 } });
+  if (windowPs) {
+    const shift = p.ref_window_shift_ps || 0;
+    traces.push({ x: p.time_ps, y: tukey(p.time_ps, windowPs[0], windowPs[1], rolloffPs),
+                  name: "sample window", yaxis: "y4", legend: "legend2", mode: "lines",
+                  line: { color: c.warn, width: 1.4 } });
+    // An overridden window keeps the suggestion drawn, so what the echo analysis produced
+    // stays distinguishable from what a person set, and how far it was moved.
+    const [s0, s1] = p.suggested_ps;
+    if (s0 !== windowPs[0] || s1 !== windowPs[1]) {
+      traces.push({ x: p.time_ps, y: tukey(p.time_ps, s0, s1, rolloffPs),
+                    name: "suggested window", yaxis: "y4", legend: "legend2", mode: "lines",
+                    line: { color: c.muted, width: 1, dash: "dot" } });
+    }
+    traces.push({ x: p.time_ps,
+                  y: tukey(p.time_ps, windowPs[0] - shift, windowPs[1] - shift, rolloffPs),
+                  name: "reference window", yaxis: "y5", legend: "legend3", mode: "lines",
+                  line: { color: c.warn, width: 1.4, dash: "dash" } });
+  }
+  const pane = (domain, title, extra) => axis(c, Object.assign(
+    { domain, title: { text: title } }, extra || {}));
+  const windowAxis = (over) => axis(c, {
+    overlaying: over, side: "right", range: [0, 1.05], showgrid: false,
+    tickvals: [0, 1], title: { text: "Window" }, mirror: false,
+  });
+  // A legend sits just above the pane it names
+  const legendAbove = (top) => ({ orientation: "h", x: 0, y: top + 0.005, yanchor: "bottom",
+                                  font: { size: 11 }, bgcolor: "rgba(0,0,0,0)" });
+  Plotly.react($("time-plot"), traces, Object.assign(base(c), {
+    margin: { l: 70, r: windowPs ? 55 : 15, t: 8, b: 60 },
+    xaxis: axis(c, { title: { text: "Light time (ps)" }, anchor: "y3" }),
+    yaxis: pane([0.68, PANES_TOP], "Residual (V)", { type: "log", exponentformat: "power" }),
+    yaxis2: pane([0.35, 0.6], "Sample (V)"),
+    yaxis3: pane([0, 0.27], "Reference (V)"),
+    yaxis4: windowAxis("y2"),
+    yaxis5: windowAxis("y3"),
+    legend: legendAbove(PANES_TOP),
+    legend2: legendAbove(0.6),
+    legend3: legendAbove(0.27),
+    shapes: buildShapes(p),
+    annotations: echoNumbers(p),
+    hovermode: "closest",
+    dragmode: "zoom",
+  }), CONFIG);
+}
+
+/* The preprocessing step's spectrum: each trace as loaded, in dB below the reference's
+ * peak, and the highest frequency kept over it. Kept is green, what the low-pass takes away
+ * before resampling is red, and data that ends below the line has nothing taken away. The
+ * spectra are computed once per pair, the line moves here without asking the server. */
+function rawSpectrumPlot(p, fmax) {
+  const c = theme();
+  const roles = [["reference", c.ink, 1.1], ["sample", c.accent, 1.3]];
+  const traces = roles.map(([role, color, width]) => ({
+    x: p[role].freq_thz, y: p[role].db, mode: "lines", line: { color, width },
+    name: p[role].interpolated ? `${role}, uneven steps, spline onto its smallest` : role,
+  }));
+  const nyquist = Math.max(p.reference.nyquist_thz, p.sample.nyquist_thz);
+  const shapes = [
+    band(0, Math.min(fmax, nyquist), tint(c.good, 0.14), "kept"),
+    marker(fmax, c.warn, "dash", "highest frequency kept"),
+  ];
+  if (nyquist > fmax) shapes.push(band(fmax, nyquist, tint(c.bad, 0.14), "filtered out"));
+  $("raw-spectrum-plot").hidden = false;
+  Plotly.react($("raw-spectrum-plot"), traces, Object.assign(base(c), {
+    margin: { l: 70, r: 15, t: 28, b: 60 },
+    xaxis: axis(c, { title: { text: "Frequency (THz)" }, range: [0, Math.max(nyquist, fmax)] }),
+    yaxis: axis(c, { title: { text: "Amplitude (dB)" } }),
+    legend: { orientation: "h", y: 1.1, x: 0 },
+    shapes,
+    hovermode: "x unified",
+    dragmode: "zoom",
+  }), CONFIG);
+}
+
+// Shown on the preprocessing step only, the one it is about
+function drawRawSpectrum() {
+  const show = current === "preprocess" && lastRawSpectra !== null;
+  $("raw-spectrum-plot").hidden = !show;
+  if (show) rawSpectrumPlot(lastRawSpectra, Number($("max_frequency_thz").value));
+}
+
+/* n and alpha over the usable band. Drawn empty, axes and titles only, as soon as the
+ * extraction step opens, so it is clear what the run will fill in. */
 function spectrumPlot(p) {
   lastSpectrum = p;
   // Unhide before drawing, so the first draw already knows how much room it has.
   $("spectrum-plot").hidden = false;
   const c = theme();
+  const empty = { freq_thz: [], n: [], alpha: [], band_thz: undefined };
+  const q = p || empty;
+  const title = (text, yref) => ({ text, xref: "paper", x: 0, xanchor: "left", yref, y: 1,
+                                   yanchor: "bottom", yshift: 4, showarrow: false,
+                                   font: { color: c.ink, size: 13 } });
   Plotly.react($("spectrum-plot"), [
-    { x: p.freq_thz, y: p.n, name: "n", mode: "lines", line: { color: c.accent, width: 1.4 } },
-    { x: p.freq_thz, y: p.alpha, name: "α", mode: "lines", yaxis: "y2",
+    { x: q.freq_thz, y: q.n, name: "n", mode: "lines", line: { color: c.accent, width: 1.4 } },
+    { x: q.freq_thz, y: q.alpha, name: "α", mode: "lines", yaxis: "y2",
       line: { color: c.warn, width: 1.4 } },
   ], Object.assign(base(c), {
-    margin: { l: 60, r: 15, t: 20, b: 42 },
+    margin: { l: 60, r: 15, t: 30, b: 60 },
     // Both panes on one frequency axis, drawn once under the lower pane, so zooming one
     // zooms the other and no tick labels sit between them.
-    grid: { rows: 2, columns: 1, pattern: "coupled", roworder: "top to bottom", ygap: 0.12 },
-    xaxis: axis(c, { title: { text: "Frequency (THz)" }, range: p.band_thz }),
+    grid: { rows: 2, columns: 1, pattern: "coupled", roworder: "top to bottom", ygap: 0.16 },
+    xaxis: axis(c, { title: { text: "Frequency (THz)" }, range: q.band_thz }),
     yaxis: axis(c, { title: { text: "n" } }),
     yaxis2: axis(c, { title: { text: "α (cm<sup>-1</sup>)" } }),
+    annotations: [title("Refractive index", "y domain"), title("Absorption", "y2 domain")],
     showlegend: false,
     hovermode: "x unified",
   }), CONFIG);
+}
+
+// On the extraction and the save step, empty until there is a result
+function drawSpectrum() {
+  const show = STEPS.indexOf(current) >= STEPS.indexOf("extract");
+  if (show) spectrumPlot(lastSpectrum);
+  else $("spectrum-plot").hidden = true;
 }
 
 let lastWindow = null;
@@ -285,7 +438,8 @@ let lastSpectrum = null;
 // switches at dusk happens in the middle of a session rather than between them.
 function redrawForTheme() {
   if (lastTimePayload && lastWindow) timePlot(lastTimePayload, lastWindow[0], lastWindow[1]);
-  if (lastSpectrum) spectrumPlot(lastSpectrum);
+  if (!$("spectrum-plot").hidden) spectrumPlot(lastSpectrum);
+  drawRawSpectrum();
 }
 
 /* Light or dark, and which of them is on screen.
@@ -424,7 +578,6 @@ function clearAfter(step) {
   if (later.includes("extract")) {
     lastResult = null;
     lastSpectrum = null;
-    $("spectrum-plot").hidden = true;
   }
   drawChecks();
   drawTime();
@@ -455,8 +608,9 @@ function goTo(step) {
   // only goes back. Back stays visible and disabled on the first step, so nothing shifts.
   const at = STEPS.indexOf(step);
   $("prev").disabled = at === 0;
-  $("next").hidden = at === STEPS.length - 1;
-  $("run").hidden = step !== "extract";
+  // A new step starts at its top, where its fields are, not where the last one was scrolled to
+  const body = document.querySelector(".canvas-body");
+  if (body) body.scrollTop = 0;
   updateRail();
   $("foot-where").textContent = `step ${at + 1} of ${STEPS.length}`;
   drawTime();
@@ -487,6 +641,20 @@ function updateRail() {
     button.disabled = !reachable(button.dataset.step);
   }
   const following = STEPS[STEPS.indexOf(current) + 1];
+  // No next on the last step, and on the extraction none until there is a result to save:
+  // the run button is what to do there.
+  $("next").hidden = following === undefined || (current === "extract" && !lastResult);
+  // Cancel stands in for run while a run is going, as the one thing that can be done then.
+  // A result replaces run by next, so a click meant for next cannot run it again. Changing
+  // a bound, or anything in a step before, clears the result and brings run back.
+  $("stop").hidden = !running;
+  $("run").hidden = current !== "extract" || running || Boolean(lastResult);
+  // With the data to say the thickness, computing it is what comes next, so it takes next's
+  // place where the hand already is. Once it ran, next is back, and stays shut if it found
+  // nothing until a value is entered.
+  const toCompute = current === "thickness" && source() === "spectrum" && !computeTried;
+  $("compute").hidden = !toCompute;
+  if (toCompute) $("next").hidden = true;
   $("next").disabled = following === undefined || !reachable(following)
     || (current !== "load" && current !== "extract" && !done.has(current));
 }
@@ -538,6 +706,12 @@ let enteredFromHeader = false;
 let headerMm = null;
 let computedMm = null;
 
+// A thickness as a person reads it: mm, or µm below 1 mm, to 1 µm. What is sent and saved
+// stays unrounded.
+function length(mm) {
+  return mm < 1 ? `${Math.round(mm * 1e3)} µm` : `${mm.toFixed(3)} mm`;
+}
+
 function source() {
   const chosen = document.querySelector('input[name="thickness_source"]:checked');
   return chosen ? chosen.value : "spectrum";
@@ -569,10 +743,10 @@ function takeStatedThickness(preview) {
     return;
   }
   if (!enteredFromHeader && field.value.trim() !== "") {
-    say(`sample: the file states ${stated.toFixed(4)} mm, the typed ${field.value} mm is kept`);
+    say(`sample: the file states ${length(stated)}, the typed ${field.value} mm is kept`);
     return;
   }
-  field.value = stated.toFixed(4);
+  field.value = stated.toFixed(3);
   enteredFromHeader = true;
   headerMm = stated;
   $("thickness-note").textContent = "extracted from the file header";
@@ -594,6 +768,7 @@ function sayAxis(role) {
 function loadChanged() {
   windowOverridden = false;
   lastLoadedPayload = null;
+  lastRawSpectra = null;
   lastTracePayload = null;
   // Nothing entered means the data has to say, so that is where the thickness step starts.
   if ($("thickness_mm").value.trim() === "") $("thickness_from_data").checked = true;
@@ -666,6 +841,16 @@ function drawSlot(role) {
   unit.classList.toggle("wants-answer", !s.confirmed);
   $(`${role}-unit-say`).textContent = !s.confirmed ? "not stated in the file, please choose"
     : p.time_unit === s.unit ? "as the file states" : "confirmed";
+  alignNotes();
+}
+
+// The two files rarely carry the same header, and the column tables below their notes should
+// still start level, so both notes lists take the height of the taller one.
+function alignNotes() {
+  const lists = SLOTS.map((role) => $(`${role}-notes`));
+  for (const list of lists) list.style.minHeight = "";
+  const tallest = Math.max(...lists.map((list) => list.offsetHeight || 0));
+  for (const list of lists) list.style.minHeight = `${tallest}px`;
 }
 
 // A role taken by one column is given up by the column that had it, so there is always at
@@ -794,9 +979,12 @@ let windowOverridden = false;
 let suggestedWindow = [null, null];
 let traceSpan = null;
 
-function setWindowOrigin(what) {
-  $("window-origin").textContent = `showing a value that is ${what}`;
-  $("window-auto").hidden = !windowOverridden;
+// The bounds say they are the suggestion while they are, and going back is offered once
+// they are not.
+function showWindowOrigin() {
+  $("window-start-tag").hidden = windowOverridden;
+  $("window-end-tag").hidden = windowOverridden;
+  $("window-auto").disabled = !windowOverridden;
 }
 
 function showWindow(windowPs) {
@@ -813,7 +1001,7 @@ function windowChanged(from) {
   const start = Number(from === "slide" ? $("window_start_slide").value : $("window_start_ps").value);
   const end = Number(from === "slide" ? $("window_end_slide").value : $("window_end_ps").value);
   showWindow([start, end]);
-  setWindowOrigin("set by hand");
+  showWindowOrigin();
   previewWindow([start, end], Number($("t_rolloff_ps").value));
   changed("window");
 }
@@ -821,7 +1009,7 @@ function windowChanged(from) {
 function useSuggestedWindow() {
   windowOverridden = false;
   showWindow(suggestedWindow);
-  setWindowOrigin("suggested");
+  showWindowOrigin();
   previewWindow(suggestedWindow, Number($("t_rolloff_ps").value));
   changed("window");
 }
@@ -875,6 +1063,8 @@ async function attempt(work) {
 // The traces as preprocessing left them, and the echo search on them. Kept apart because
 // each step draws only what has been found up to it.
 let lastLoadedPayload = null;
+// The traces' spectra as loaded, fetched once per pair for the preprocessing step
+let lastRawSpectra = null;
 let lastTracePayload = null;
 let lastEchoPayload = null;
 
@@ -892,6 +1082,9 @@ async function showLoaded() {
 function runPreprocess() {
   return attempt(async () => {
     readings.preprocess = [];
+    if (lastRawSpectra === null) {
+      lastRawSpectra = (await call("POST", "/api/raw_spectra", form())).plot;
+    }
     const out = await call("POST", "/api/preprocess", form());
     readings.preprocess = out.readings;
     lastTracePayload = out.plot;
@@ -934,7 +1127,7 @@ function runWindow() {
     }
     if (!windowOverridden) showWindow(out.plot.window_ps);
     const origin = windowOverridden ? "set by hand" : "suggested";
-    setWindowOrigin(origin);
+    showWindowOrigin();
     const [start, end] = out.plot.window_ps;
     const line = `window ${start.toFixed(2)} to ${end.toFixed(2)} ps, ${origin}, roll-off ` +
                  `${out.plot.t_rolloff_ps} ps, band floor ${$("freq_low_floor_thz").value} THz`;
@@ -954,15 +1147,19 @@ function runThickness(compute = false) {
     computedMm = out.spectrum_um === null ? null : out.spectrum_um / 1e3;
     $("thickness-computed").textContent = computedMm === null
       ? `no Fabry-Perot peak found (${out.method})`
-      : `${computedMm.toFixed(4)} mm, ${out.method}`;
+      : `${length(computedMm)}, ${out.method}`;
     sayThickness(computedMm === null
       ? `thickness from the spectrum: no Fabry-Perot peak found (${out.method})`
-      : `thickness ${computedMm.toFixed(4)} mm, from the spectrum (${out.method})`);
+      : `thickness ${length(computedMm)}, from the spectrum (${out.method})`);
   });
 }
 
+// Whether the method ran on the inputs as they are, found a value or not
+let computeTried = false;
+
 function forgetComputed() {
   computedMm = null;
+  computeTried = false;
   lastThicknessLine = null;
   $("thickness-computed").textContent = "";
 }
@@ -971,7 +1168,8 @@ async function computeThickness() {
   $("thickness_from_data").checked = true;
   clearAfter("thickness");
   forgetComputed();
-  if (await runThickness(true)) done.add("thickness");
+  computeTried = await runThickness(true);
+  if (computeTried) done.add("thickness");
   updateRail();
 }
 
@@ -1050,8 +1248,8 @@ async function save() {
     try { localStorage.setItem(FOLDER_KEY, folder); } catch { /* remembered or not */ }
     // The session name only. The folder was chosen by a person and the log is written to be
     // pasted into a message.
-    const wrote = out.new ? `new session ${out.session}, raw/ and runs/${out.run}`
-      : `runs/${out.run} in ${out.session}`;
+    const wrote = out.new ? `new session ${out.file}, with raw/ and runs/${out.run}`
+      : `runs/${out.run} added to ${out.file}`;
     say(`saved: ${wrote}`);
     logMarks.savedUpTo = lines.length;
     $("save-report").textContent = `saved: ${wrote}`;
@@ -1065,9 +1263,11 @@ async function save() {
 
 let currentJob = null;
 
+let running = false;
+
 async function run() {
-  $("run").disabled = true;
-  $("stop").disabled = false;
+  running = true;
+  updateRail();
   clearFailure();
   try {
     const request = form();
@@ -1100,8 +1300,8 @@ async function run() {
     fail(String(error.message || error));
   } finally {
     currentJob = null;
-    $("run").disabled = false;
-    $("stop").disabled = true;
+    running = false;
+    updateRail();
   }
 }
 
@@ -1121,7 +1321,7 @@ function mountPlotResize() {
       if (entry.target.offsetParent !== null) Plotly.Plots.resize(entry.target);
     }
   });
-  for (const id of ["time-plot", "spectrum-plot"]) observer.observe($(id));
+  for (const id of ["time-plot", "raw-spectrum-plot", "spectrum-plot"]) observer.observe($(id));
 }
 
 function mountGrip() {
@@ -1197,9 +1397,17 @@ function mount() {
 
   mountLoad();
   // Each field belongs to one step.
-  $("max_frequency_thz").addEventListener("input", () => changed("preprocess"));
+  $("max_frequency_thz").addEventListener("input", () => {
+    drawRawSpectrum();
+    changed("preprocess");
+  });
   for (const id of ["n_min", "n_max"]) {
-    $(id).addEventListener("input", () => changed("extract"));
+    $(id).addEventListener("input", () => {
+      lastResult = null;
+      lastSpectrum = null;
+      drawSpectrum();
+      changed("extract");
+    });
   }
   for (const id of ["echo_n_min", "echo_n_max", "max_echoes"]) {
     $(id).addEventListener("input", () => changed("signal"));
@@ -1230,7 +1438,7 @@ function mount() {
     forgetComputed();
     changed("thickness");
   });
-  $("thickness-compute").addEventListener("click", computeThickness);
+  $("compute").addEventListener("click", computeThickness);
   for (const radio of document.querySelectorAll('input[name="thickness_source"]')) {
     radio.addEventListener("change", () => changed("thickness"));
   }

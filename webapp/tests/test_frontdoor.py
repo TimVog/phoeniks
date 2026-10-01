@@ -23,6 +23,7 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 HERE = Path(__file__).resolve().parent
@@ -155,6 +156,30 @@ def test_preprocessing_says_what_it_did_and_nothing_more():
     assert "already on one grid" in by_id["preprocess.grid"]["value"]
     assert set(out["plot"]) == {"time_ps", "reference", "sample"}
     json.dumps(out)
+
+
+def test_the_spectra_as_loaded_reach_their_own_nyquist_frequency():
+    """COC is sampled evenly at 33.3 fs, so it is transformed as it is and reaches 15 THz."""
+    plot = main.raw_spectra(main.SignalRequest(**measurement()))["plot"]
+    for role in ("reference", "sample"):
+        assert plot[role]["interpolated"] is False
+        assert plot[role]["nyquist_thz"] == pytest.approx(15.0, rel=1e-4)
+        assert plot[role]["freq_thz"][-1] == pytest.approx(15.0, rel=1e-3)
+    assert max(v for v in plot["reference"]["db"] if v is not None) == pytest.approx(0.0)
+    json.dumps(plot)
+
+
+def test_uneven_steps_are_splined_onto_the_smallest_one():
+    """A trace with uneven steps goes onto its smallest step, which oversamples the rest, and a
+    tone inside the band comes out where it was put."""
+    import serialize
+    rng = np.random.default_rng(0)
+    t = np.cumsum(rng.uniform(40e-15, 60e-15, 3000))
+    x = np.sin(2 * np.pi * 2e12 * t)
+    freq, amplitude, step, uneven = serialize._spectrum(t, x)
+    assert uneven
+    assert step == pytest.approx(np.min(np.diff(t)))
+    assert freq[np.argmax(amplitude)] == pytest.approx(2e12, rel=0.01)
 
 
 def test_a_lower_frequency_limit_resamples_and_says_so():
@@ -350,6 +375,7 @@ def test_javascript_runs_against_the_real_payloads(tmp_path):
     payloads = {
         "loaded": main.loaded(main.SignalRequest(**measurement())),
         "preprocess": main.preprocess(main.SignalRequest(**measurement())),
+        "raw_spectra": main.raw_spectra(main.SignalRequest(**measurement())),
         "signal": main.signal(main.SignalRequest(**measurement(), thickness_mm=SAMPLE_MM)),
         "extraction": main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
                                                        n_min=1.4, n_max=1.7)),
@@ -1010,30 +1036,73 @@ def save_request(folder, name, specs, csv) -> main.SaveRequest:
                             sample=specs["sample"], result=csv, log="12:00:00  a log line\n")
 
 
-def test_the_first_save_lays_down_the_session_and_later_ones_add_runs(coc_result, tmp_path):
+def zipped(archive) -> dict[str, bytes]:
+    from zipfile import ZipFile
+    with ZipFile(archive) as z:
+        return {n: z.read(n) for n in z.namelist()}
+
+
+def test_the_first_save_writes_the_zip_and_later_ones_add_runs(coc_result, tmp_path):
+    """One zip per session, one folder inside it, raw/ byte for byte, and a run per save."""
     specs, csv, _ = coc_result
     first = main.save(save_request(tmp_path, "COC 80", specs, csv))
-    assert first == {"session": "COC 80", "run": "run-001", "new": True}
-    session = tmp_path / "COC 80"
+    assert first == {"session": "COC 80", "file": "COC 80.zip", "run": "run-001", "new": True}
+    held = zipped(tmp_path / "COC 80.zip")
+    assert {n.split("/", 1)[0] for n in held} == {"COC 80"}, "unpacking must give one folder"
     for role in ("reference", "sample"):
         original = WEBAPP / "sample_data" / "coc" / f"{role}.csv"
-        assert (session / "raw" / f"{role}.csv").read_bytes() == original.read_bytes()
-    assert (session / "runs" / "run-001" / "nkalpha.csv").read_text() == csv
-    assert "a log line" in (session / "runs" / "run-001" / "log.txt").read_text()
+        assert held[f"COC 80/raw/{role}.csv"] == original.read_bytes()
+    assert held["COC 80/runs/run-001/nkalpha.csv"].decode() == csv
+    assert b"a log line" in held["COC 80/runs/run-001/log.txt"]
 
     second = main.save(save_request(tmp_path, "COC 80", specs, csv))
-    assert second == {"session": "COC 80", "run": "run-002", "new": False}
+    assert second["run"] == "run-002" and second["new"] is False
+    held = zipped(tmp_path / "COC 80.zip")
+    assert "COC 80/runs/run-001/nkalpha.csv" in held, "an added run must keep the ones before"
+    assert "COC 80/runs/run-002/log.txt" in held
+    assert [p.name for p in tmp_path.iterdir()] == ["COC 80.zip"], "no scratch file left behind"
+
+
+def test_choosing_the_zip_itself_adds_a_run_to_it(coc_result, tmp_path):
+    """Choosing the session's own zip continues it. Under another name it is refused, with
+    the way out, and a zip of other traces refuses just as it does by name."""
+    specs, csv, _ = coc_result
+    main.save(save_request(tmp_path, "coc_sample", specs, csv))
+    archive = tmp_path / "coc_sample.zip"
+    again = main.save(save_request(archive, "coc_sample", specs, csv))
+    assert again["run"] == "run-002" and again["new"] is False
+    with pytest.raises(main.HTTPException, match="Choose the folder it is in"):
+        main.save(save_request(archive, "other", specs, csv))
 
 
 def test_a_session_of_other_traces_refuses_the_save(coc_result, tmp_path):
+    from zipfile import ZipFile
     specs, csv, _ = coc_result
-    (tmp_path / "taken" / "raw").mkdir(parents=True)
-    (tmp_path / "taken" / "runs").mkdir()
-    (tmp_path / "taken" / "raw" / "other.csv").write_text("0,1\n")
-    with pytest.raises(Exception) as raised:
+    with ZipFile(tmp_path / "taken.zip", "w") as z:
+        z.writestr("taken/raw/other.csv", "0,1\n")
+        z.writestr("taken/runs/run-001/log.txt", "")
+    before = (tmp_path / "taken.zip").read_bytes()
+    with pytest.raises(main.HTTPException, match="holds other traces"):
         main.save(save_request(tmp_path, "taken", specs, csv))
-    assert "holds other traces" in raised.value.detail
-    assert not list((tmp_path / "taken" / "runs").iterdir())
+    assert (tmp_path / "taken.zip").read_bytes() == before, "a refused save must touch nothing"
+    (tmp_path / "plain.zip").write_bytes(b"not a zip")
+    with pytest.raises(main.HTTPException, match="is not a phoeniks session"):
+        main.save(save_request(tmp_path, "plain", specs, csv))
+
+
+def test_a_save_that_fails_halfway_leaves_the_last_good_zip(coc_result, tmp_path, monkeypatch):
+    import session
+    specs, csv, _ = coc_result
+    main.save(save_request(tmp_path, "coc", specs, csv))
+    before = (tmp_path / "coc.zip").read_bytes()
+
+    def broken(*args, **kwargs):
+        raise OSError("disk full")
+    monkeypatch.setattr(session.os, "replace", broken)
+    with pytest.raises(main.HTTPException):
+        main.save(save_request(tmp_path, "coc", specs, csv))
+    assert (tmp_path / "coc.zip").read_bytes() == before
+    assert [p.name for p in tmp_path.iterdir()] == ["coc.zip"]
 
 
 def test_a_result_from_other_traces_is_not_saved_beside_these(coc_result, tmp_path):
@@ -1042,7 +1111,7 @@ def test_a_result_from_other_traces_is_not_saved_beside_these(coc_result, tmp_pa
     with pytest.raises(Exception) as raised:
         main.save(save_request(tmp_path, "coc", specs, stale))
     assert raised.value.status_code == 409
-    assert not (tmp_path / "coc").exists()
+    assert not (tmp_path / "coc.zip").exists()
 
 
 def test_an_empty_name_saves_as_sample_and_a_paste_by_its_role(tmp_path):
@@ -1052,5 +1121,15 @@ def test_an_empty_name_saves_as_sample_and_a_paste_by_its_role(tmp_path):
     out = session.save_run(str(tmp_path), "", [("reference", "data.csv", b"0,1\n"),
                                               ("sample", "data.csv", b"0,2\n")], "x\n", "")
     assert out["session"] == "sample"
-    assert sorted(p.name for p in (tmp_path / "sample" / "raw").iterdir()) == \
-        ["reference_data.csv", "sample_data.csv"]
+    assert sorted(n for n in zipped(tmp_path / "sample.zip") if "/raw/" in n) == \
+        ["sample/raw/reference_data.csv", "sample/raw/sample_data.csv"]
+
+
+def test_back_never_sits_where_a_forward_action_appears():
+    """Only one forward action shows at a time, and it is always the rightmost, so a second
+    click on the same spot never lands on back."""
+    foot = INDEX[INDEX.index('<div class="foot">'):]
+    foot = foot[:foot.index("</div>")]
+    order = re.findall(r'<button type="button" id="([^"]+)"', foot)
+    assert order[0] == "prev"
+    assert set(order[1:]) == {"stop", "run", "compute", "next"}

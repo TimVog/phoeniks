@@ -1,64 +1,126 @@
-"""The save step: a session folder holding the inputs as they arrived and one folder per run.
+"""The save step: one zip file per session, holding the inputs as they arrived and every run.
 
-    <folder>/<name>/
-      raw/              the reference and the sample exactly as they arrived, never rewritten
-      runs/run-001/     nkalpha.csv, the result with every setting in its header, and log.txt
+    <folder>/<name>.zip
+      <name>/raw/              the reference and the sample exactly as they arrived
+      <name>/runs/run-001/     nkalpha.csv, the result with every setting in its header, and
+                               log.txt
 
-A session is one reference and one sample. The first save lays down raw/ and the first run,
-every later save adds a run. A session whose raw/ holds other traces refuses the save rather
-than mixing runs of different measurements, which also lets a session be continued after the
-program was closed: load the same files, choose the same folder and name, and the next run
-lands beside the others.
+One file, so that uploading, sharing or mailing a session carries all of it, the inputs with
+the runs that name them. Unpacking gives one folder rather than loose files. The text
+compresses well, and a file stored in a zip comes back bit for bit, so the checksums hold.
+
+A session is one reference and one sample. The first save writes the zip, every later save
+adds a run to it. A zip holding other traces refuses the save rather than mixing runs of
+different measurements, which also lets a session be continued after the program was closed:
+load the same files, choose the same folder and name, or the zip itself, and the next run
+lands beside the others. A run is added to a copy of the zip, which replaces the original
+only once it is complete, so a save that fails halfway leaves the last good zip in place.
 
 raw/ is never rewritten: a file keeps its own name and bytes, only pasted text is written as
 <role>.txt. Each run's result header names both inputs by sha256, which is the checksum of
-the copy in raw/, so a run names its inputs and the folder proves them. Nothing here reads
-the files back, that is the replay reader, which comes with the data model.
+the copy in raw/, so a run names its inputs and the zip proves them. Nothing here reads the
+files back, that is the replay reader, which comes with the data model.
 """
 
 from __future__ import annotations
 
 import hashlib
-from itertools import count
+import os
+import re
+import shutil
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 # The name used when nothing is typed, a pasted sample having no file name to offer
 DEFAULT_NAME = "sample"
 
+_RUN = re.compile(r"[^/]+/runs/run-(\d+)/")
+
 
 def clean_name(name: str) -> str:
-    """A typed session name as a folder name: letters, digits, space, underscore and dash."""
+    """A typed session name as a file name: letters, digits, space, underscore and dash."""
     stem = "".join(c for c in name.strip() if c.isalnum() or c in " _-").strip()
     return stem or DEFAULT_NAME
 
 
 def save_run(folder: str, name: str, inputs: list[tuple[str, str, bytes]], result: str,
              log: str) -> dict:
-    """Write one run into its session, creating the session on the first save.
+    """Write one run into its session, creating the session's zip on the first save.
 
-    inputs is (role, file name, bytes) per trace. Returns the session name, the run and
-    whether the session was new, for the screen to report.
+    folder is where the zip goes, or the zip itself. inputs is (role, file name, bytes) per
+    trace. Returns the session name, its file, the run and whether the session was new, for
+    the screen to report.
     """
-    root = Path(folder).expanduser()
-    if not root.is_dir():
-        raise ValueError(f"{folder!r} is not a folder on this computer")
-    session = root / clean_name(name)
-    raw, runs = session / "raw", session / "runs"
-
-    new = not session.exists()
+    archive = _archive(Path(folder).expanduser(), clean_name(name))
+    new = not archive.exists()
     if new:
-        raw.mkdir(parents=True)
-        runs.mkdir()
-        for _, file_name, data in _named(inputs):
-            (raw / file_name).write_bytes(data)
+        top = archive.stem
+        run = "run-001"
     else:
-        _check_same_measurement(session, inputs)
+        top, run = _next_run(archive, inputs)
 
-    run = next(runs / f"run-{n:03d}" for n in count(1) if not (runs / f"run-{n:03d}").exists())
-    run.mkdir()
-    (run / "nkalpha.csv").write_text(result, encoding="utf-8", newline="")
-    (run / "log.txt").write_text(log, encoding="utf-8", newline="")
-    return {"session": session.name, "run": run.name, "new": new}
+    with _replacing(archive, copy=not new) as partial, ZipFile(partial, "a", ZIP_DEFLATED) as z:
+        if new:
+            for _, file_name, data in _named(inputs):
+                z.writestr(f"{top}/raw/{file_name}", data)
+        z.writestr(f"{top}/runs/{run}/nkalpha.csv", result.encode("utf-8"))
+        z.writestr(f"{top}/runs/{run}/log.txt", log.encode("utf-8"))
+    return {"session": top, "file": archive.name, "run": run, "new": new}
+
+
+def _archive(target: Path, name: str) -> Path:
+    """The session's zip: the one chosen, or the one named in the chosen folder."""
+    if target.suffix.lower() == ".zip" and target.is_file():
+        if target.stem != name:
+            raise ValueError(f"the file chosen is the session {target.stem}. Choose the folder it "
+                             f"is in to start a session named {name}")
+        return target
+    if not target.is_dir():
+        raise ValueError(f"{str(target)!r} is not a folder on this computer")
+    return target / f"{name}.zip"
+
+
+def _next_run(archive: Path, inputs: list[tuple[str, str, bytes]]) -> tuple[str, str]:
+    """The folder inside an existing session and its next run, once its raw/ holds exactly
+    these traces. Refuses a zip that is not a session, or a session of other traces."""
+    try:
+        with ZipFile(archive) as z:
+            names = z.namelist()
+            tops = {n.split("/", 1)[0] for n in names}
+            top = next(iter(tops)) if len(tops) == 1 else None
+            raw = [n for n in names if top and n.startswith(f"{top}/raw/") and not n.endswith("/")]
+            held = {hashlib.sha256(z.read(n)).hexdigest() for n in raw}
+    except BadZipFile:
+        top, raw = None, []
+    if not top or not raw:
+        raise ValueError(f"{archive.name} exists here and is not a phoeniks session. "
+                         "Choose another name")
+    wanted = {hashlib.sha256(data).hexdigest() for _, _, data in inputs}
+    if held != wanted:
+        raise ValueError(f"the session {archive.stem} holds other traces than the ones loaded. "
+                         "Choose another name for this measurement")
+    numbers = [int(m.group(1)) for n in names if (m := _RUN.match(n))]
+    return top, f"run-{max(numbers, default=0) + 1:03d}"
+
+
+@contextmanager
+def _replacing(archive: Path, copy: bool):
+    """A scratch zip beside the real one, moved over it only when the block succeeds."""
+    handle, scratch = tempfile.mkstemp(dir=archive.parent, prefix=f".{archive.stem}-",
+                                       suffix=".zip.part")
+    os.close(handle)
+    scratch = Path(scratch)
+    try:
+        if copy:
+            shutil.copyfile(archive, scratch)
+        else:
+            scratch.unlink()  # ZipFile "a" on a missing file starts a new zip
+        yield scratch
+        os.replace(scratch, archive)
+    finally:
+        scratch.unlink(missing_ok=True)
 
 
 def _named(inputs: list[tuple[str, str, bytes]]) -> list[tuple[str, str, bytes]]:
@@ -66,16 +128,3 @@ def _named(inputs: list[tuple[str, str, bytes]]) -> list[tuple[str, str, bytes]]
     names = [file_name for _, file_name, _ in inputs]
     return [(role, f"{role}_{file_name}" if names.count(file_name) > 1 else file_name, data)
             for role, file_name, data in inputs]
-
-
-def _check_same_measurement(session: Path, inputs: list[tuple[str, str, bytes]]) -> None:
-    """Refuse a save into a session whose raw/ does not hold exactly these traces."""
-    raw = session / "raw"
-    if not raw.is_dir() or not (session / "runs").is_dir():
-        raise ValueError(f"{session.name} exists here and is not a phoeniks session. "
-                         "Choose another name")
-    held = {hashlib.sha256(p.read_bytes()).hexdigest() for p in raw.iterdir() if p.is_file()}
-    wanted = {hashlib.sha256(data).hexdigest() for _, _, data in inputs}
-    if held != wanted:
-        raise ValueError(f"the session {session.name} holds other traces than the ones loaded. "
-                         "Choose another name for this measurement")
