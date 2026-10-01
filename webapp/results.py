@@ -62,7 +62,7 @@ def signal_result(traces: tuple, params: dict, data=None) -> dict:
 
 
 def extraction_result(traces: tuple, params: dict, data=None, report=None,
-                      header: dict | None = None) -> dict:
+                      header: dict | None = None, on_frequency=None, on_band=None) -> dict:
     """The extraction step: n and alpha at the given thickness, and the file to save.
 
     traces is (reference time, reference, sample time, sample), used when data is not
@@ -89,7 +89,8 @@ def extraction_result(traces: tuple, params: dict, data=None, report=None,
     method = params.get("thickness_method", "quasi_space") if origin == "spectrum" \
         else "provided by user"
     data = extraction_stage(data, params["thickness_mm"] * 1e-3, cfg, report=report,
-                            thickness_method=method)
+                            thickness_method=method, on_frequency=on_frequency,
+                            on_band=on_band)
 
     announce("done")
     return {

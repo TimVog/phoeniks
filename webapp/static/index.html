@@ -269,19 +269,26 @@
            been looked at is worth keeping. -->
       <section class="panel" data-panel="save">
         <p class="lede say">Saving writes the session as one zip file: the reference and the
-          sample exactly as they arrived in raw/, and each saved run in runs/, with its result
-          and the log. Later runs of the same traces are added to the same zip. Share the zip
-          as it is, an unpacked folder is only a copy of it.</p>
-        <fieldset>
-          <legend>where</legend>
-          <label><span class="name">folder</span><span class="var"></span>
-            <input id="save-folder" placeholder="choose a folder">
-            <span class="unit"><button type="button" class="linky" id="browse">browse</button>
-            </span></label>
-          <label><span class="name">session name</span><span class="var"></span>
-            <input id="save-name" placeholder="sample"><span class="unit"></span></label>
-        </fieldset>
-        <p><button type="button" class="primary" id="save" disabled>save</button></p>
+          sample exactly as they arrived in <code>raw/</code>, and each saved run in
+          <code>runs/</code>, with its result <code>nkalpha.csv</code> and the log
+          <code>log.txt</code>. Later runs of the same traces are added to the same zip. Share
+          the zip as it is, an unpacked folder is only a copy of it.</p>
+        <!-- Half a column, like every other form. The button to change the folder sits in the
+             row's own gap and is only made invisible before there is one, so nothing moves. -->
+        <div class="split">
+          <div>
+            <fieldset>
+              <legend>where</legend>
+              <div class="label"><span class="name"><label for="save-folder">folder</label>
+                  <button type="button" class="small" id="select-folder">change</button></span>
+                <span class="var"></span>
+                <input id="save-folder" placeholder="or type its path"><span class="unit"></span>
+              </div>
+              <label><span class="name">session name</span><span class="var"></span>
+                <input id="save-name" placeholder="sample"><span class="unit"></span></label>
+            </fieldset>
+          </div>
+        </div>
         <p class="about" id="save-report"></p>
       </section>
 
@@ -306,6 +313,8 @@
       <button type="button" id="run" class="primary">extract n and alpha</button>
       <button type="button" id="compute" class="primary" hidden>compute thickness</button>
       <button type="button" id="next" class="primary">next</button>
+      <button type="button" id="choose-folder" class="primary" hidden>select folder</button>
+      <button type="button" id="save" class="primary" hidden disabled>save</button>
     </div>
 
     <!-- Drag to resize, and it is the border between the footer and the log rather

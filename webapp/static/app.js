@@ -98,9 +98,11 @@ function form() {
 }
 
 // No scroll zoom: the canvas scrolls, and a wheel over a plot must scroll it rather than
-// zoom an axis. Zoom is the box drag, and a double click resets.
+// zoom an axis. Zoom is the box drag, and a double click resets. No camera button: the
+// native window opens Plotly's image download as a page instead of saving it, and a figure
+// worth keeping comes from phoeniks.plot, theme independent, not from the screen.
 const CONFIG = { displaylogo: false, responsive: true, scrollZoom: false,
-                 modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] };
+                 modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d", "toImage"] };
 
 /* The plots follow the operating system's theme, like the rest of the program.
  *
@@ -113,7 +115,7 @@ function theme() {
   return {
     ink: of("--ink"), muted: of("--muted"), line: of("--line"), accent: of("--accent"),
     good: of("--good"), bad: of("--bad"), warn: of("--warn"), third: of("--third"),
-    panel: of("--panel"),
+    panel: of("--panel"), bg: of("--bg"),
   };
 }
 
@@ -127,10 +129,12 @@ function axis(colors, extra) {
 function base(colors) {
   return {
     font: { family: "system-ui, sans-serif", size: 12, color: colors.ink },
-    // Transparent rather than a colour of its own, so the pane behind it is what
-    // decides, and there is one fewer thing to keep in step with the theme.
+    // The paper transparent, so the pane behind it decides. The plot area the page's own
+    // ground, not transparent: Plotly outlines the hover spike line in the plot and paper
+    // colours combined, and two transparent ones combine onto white, a white border round
+    // the dashed line in a dark window.
     paper_bgcolor: "rgba(0,0,0,0)",
-    plot_bgcolor: "rgba(0,0,0,0)",
+    plot_bgcolor: colors.bg,
     // Furniture Plotly draws for itself. Both of these take their colour from the
     // paper when they are not told one, and the paper here is transparent, so both
     // fall back to assuming white. The hover label is the one that bites: it is
@@ -175,7 +179,11 @@ function buildShapes(p) {
   if (!p.main_pulse_ps) return [];
   const shapes = [];
   if (p.search_ps) {
-    shapes.push(band(p.search_ps.start, p.search_ps.end_full, tint(c.accent, 0.06), null,
+    // Up to where it searched: the library stops at the end of the trace, the full range can
+    // reach past it
+    const traceEnd = p.time_ps[p.time_ps.length - 1];
+    shapes.push(band(p.search_ps.start, Math.min(p.search_ps.end_full, traceEnd),
+                     tint(c.good, 0.14), null,
                      "y domain"));
     shapes.push(Object.assign(marker(p.search_ps.end_first, c.accent, "dash",
                                      "first-echo search end", "y domain"), { legend: "legend" }));
@@ -289,12 +297,12 @@ function echoPlot(p, windowPs, rolloffPs, c) {
   if (p.residual) {
     traces.push({ x: p.time_ps, y: magnitude(p.residual), name: "residual",
                   mode: "lines", yaxis: "y", legend: "legend",
-                  line: { color: c.muted, width: 0.8 } });
+                  line: { color: tint(c.muted, 0.45), width: 0.7 } });
   }
   if (p.envelope) {
     traces.push({ x: p.envelope_time_ps, y: magnitude(p.envelope), name: "envelope",
                   mode: "lines", yaxis: "y", legend: "legend",
-                  line: { color: c.third, width: 1.3 } });
+                  line: { color: c.third, width: 1.9 } });
   }
   if (p.echo_times_ps.length) {
     traces.push({ x: p.echo_times_ps, y: p.echo_amplitudes, name: "echo found", yaxis: "y",
@@ -644,6 +652,9 @@ function updateRail() {
   // No next on the last step, and on the extraction none until there is a result to save:
   // the run button is what to do there.
   $("next").hidden = following === undefined || (current === "extract" && !lastResult);
+  $("save").hidden = current !== "save";
+  $("choose-folder").hidden = true;
+  if (current === "save") drawSave();
   // Cancel stands in for run while a run is going, as the one thing that can be done then.
   // A result replaces run by next, so a click meant for next cannot run it again. Changing
   // a bound, or anything in a step before, clears the result and brings run back.
@@ -1211,13 +1222,20 @@ function suggestSessionName(fileName) {
   nameFrom = fileName ? "file" : null;
 }
 
+// Save is the step's forward action, in the footer. It waits for a folder, which pulses until
+// one is chosen, and a run saved once is not saved twice.
 function drawSave() {
-  const same = savedSession !== null && savedSession.folder === $("save-folder").value.trim()
+  const folder = $("save-folder").value.trim();
+  const same = savedSession !== null && savedSession.folder === folder
     && savedSession.name === $("save-name").value;
   const done = lastResult && lastResult.savedAs;
   $("save").disabled = !lastResult || Boolean(done);
-  $("save").textContent = done ? `saved as ${lastResult.savedAs}`
-    : same ? "save this run" : "save";
+  $("save").textContent = done ? "saved" : same ? "save this run" : "save";
+  // Until there is a folder, choosing one is the way on, in the footer where save will be
+  const onSave = current === "save";
+  $("choose-folder").hidden = !onSave || Boolean(folder);
+  $("save").hidden = !onSave || !folder;
+  $("select-folder").style.visibility = folder ? "visible" : "hidden";
 }
 
 async function pickFolder() {
@@ -1265,6 +1283,25 @@ let currentJob = null;
 
 let running = false;
 
+// The optimizer reports every frequency it has solved, so the panes fill in as it goes, from
+// the peak of |H| up and then down, and the count is the progress, nothing estimated.
+function showProgress(job) {
+  const partial = job.partial || {};
+  if (!partial.n || !partial.n.length) return;
+  spectrumPlot(liveSpectrum(partial, (job.latest || {}).band_thz));
+  const { frequencies_done: done, frequencies: total } = job.latest || {};
+  if (total) $("foot-where").textContent = `optimizing: ${done} of ${total} frequencies`;
+}
+
+// The points in frequency order, the sweep having found them up from the peak and then down,
+// over the band the optimizer covers, so the axis stands still while the curve grows
+function liveSpectrum(partial, band) {
+  const order = partial.freq_thz.map((_, i) => i).sort((a, b) => partial.freq_thz[a]
+                                                                 - partial.freq_thz[b]);
+  return { freq_thz: order.map((i) => partial.freq_thz[i]), n: order.map((i) => partial.n[i]),
+           alpha: order.map((i) => partial.alpha[i]), band_thz: band };
+}
+
 async function run() {
   running = true;
   updateRail();
@@ -1279,7 +1316,9 @@ async function run() {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       job = await call("GET", `/api/jobs/${currentJob}`);
       takeServerLines(job);
+      showProgress(job);
     } while (job.status === "running");
+    $("foot-where").textContent = `step ${STEPS.indexOf(current) + 1} of ${STEPS.length}`;
 
     if (job.status === "done") {
       readings.extract = [...boundsReadings, ...job.result.readings];
@@ -1415,7 +1454,8 @@ function mount() {
   for (const id of ["t_rolloff_ps", "freq_low_floor_thz"]) {
     $(id).addEventListener("input", () => changed("window"));
   }
-  $("browse").addEventListener("click", pickFolder);
+  $("select-folder").addEventListener("click", pickFolder);
+  $("choose-folder").addEventListener("click", pickFolder);
   $("save").addEventListener("click", save);
   $("save-folder").addEventListener("input", drawSave);
   $("save-name").addEventListener("input", () => {

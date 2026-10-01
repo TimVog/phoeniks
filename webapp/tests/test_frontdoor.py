@@ -423,6 +423,73 @@ def test_a_job_reports_the_stages_it_passed():
     assert any("finished in" in line for line in job["log"])
 
 
+def test_a_job_streams_every_frequency_it_solves():
+    """The live plot is the optimizer's own report: every frequency once, the count reaching
+    the total, and n and alpha the same as in the finished result."""
+    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
+    job = wait_for_job(main.submit_job(request)["id"])
+    partial, latest = job["partial"], job["latest"]
+    assert latest["frequencies_done"] == latest["frequencies"] == len(partial["n"])
+    lo, hi = latest["band_thz"]
+    assert lo <= min(partial["freq_thz"]) and max(partial["freq_thz"]) <= hi, \
+        "the band sent ahead must hold every frequency, so the axis can stand still"
+    assert len(set(partial["freq_thz"])) == len(partial["freq_thz"]), "each frequency once"
+    # The plot payload rounds to six significant digits, so the two are compared in frequency
+    # order rather than looked up by an exact frequency.
+    final = job["result"]["plot"]
+    kept = [i for i, n in enumerate(final["n"]) if n is not None]
+    order = np.argsort(partial["freq_thz"])
+    assert len(order) == len(kept)
+    for i, j in zip(order, kept, strict=True):
+        assert partial["freq_thz"][i] == pytest.approx(final["freq_thz"][j], abs=1e-4)
+        assert partial["n"][i] == pytest.approx(final["n"][j], rel=1e-5)
+        assert partial["alpha"][i] == pytest.approx(final["alpha"][j], rel=1e-4, abs=1e-4)
+    # The log keeps its named stages only, not a line per batch of frequencies
+    assert sum("optimizing" in line for line in job["log"]) == 1
+
+
+def test_an_optimizer_that_returns_nan_breaks_neither_the_live_plot_nor_the_result(
+        monkeypatch):
+    """Where the optimizer gives NaN, the live points, the plot and the readings carry a gap
+    and the file says nan. Nothing reaches the browser as a NaN, which the server refuses."""
+    from types import SimpleNamespace
+
+    import phoeniks.extraction.optimization as optimization
+    real = optimization._run_inner_optimizer
+    calls = [0]
+
+    def sometimes_nan(*args, **kwargs):
+        calls[0] += 1
+        if calls[0] % 50 == 0:
+            return SimpleNamespace(x=np.array([np.nan, np.nan]), success=True)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(optimization, "_run_inner_optimizer", sometimes_nan)
+
+    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
+    messages = []
+    result = work.extract({"traces": main._traces(request), "params": request.model_dump(),
+                           "header": main._header(request)},
+                          lambda *message, **extra: messages.append((message, extra)))
+    streamed = [extra.get("extend") for _, extra in messages if extra.get("extend")]
+    json.dumps(streamed, allow_nan=False)
+    assert any(None in batch["n"] for batch in streamed), "a NaN must arrive as a gap"
+    json.dumps(result, allow_nan=False)
+    plot = result["plot"]
+    lo, hi = plot["band_thz"]
+    in_band = [n for f, n in zip(plot["freq_thz"], plot["n"], strict=True) if lo < f < hi]
+    assert in_band.count(None) >= len(in_band) // 60, "the NaN frequencies must be gaps in band"
+    assert "nan" in result["csv"].lower()
+    converged = next(r for r in result["readings"] if r["id"] == "optimize.converged")
+    assert converged["state"] == "warn" and "left as gaps" in converged["value"]
+
+
+def test_a_live_point_never_carries_nan():
+    assert work.point(1e12, float("nan"), float("inf"))[1:] == (None, None)
+    freq, n, alpha = work.point(1e12, 1.5, 0.01)
+    assert (freq, n) == (1.0, 1.5) and alpha == pytest.approx(0.01 * 2 * 2 * np.pi * 1e12 * 0.01
+                                                             / 299792458.0)
+
+
 def test_cancelling_terminates_the_work():
     """Cancel has to stop CPU-bound work, which means terminating its process."""
     request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
@@ -1132,4 +1199,11 @@ def test_back_never_sits_where_a_forward_action_appears():
     foot = foot[:foot.index("</div>")]
     order = re.findall(r'<button type="button" id="([^"]+)"', foot)
     assert order[0] == "prev"
-    assert set(order[1:]) == {"stop", "run", "compute", "next"}
+    assert set(order[1:]) == {"stop", "run", "compute", "next", "choose-folder", "save"}
+
+
+def test_every_animation_the_stylesheet_names_is_defined():
+    """A keyframes block deleted by accident leaves its animation silently doing nothing."""
+    used = set(re.findall(r"animation:\s*([a-z-]+)\s", STYLE)) - {"none"}
+    defined = set(re.findall(r"@keyframes\s+([a-z-]+)", STYLE))
+    assert used <= defined, f"animations without keyframes: {sorted(used - defined)}"

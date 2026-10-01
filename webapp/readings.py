@@ -41,6 +41,9 @@ RAIL_FRACTION_BAD = 0.10
 # or a sample that does not match the model.
 NEGATIVE_ALPHA_WARN = 0.05
 NEGATIVE_ALPHA_BAD = 0.25
+# Frequencies the optimizer found no solution at, as a share of the band. Any is worth a
+# warning, this many leaves too little of the curve to read.
+UNCONVERGED_FRACTION_BAD = 0.10
 # A detected band this narrow has too little left to fit anything on.
 BAND_WIDTH_WARN_THZ = 0.5
 
@@ -251,6 +254,23 @@ def extraction_readings(data: THzData) -> list[Reading]:
     n_lo, n_hi = data.config.optimize.n_bounds
     n_band = data.n[band]
     finite = np.isfinite(n_band)
+    # Where the optimizer did not converge the library leaves NaN, so the gaps in the band are
+    # its failures, counted here rather than one log line each.
+    missing = int(np.count_nonzero(~finite))
+    state = "ok"
+    if missing >= UNCONVERGED_FRACTION_BAD * n_band.size:
+        state = "bad"
+    elif missing:
+        state = "warn"
+    out.append(Reading(
+        id="optimize.converged",
+        label="Optimizer converged",
+        value="at every frequency" if not missing
+        else f"not at {missing} of {n_band.size} frequencies, left as gaps",
+        state=state,
+        worse="more frequencies without a solution",
+        field=None,
+    ))
     if finite.any():
         on_rail = ((n_band[finite] <= n_lo + RAIL_TOLERANCE)
                    | (n_band[finite] >= n_hi - RAIL_TOLERANCE))

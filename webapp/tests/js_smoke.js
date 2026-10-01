@@ -25,8 +25,8 @@ const resized = [];
 const sandbox = {
   // Vue stays undefined, which is what keeps the mount guard from firing.
   Plotly: {
-    react: function (target, traces, layout) {
-      drawn.push({ target: target, traces: traces, layout: layout });
+    react: function (target, traces, layout, config) {
+      drawn.push({ target: target, traces: traces, layout: layout, config: config });
     },
     relayout: function (target, update) {
       relaidOut.push(update);
@@ -95,7 +95,7 @@ const sandbox = {
 // The script mounts itself when it finds its log box, so the stub page deliberately
 // has none: the tests drive the drawing directly rather than the whole page.
 const api = vm.runInNewContext(
-  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme, drawChecks, readings, runLog, slots, done, reachable, rawSpectrumPlot, tint});",
+  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme, drawChecks, readings, runLog, slots, done, reachable, rawSpectrumPlot, tint, liveSpectrum});",
   sandbox);
 
 const failures = [];
@@ -189,6 +189,9 @@ const echoLines = echoCall.layout.shapes.filter(function (s) {
   return signalPlot.echo_times_ps.indexOf(s.x0) >= 0 && s.type === "line";
 });
 check(echoLines.length === signalPlot.echo_times_ps.length, "one line per echo found");
+const traceEnd = signalPlot.time_ps[signalPlot.time_ps.length - 1];
+check(echoCall.layout.shapes.every(function (s) { return s.type !== "rect" || s.x1 <= traceEnd; }),
+      "the search background must stop where the trace ends, as the search does");
 check(echoLines.every(function (s) { return s.y1 <= echoCall.layout.legend.y; }),
       "the echo lines must stop below the legend above the top pane");
 check(JSON.stringify(echoCall.layout.annotations.map(function (a) { return a.text; })) ===
@@ -241,6 +244,18 @@ check(literals.length === 0,
       "hard-coded colours in the drawing: " + JSON.stringify(literals.slice(0, 5)));
 check(painted.indexOf("var--ink") >= 0 && painted.indexOf("var--accent") >= 0,
       "the drawing does not read its colours from the stylesheet");
+// Plotly outlines the hover spike line in plot and paper colour combined, and two transparent
+// ones combine onto white, so the plot area has to carry the page's own ground.
+check(echoCall.layout.plot_bgcolor === "var--bg", "the plot area must carry the page's ground");
+check(echoCall.config && echoCall.config.modeBarButtonsToRemove.indexOf("toImage") >= 0,
+      "no camera button: the native window opens the image download as a page");
+
+// The live points arrive up from the peak and then down, and are drawn in frequency order
+const live = api.liveSpectrum({ freq_thz: [1.0, 1.1, 1.2, 0.9, 0.8], n: [5, 6, 7, 4, 3],
+                                alpha: [0.5, 0.6, 0.7, 0.4, 0.3] });
+check(JSON.stringify(live.freq_thz) === JSON.stringify([0.8, 0.9, 1.0, 1.1, 1.2])
+      && JSON.stringify(live.n) === JSON.stringify([3, 4, 5, 6, 7]),
+      "live points must be sorted by frequency, each n staying with its frequency");
 
 // Before a run the panes are drawn empty, axes and titles only, so it is clear what comes
 api.spectrumPlot(null);

@@ -77,7 +77,9 @@ def extraction_stage(data: THzData,
                      thickness_m: float,
                      cfg: ExtractionConfig,
                      report=None,
-                     thickness_method: str = "provided by user") -> THzData:
+                     thickness_method: str = "provided by user",
+                     on_frequency=None,
+                     on_band=None) -> THzData:
     """Window, transform, then extract n and alpha at the given thickness.
 
     thickness_method is what the result records as the thickness's origin: provided by user,
@@ -87,15 +89,19 @@ def extraction_stage(data: THzData,
     window bounds come from the config when both are set, and otherwise from the
     suggestion the echo analysis already made.
 
-    `report` is called with the name of each step as it starts. The steps are coarse
-    on purpose: the optimizer's own per-frequency loop is not instrumented, so a
-    finer report would be a guess dressed as a measurement.
+    `report` is called with the name of each step as it starts. on_frequency goes to the
+    optimizer, which calls it after every frequency with the count, the total, the frequency,
+    n and k: that is what the live plot and the progress are, nothing estimated.
     """
     def announce(stage: str) -> None:
         if report is not None:
             report(stage)
 
     data = prepare_spectrum(data, cfg, report=report)
+    # The band the optimizer will cover, known before its first frequency, so a live plot can
+    # hold its frequency axis still while the curve grows
+    if on_band is not None:
+        on_band(*data.windowed.freq_range)
 
     announce("initial guess")
     data = get_initial_refractive_index(_with_thickness(data, thickness_m, thickness_method))
@@ -108,6 +114,7 @@ def extraction_stage(data: THzData,
                                   n_bounds=cfg.optimize.n_bounds,
                                   k_bounds=cfg.optimize.k_bounds,
                                   freq_step=cfg.optimize.freq_step),
+        on_frequency=on_frequency,
     )
     data.config = cfg
     return data

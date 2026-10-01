@@ -827,6 +827,15 @@ button.small { height: auto; width: auto; padding: 0.1rem 0.5rem; font-size: 0.7
   border-color: var(--warn); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 30%, transparent);
   animation: wants 1.6s ease-in-out infinite;
 }
+@keyframes wants {
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--warn) 10%, transparent); }
+}
 @media (prefers-reduced-motion: reduce) {
   .column-unit.wants-answer { animation: none; }
+}
+/* A file or folder named in running text, set apart the way a path is in a README */
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.86em;
+  padding: 0.05em 0.3em; border: 1px solid var(--line); border-radius: 3px;
+  background: var(--bg);
 }
