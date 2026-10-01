@@ -282,6 +282,7 @@ def _optimize_nk_loop(
     d: float | None = None,
     config: OptimizationConfig | None = None,
     transfer_function_dn: Callable | None = None,
+    on_frequency: Callable[[int, int, float, float, float], None] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Core optimization loop for n,k extraction.
 
@@ -298,6 +299,10 @@ def _optimize_nk_loop(
     transfer_function_dn : Callable | None
         dH/dn with the same signature as transfer_function. Enables the analytic-Jacobian
         Gauss-Newton solver (config.optimizer="gauss-newton") and jac for scipy TNC/L-BFGS-B.
+    on_frequency : Callable | None
+        Called after each frequency with (frequencies done, frequencies in total, frequency
+        in Hz, n, k), in the order of the sweep: from the peak of |H| up, then from below the
+        peak down.
 
     Returns
     -------
@@ -377,6 +382,7 @@ def _optimize_nk_loop(
 
     prev_result = None
     peak_result = None
+    done = 0
 
     for phase, indices in enumerate([sweep_up, sweep_down]):
         if phase == 1 and peak_result is not None:
@@ -443,6 +449,9 @@ def _optimize_nk_loop(
                 result = _run_inner_optimizer(objective, n_i, k_i, config, jac=jac)
             n_optimal[idx], k_optimal[idx] = result.x
             prev_result = result
+            done += 1
+            if on_frequency is not None:
+                on_frequency(done, len(omega), omega_i / (2 * np.pi), *result.x)
 
             if idx == peak_idx:
                 peak_result = result
@@ -463,6 +472,7 @@ def optimize_refractive_index(
     layer_stack: LayerStack | None = None,
     max_echoes: int = 5,
     config: OptimizationConfig | None = None,
+    on_frequency: Callable[[int, int, float, float, float], None] | None = None,
 ) -> THzData:
     """
     Uses numerical optimization to find n and k values across frequency range
@@ -478,6 +488,9 @@ def optimize_refractive_index(
         Maximum echoes for multi-layer mode. For single-layer, uses data.echoes.n_echoes.
     config : OptimizationConfig | None
         Optimization settings. Uses defaults if None.
+    on_frequency : Callable | None
+        Called after each frequency with (frequencies done, frequencies in total, frequency
+        in Hz, n, k), for progress and live display. See _optimize_nk_loop.
 
     Returns
     -------
@@ -527,7 +540,8 @@ def optimize_refractive_index(
 
     # Run optimization loop
     n_optimal, k_optimal, freq_mask = _optimize_nk_loop(
-        data, transfer_function, d=None, config=config, transfer_function_dn=transfer_function_dn)
+        data, transfer_function, d=None, config=config, transfer_function_dn=transfer_function_dn,
+        on_frequency=on_frequency)
 
     # Store result - full arrays with NaN outside valid range
     n_full = np.full(len(data.windowed.frequency), np.nan)
