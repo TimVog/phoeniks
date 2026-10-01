@@ -41,6 +41,8 @@
           <span class="num">4</span><span class="what">thickness</span></button></li>
         <li><button type="button" class="step" data-step="extract">
           <span class="num">5</span><span class="what">extraction</span></button></li>
+        <li><button type="button" class="step" data-step="save">
+          <span class="num">6</span><span class="what">save</span></button></li>
       </ol>
     </div>
 
@@ -235,6 +237,26 @@
             </fieldset>
           </div>
         </div>
+      </section>
+
+      <!-- A session is a folder: the traces as they arrived in raw/, each saved run in
+           runs/. Written at the end rather than on loading, because only a result that has
+           been looked at is worth keeping. -->
+      <section class="panel" data-panel="save">
+        <p class="lede say">Saving writes a session folder: the reference and the sample exactly
+          as they arrived in raw/, and each saved run in runs/, with its result and the log.
+          Later runs of the same traces go into the same session.</p>
+        <fieldset>
+          <legend>where</legend>
+          <label><span class="name">folder</span><span class="var"></span>
+            <input id="save-folder" placeholder="choose a folder">
+            <span class="unit"><button type="button" class="linky" id="browse">browse</button>
+            </span></label>
+          <label><span class="name">session name</span><span class="var"></span>
+            <input id="save-name" placeholder="sample"><span class="unit"></span></label>
+        </fieldset>
+        <p><button type="button" class="primary" id="save" disabled>save</button></p>
+        <p class="about" id="save-report"></p>
       </section>
     </div>
 

@@ -16,7 +16,7 @@ const $ = (id) => document.getElementById(id);
 // they drift: these names are the stylesheet's, not new ones.
 const MARKS = { ok: "●", warn: "▲", bad: "■", unknown: "–" };
 const STATE_CLASS = { ok: "", warn: "warn", bad: "error", unknown: "absent" };
-const STEPS = ["load", "signal", "window", "thickness", "extract"];
+const STEPS = ["load", "signal", "window", "thickness", "extract", "save"];
 const SLOTS = ["reference", "sample"];
 // Picoseconds per unit, for stating an axis the way the plots show it.
 const PS_PER = { fs: 1e-3, ps: 1, ns: 1e3, s: 1e12 };
@@ -36,6 +36,23 @@ function say(message) {
   logBox.scrollTop = logBox.scrollHeight;
 }
 
+// Where the current pair of traces sits in the log, so a saved run carries its own part
+// and not the whole sitting. Indices into lines, which only grows until "clear log".
+// pairFrom: the first line of this pair. loadEnd: where its first run began, null before
+// one. savedUpTo: the end of the last save. savedRuns: what was saved from this pair.
+const logMarks = { pairFrom: 0, loadEnd: null, savedUpTo: 0, savedRuns: [] };
+
+// The log a run is saved with: the build line, how this pair was loaded, a note naming the
+// runs saved before it, and everything since the last save. Line 0 is the build line.
+function runLog(lines, marks) {
+  const load = lines.slice(Math.max(marks.pairFrom, 1), marks.loadEnd ?? lines.length);
+  const recent = lines.slice(Math.max(marks.loadEnd ?? lines.length, marks.savedUpTo, 1));
+  const note = marks.savedRuns.length
+    ? [`(the runs before, ${marks.savedRuns.join(", ")}, hold their own part of this log)`]
+    : [];
+  return [...lines.slice(0, 1), ...load, ...note, ...recent].join("\n") + "\n";
+}
+
 function takeServerLines(job) {
   for (const line of job.log.slice(serverLinesShown)) lines.push(line);
   serverLinesShown = job.log.length;
@@ -51,8 +68,12 @@ function form() {
   const body = {
     reference: spec("reference"),
     sample: spec("sample"),
-    // Empty is a valid state: nothing typed, the thickness comes from the data.
-    thickness_mm: $("thickness_mm").value.trim() === "" ? null : number("thickness_mm"),
+    // Empty is a valid state: nothing typed, the thickness comes from the data. A value from
+    // the header or the spectrum goes out unrounded, the field only shows it rounded.
+    thickness_mm: thicknessExact !== null ? thicknessExact
+      : $("thickness_mm").value.trim() === "" ? null : number("thickness_mm"),
+    thickness_origin: { header: "sample file header", user: "typed", spectrum: "spectrum" }[
+      thicknessFrom] ?? null,
     echo_n_min: number("echo_n_min"),
     echo_n_max: number("echo_n_max"),
     max_echoes: number("max_echoes"),
@@ -278,7 +299,7 @@ function toggleTheme() {
 // Every reading, from every step, in the rail at once, so choosing a step can never
 // close over a problem. A reading that is not "ok" is a button, and the button is the
 // remedy: it goes to the step, focuses the field the reading names and pulses it.
-const readings = { load: [], signal: [], window: [], thickness: [], extract: [] };
+const readings = { load: [], signal: [], window: [], thickness: [], extract: [], save: [] };
 const STEP_OF_FIELD = {};
 
 function drawChecks() {
@@ -347,14 +368,14 @@ function goTo(step) {
   for (const panel of document.querySelectorAll(".panel")) {
     panel.classList.toggle("is-on", panel.dataset.panel === step);
   }
-  // On the last step there is no next, and the run button is what takes its place,
-  // so the primary action stays where it was rather than sitting beside a dead one.
-  // Back stays visible and disabled on the first step, so nothing shifts sideways.
+  // The run button stands beside next on the extraction step, and next opens once there is
+  // a result to save. The save step has its own button in the panel, so the footer there
+  // only goes back. Back stays visible and disabled on the first step, so nothing shifts.
   const at = STEPS.indexOf(step);
   $("prev").disabled = at === 0;
-  $("next").disabled = step === "load" && !loaded();
   $("next").hidden = at === STEPS.length - 1;
-  $("run").hidden = at !== STEPS.length - 1;
+  $("run").hidden = step !== "extract";
+  updateRail();
   $("foot-where").textContent = `step ${at + 1} of ${STEPS.length}`;
 }
 
@@ -378,11 +399,13 @@ function loaded() {
 }
 
 // The rail past the Load step opens once both traces are in, and closes again if one goes.
+// The save step opens once there is a result.
 function updateRail() {
   for (const button of document.querySelectorAll(".step")) {
-    button.disabled = button.dataset.step !== "load" && !loaded();
+    const step = button.dataset.step;
+    button.disabled = (step !== "load" && !loaded()) || (step === "save" && !lastResult);
   }
-  $("next").disabled = current === "load" && !loaded();
+  $("next").disabled = (current === "load" && !loaded()) || (current === "extract" && !lastResult);
 }
 
 // Shown in the slot it belongs to, and written to the log as well, because a log pasted
@@ -396,13 +419,19 @@ function slotError(role, message) {
 async function readInto(role, body) {
   slotError(role, "");
   try {
-    adopt(role, await call("POST", "/api/parse", { slot: role, ...body }));
+    adopt(role, await call("POST", "/api/parse", { slot: role, ...body }), "data" in body);
   } catch (error) {
     slotError(role, String(error.message || error));
   }
 }
 
-function adopt(role, preview) {
+function adopt(role, preview, fromFile) {
+  // A file loaded after a run on the pair before starts a new measurement in the log.
+  if (logMarks.loadEnd !== null) {
+    say("new measurement, the log of its saved runs starts here");
+    Object.assign(logMarks, { pairFrom: lines.length - 1, loadEnd: null, savedUpTo: 0,
+                              savedRuns: [] });
+  }
   // A time unit the file does not state stays empty until the person chooses one.
   const declared = preview.time_unit !== null;
   slots[role] = { preview, time: preview.time, signal: preview.signal,
@@ -411,7 +440,10 @@ function adopt(role, preview) {
   drawSlot(role);
   say(`${role}: ${preview.name}, ${preview.rows} rows`);
   if (declared) say(`${role}: time unit ${preview.time_unit}, from the file`);
-  if (role === "sample") takeStatedThickness(preview);
+  if (role === "sample") {
+    takeStatedThickness(preview);
+    suggestSessionName(fromFile ? preview.name : "");
+  }
   sayAxis(role);
   loadChanged();
 }
@@ -419,6 +451,8 @@ function adopt(role, preview) {
 // Where the value in the thickness field came from: "header", "user", "spectrum", or null
 // for an empty field. A value the person typed is never replaced by a file.
 let thicknessFrom = null;
+// The unrounded value in mm when it came from the header or the spectrum, else null.
+let thicknessExact = null;
 
 function showThicknessOrigin() {
   $("thickness-origin").textContent = {
@@ -436,6 +470,7 @@ function takeStatedThickness(preview) {
     if (thicknessFrom === "header") {
       field.value = "";
       thicknessFrom = null;
+      thicknessExact = null;
       say("thickness cleared: this sample file states none");
       showThicknessOrigin();
     }
@@ -447,6 +482,7 @@ function takeStatedThickness(preview) {
   }
   field.value = stated.toFixed(4);
   thicknessFrom = "header";
+  thicknessExact = stated;
   $("thickness_typed").checked = true;
   say(`thickness ${field.value} mm, from the sample file`);
   showThicknessOrigin();
@@ -466,6 +502,7 @@ function sayAxis(role) {
 
 function loadChanged() {
   windowOverridden = false;
+  lastResult = null;
   // Nothing typed means the data has to say, so that is where the thickness step starts.
   if ($("thickness_mm").value.trim() === "") $("thickness_from_data").checked = true;
   updateRail();
@@ -619,7 +656,7 @@ async function loadExample() {
     const both = await call("POST", "/api/example", { name: $("example").value });
     for (const role of SLOTS) {
       slotError(role, "");
-      adopt(role, both[role]);
+      adopt(role, both[role], true);
     }
   } catch (error) {
     fail(String(error.message || error));
@@ -768,12 +805,14 @@ async function runThickness() {
     if (fromData && out.spectrum_um !== null) {
       $("thickness_mm").value = (out.spectrum_um / 1e3).toFixed(4);
       thicknessFrom = "spectrum";
+      thicknessExact = out.spectrum_um / 1e3;
       sayThickness(`thickness ${$("thickness_mm").value} mm, from the spectrum (${out.method})`);
     } else if (fromData) {
       // Nothing is put in its place: the person decides what to use instead.
       if (thicknessFrom === "spectrum") {
         $("thickness_mm").value = "";
         thicknessFrom = null;
+        thicknessExact = null;
       }
       sayThickness(`thickness from the spectrum: no Fabry-Perot peak found (${out.method}), ` +
                    "type the measured one");
@@ -793,6 +832,73 @@ function sayThickness(line) {
   lastThicknessLine = line;
 }
 
+// The last extraction: the result file, the traces it was computed from, and the run it
+// was saved as, if it was.
+let lastResult = null;
+// The session this sitting last saved into, so the button can say it adds a run to it.
+let savedSession = null;
+// Where the name field's value came from: "file", "user" or null. A typed name is kept.
+let nameFrom = null;
+const FOLDER_KEY = "phoeniks.save.folder";
+
+// The sample file's name without its extension, "coc/sample.csv" giving "coc_sample". A
+// paste has no name to offer, and the field stays empty.
+function suggestSessionName(fileName) {
+  if (nameFrom === "user") return;
+  $("save-name").value = fileName.replace(/\.[^./]*$/, "").replaceAll("/", "_");
+  nameFrom = fileName ? "file" : null;
+}
+
+function drawSave() {
+  const same = savedSession !== null && savedSession.folder === $("save-folder").value.trim()
+    && savedSession.name === $("save-name").value;
+  const done = lastResult && lastResult.savedAs;
+  $("save").disabled = !lastResult || Boolean(done);
+  $("save").textContent = done ? `saved as ${lastResult.savedAs}`
+    : same ? "save this run" : "save";
+}
+
+async function pickFolder() {
+  // The native window has a folder dialog. A browser has none, and there the path is typed.
+  const api = window.pywebview && window.pywebview.api;
+  const chosen = api && api.pick_folder ? await api.pick_folder() : null;
+  if (chosen) $("save-folder").value = chosen;
+  else if (!api) say("no folder dialog in a browser, type the path");
+  drawSave();
+}
+
+async function save() {
+  if (!lastResult) return;
+  const folder = $("save-folder").value.trim();
+  if (!folder) {
+    $("save-report").textContent = "choose a folder first";
+    return;
+  }
+  const name = $("save-name").value;
+  try {
+    const out = await call("POST", "/api/save", {
+      folder, name, reference: lastResult.reference, sample: lastResult.sample,
+      result: lastResult.csv, log: runLog(lines, logMarks),
+    });
+    lastResult.savedAs = `${out.session}/runs/${out.run}`;
+    logMarks.savedRuns.push(lastResult.savedAs);
+    savedSession = { folder, name };
+    try { localStorage.setItem(FOLDER_KEY, folder); } catch { /* remembered or not */ }
+    // The session name only. The folder was chosen by a person and the log is written to be
+    // pasted into a message.
+    const wrote = out.new ? `new session ${out.session}, raw/ and runs/${out.run}`
+      : `runs/${out.run} in ${out.session}`;
+    say(`saved: ${wrote}`);
+    logMarks.savedUpTo = lines.length;
+    $("save-report").textContent = `saved: ${wrote}`;
+  } catch (error) {
+    const message = String(error.message || error);
+    say(`not saved: ${message}`);
+    $("save-report").textContent = `not saved: ${message}`;
+  }
+  drawSave();
+}
+
 let currentJob = null;
 
 async function run() {
@@ -800,7 +906,9 @@ async function run() {
   $("stop").disabled = false;
   clearFailure();
   try {
-    const started = await call("POST", "/api/jobs", form());
+    const request = form();
+    if (logMarks.loadEnd === null) logMarks.loadEnd = lines.length;
+    const started = await call("POST", "/api/jobs", request);
     currentJob = started.id;
     let job;
     do {
@@ -813,6 +921,12 @@ async function run() {
       readings.extract = job.result.readings;
       spectrumPlot(job.result.plot);
       drawChecks();
+      lastResult = { csv: job.result.csv, reference: request.reference, sample: request.sample,
+                     savedAs: null };
+      $("save-report").textContent = "";
+      drawSave();
+      updateRail();
+      say("result not saved yet, the save step writes it");
     } else if (job.status === "failed") {
       readings.extract = [];
       fail(job.error);
@@ -915,8 +1029,17 @@ function mount() {
                     "t_rolloff_ps", "freq_low_floor_thz", "n_min", "n_max"]) {
     $(id).addEventListener("input", schedule);
   }
+  $("browse").addEventListener("click", pickFolder);
+  $("save").addEventListener("click", save);
+  $("save-folder").addEventListener("input", drawSave);
+  $("save-name").addEventListener("input", () => {
+    nameFrom = "user";
+    drawSave();
+  });
+  try { $("save-folder").value = localStorage.getItem(FOLDER_KEY) || ""; } catch { /* none */ }
   $("thickness_mm").addEventListener("input", () => {
     thicknessFrom = $("thickness_mm").value.trim() === "" ? null : "user";
+    thicknessExact = null;
     showThicknessOrigin();
   });
   $("thickness_method").addEventListener("change", schedule);
@@ -961,6 +1084,9 @@ function mount() {
   $("clear-log").addEventListener("click", () => {
     lines.length = 0;
     logBox.textContent = "";
+    // The marks pointed into the lines just dropped. What is left of this pair starts at 0.
+    Object.assign(logMarks, { pairFrom: 0, savedUpTo: 0,
+                              loadEnd: logMarks.loadEnd === null ? null : 0 });
     say(`phoeniks ${buildId}`);
   });
 

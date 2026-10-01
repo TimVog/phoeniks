@@ -95,7 +95,7 @@ const sandbox = {
 // The script mounts itself when it finds its log box, so the stub page deliberately
 // has none: the tests drive the drawing directly rather than the whole page.
 const api = vm.runInNewContext(
-  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme, drawChecks, readings});",
+  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme, drawChecks, readings, runLog});",
   sandbox);
 
 const failures = [];
@@ -193,13 +193,18 @@ const next = sandbox.document.getElementById("next");
 const run = sandbox.document.getElementById("run");
 check(prev.disabled === true, "back should be disabled on the first step");
 check(next.hidden !== true, "next should be offered anywhere but the last step");
-check(run.hidden === true, "the run button belongs to the last step only");
+check(run.hidden === true, "the run button belongs to the extraction step only");
 check(next.disabled === true, "next must wait until both traces are loaded");
 
 api.goTo("extract");
-check(next.hidden === true, "next must be gone on the last step, not merely disabled");
-check(run.hidden === false, "the run button must appear on the last step");
+check(run.hidden === false, "the run button must appear on the extraction step");
+check(next.hidden !== true, "next leads on to the save step");
+check(next.disabled === true, "next must wait until there is a result to save");
 check(prev.disabled === false, "back should work once past the first step");
+
+api.goTo("save");
+check(next.hidden === true, "next must be gone on the last step, not merely disabled");
+check(run.hidden === true, "the save step has its own button, not the run button");
 
 // The theme switch. It follows the desktop until it is pressed, and then it is the
 // attribute that decides. Nothing is saved, so there is no load path to check: the
@@ -257,6 +262,34 @@ api.readings.signal = ["ok", "warn", "bad", "unknown"].map(function (state) {
 check(JSON.stringify(drawnClasses()) ===
       JSON.stringify(["reading", "reading warn", "reading error", "reading absent"]),
       "states map to the wrong classes: " + JSON.stringify(drawnClasses()));
+
+// A saved run carries its own part of the log: the build line, how the pair was loaded,
+// and what happened since the last save. Two saves share nothing else, and a cut says so.
+function marks(pairFrom, loadEnd, savedUpTo, savedRuns) {
+  return { pairFrom: pairFrom, loadEnd: loadEnd, savedUpTo: savedUpTo, savedRuns: savedRuns };
+}
+const sitting = ["build", "load ref", "load sample", "run 1", "saved 1", "run 2", "saved 2",
+                 "new measurement", "load other", "run 3"];
+const first = api.runLog(sitting.slice(0, 4), marks(0, 3, 0, [])).trim().split("\n");
+check(JSON.stringify(first) === JSON.stringify(["build", "load ref", "load sample", "run 1"]),
+      "the first save must carry the whole pair: " + JSON.stringify(first));
+const second = api.runLog(sitting.slice(0, 6), marks(0, 3, 5, ["s/runs/run-001"]))
+  .trim().split("\n");
+check(second[0] === "build" && second[1] === "load ref" && second[2] === "load sample",
+      "a later save must keep the build line and the load block: " + JSON.stringify(second));
+check(second.indexOf("run 1") < 0 && second.indexOf("saved 1") < 0,
+      "a later save must not repeat what the save before holds: " + JSON.stringify(second));
+check(second[3].indexOf("run-001") >= 0 && second[4] === "run 2",
+      "a cut must name the run that holds it: " + JSON.stringify(second));
+const other = api.runLog(sitting, marks(7, 9, 0, [])).trim().split("\n");
+check(JSON.stringify(other) === JSON.stringify(["build", "new measurement", "load other", "run 3"]),
+      "a new pair must carry nothing from the pair before: " + JSON.stringify(other));
+// After "clear log" every mark is 0 and line 0 is the build line again.
+const cleared = api.runLog(["build", "run 4"], marks(0, 0, 0, ["s/runs/run-001"]))
+  .trim().split("\n");
+check(cleared[0] === "build" && cleared[cleared.length - 1] === "run 4"
+      && cleared.filter(function (l) { return l === "build"; }).length === 1,
+      "a save after clearing the log must still be whole: " + JSON.stringify(cleared));
 
 if (failures.length) {
   failures.forEach(function (f) { console.error("FAIL " + f); });

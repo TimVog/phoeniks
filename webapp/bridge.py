@@ -1,8 +1,7 @@
 """What the page may ask the operating system for, and nothing else.
 
-An open and a save dialog so far. A folder picker waits on the session folder, which is a
-data model question that is not settled, and a manual window waits on there being a
-manual to open.
+An open dialog, a save dialog and a folder picker for the session folder. A manual window
+waits on there being a manual to open.
 """
 
 from __future__ import annotations
@@ -40,6 +39,20 @@ class Bridge:
             return None
         path = Path(chosen if isinstance(chosen, str) else chosen[0])
         return {"name": path.name, "data": base64.b64encode(path.read_bytes()).decode("ascii")}
+
+    def pick_folder(self) -> str | None:
+        """A folder chosen in the OS dialog, as its full path.
+
+        The one dialog that returns a path, because the server has to create the session
+        inside it. The page sends it to the server and never writes it to the log.
+        """
+        import webview
+
+        window = webview.windows[0]
+        chosen = window.create_file_dialog(webview.FileDialog.FOLDER)
+        if not chosen:
+            return None
+        return str(chosen if isinstance(chosen, str) else chosen[0])
 
     def save_text(self, suggested: str, text: str) -> str | None:
         import webview

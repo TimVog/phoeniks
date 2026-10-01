@@ -60,8 +60,12 @@ def signal_stage(t_ref: np.ndarray,
 def extraction_stage(data: THzData,
                      thickness_m: float,
                      cfg: ExtractionConfig,
-                     report=None) -> THzData:
+                     report=None,
+                     thickness_method: str = "provided by user") -> THzData:
     """Window, transform, then extract n and alpha at the given thickness.
+
+    thickness_method is what the result records as the thickness's origin: provided by user,
+    or the name of the algorithm the value came from.
 
     Takes the output of `signal_stage`, so the echo analysis is not repeated. The
     window bounds come from the config when both are set, and otherwise from the
@@ -78,7 +82,7 @@ def extraction_stage(data: THzData,
     data = prepare_spectrum(data, cfg, report=report)
 
     announce("initial guess")
-    data = get_initial_refractive_index(_with_thickness(data, thickness_m))
+    data = get_initial_refractive_index(_with_thickness(data, thickness_m, thickness_method))
 
     announce("optimizing n and k")
     data = phoeniks.optimize_refractive_index(
@@ -93,8 +97,8 @@ def extraction_stage(data: THzData,
     return data
 
 
-def _with_thickness(data: THzData, thickness_m: float) -> THzData:
-    data.thickness = ThicknessResult(value=thickness_m, method="provided")
+def _with_thickness(data: THzData, thickness_m: float, method: str) -> THzData:
+    data.thickness = ThicknessResult(value=thickness_m, method=method)
     return data
 
 

@@ -26,4 +26,4 @@ def extract(payload: dict[str, Any], report: Any) -> dict[str, Any]:
         report(done, len(STAGES), stage)
 
     return results.extraction_result(tuple(payload["traces"]), payload["params"],
-                                     report=announce)
+                                     report=announce, header=payload.get("header"))

@@ -894,3 +894,93 @@ def test_nothing_typed_is_a_valid_state_until_the_extraction():
         main.submit_job(main.ExtractRequest(**measurement()))
     assert raised.value.status_code == 422
     assert "no thickness" in raised.value.detail
+
+
+# The save step
+@pytest.fixture(scope="module")
+def coc_result() -> tuple[dict, str, float]:
+    """The COC pair extracted at the thickness the spectrum gives, as the screen would ask."""
+    specs = measurement()
+    spectrum_mm = main.thickness(main.SignalRequest(**specs))["spectrum_um"] / 1e3
+    request = main.ExtractRequest(**specs, thickness_mm=spectrum_mm, thickness_origin="spectrum")
+    return specs, main.extract(request)["csv"], spectrum_mm
+
+
+def test_the_result_file_says_where_everything_came_from(coc_result):
+    from phoeniks.io import text
+    specs, csv, spectrum_mm = coc_result
+    result = text.loads(csv, "nkalpha.csv")
+    header = result.header
+    # Unrounded: the header carries the spectrum's own value, not the field's four decimals
+    assert text.length(header["thickness"]) * 1e3 == spectrum_mm
+    assert header["thickness_method"] == "quasi_space"
+    assert header["thickness_source"] == "spectrum"
+    for role in ("reference", "sample"):
+        assert header[f"{role}_sha256"] == specs[role]["sha256"]
+        assert header[f"{role}_time_unit"] == "s, from the file"
+        assert "counted from 0" in header[f"{role}_columns"]
+    assert header["window_origin"] == "suggested"
+    # A plain number and its unit, which a NumPy scalar's repr would not be
+    assert float(header["window_start"].removesuffix(" s")) < float(
+        header["window_end"].removesuffix(" s"))
+    assert list(header).index("thickness_source") == list(header).index("thickness_method") + 1
+    assert [c.name for c in result.columns] == ["frequency", "n", "k", "alpha"]
+
+
+def test_a_typed_thickness_is_provided_by_the_user():
+    from phoeniks.io import text
+    request = main.ExtractRequest(**measurement(), thickness_mm=1.518, thickness_origin="typed")
+    header = text.loads(main.extract(request)["csv"], "nkalpha.csv").header
+    assert header["thickness_method"] == "provided by user"
+    assert header["thickness_source"] == "typed"
+
+
+def save_request(folder, name, specs, csv) -> main.SaveRequest:
+    return main.SaveRequest(folder=str(folder), name=name, reference=specs["reference"],
+                            sample=specs["sample"], result=csv, log="12:00:00  a log line\n")
+
+
+def test_the_first_save_lays_down_the_session_and_later_ones_add_runs(coc_result, tmp_path):
+    specs, csv, _ = coc_result
+    first = main.save(save_request(tmp_path, "COC 80", specs, csv))
+    assert first == {"session": "COC 80", "run": "run-001", "new": True}
+    session = tmp_path / "COC 80"
+    for role in ("reference", "sample"):
+        original = WEBAPP / "sample_data" / "coc" / f"{role}.csv"
+        assert (session / "raw" / f"{role}.csv").read_bytes() == original.read_bytes()
+    assert (session / "runs" / "run-001" / "nkalpha.csv").read_text() == csv
+    assert "a log line" in (session / "runs" / "run-001" / "log.txt").read_text()
+
+    second = main.save(save_request(tmp_path, "COC 80", specs, csv))
+    assert second == {"session": "COC 80", "run": "run-002", "new": False}
+
+
+def test_a_session_of_other_traces_refuses_the_save(coc_result, tmp_path):
+    specs, csv, _ = coc_result
+    (tmp_path / "taken" / "raw").mkdir(parents=True)
+    (tmp_path / "taken" / "runs").mkdir()
+    (tmp_path / "taken" / "raw" / "other.csv").write_text("0,1\n")
+    with pytest.raises(Exception) as raised:
+        main.save(save_request(tmp_path, "taken", specs, csv))
+    assert "holds other traces" in raised.value.detail
+    assert not list((tmp_path / "taken" / "runs").iterdir())
+
+
+def test_a_result_from_other_traces_is_not_saved_beside_these(coc_result, tmp_path):
+    specs, csv, _ = coc_result
+    stale = csv.replace(specs["sample"]["sha256"], "0" * 64)
+    with pytest.raises(Exception) as raised:
+        main.save(save_request(tmp_path, "coc", specs, stale))
+    assert raised.value.status_code == 409
+    assert not (tmp_path / "coc").exists()
+
+
+def test_an_empty_name_saves_as_sample_and_a_paste_by_its_role(tmp_path):
+    import session
+    assert session.clean_name("  ") == "sample"
+    assert session.clean_name("../../etc") == "etc"
+    out = session.save_run(str(tmp_path), "", [("reference", "data.csv", b"0,1\n"),
+                                              ("sample", "data.csv", b"0,2\n")], "x\n", "")
+    assert out["session"] == "sample"
+    assert sorted(p.name for p in (tmp_path / "sample" / "raw").iterdir()) == \
+        ["reference_data.csv", "sample_data.csv"]

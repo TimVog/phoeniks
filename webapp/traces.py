@@ -37,8 +37,22 @@ _DECIMAL_COMMA = re.compile(r"(?<=\d),(?=\d)")
 
 SLOTS = ("reference", "sample")
 
+
+@dataclasses.dataclass
+class Loaded:
+    """One slot's content: the parsed file, the bytes it came from, and whether it was pasted.
+
+    The bytes are kept so that saving copies exactly what arrived, and their checksum is the
+    one the parsed file carries.
+    """
+    file: TraceFile
+    raw: bytes
+    pasted: bool
+    converted: bool
+
+
 # The file in each slot. Loading another file into a slot replaces the one before it.
-_SLOTS: dict[str, TraceFile] = {}
+_SLOTS: dict[str, Loaded] = {}
 
 
 def parse(slot: str, name: str, *, data: str | None = None, text: str | None = None,
@@ -54,9 +68,12 @@ def parse(slot: str, name: str, *, data: str | None = None, text: str | None = N
     if sum(given) != 1:
         raise ValueError("give a file, pasted columns, or a time and an amplitude column")
     if data is not None:
-        text = _decode(base64.b64decode(data), name)
-    elif time_text is not None or signal_text is not None:
-        text = _side_by_side(time_text or "", signal_text or "")
+        raw = base64.b64decode(data)
+        text = _decode(raw, name)
+    else:
+        if time_text is not None or signal_text is not None:
+            text = _side_by_side(time_text or "", signal_text or "")
+        raw = text.encode("utf-8")
 
     # Decoding and re-encoding valid UTF-8 is the identity, so loads() gives the checksum of
     # the file's own bytes, the same one phoeniks.io.text.read() would report.
@@ -69,25 +86,64 @@ def parse(slot: str, name: str, *, data: str | None = None, text: str | None = N
             raise strict from None
         converted = True
 
-    _SLOTS[slot] = tf
+    _SLOTS[slot] = Loaded(tf, raw, pasted=data is None, converted=converted)
     return preview(tf, converted)
 
 
 def trace(spec: dict) -> tuple[np.ndarray, np.ndarray]:
     """Time in seconds and the signal, for a loaded file named by its checksum."""
-    tf = _loaded(spec)
-    if tf is None:
-        raise LookupError("this trace is no longer loaded, load the file again")
-    return tf.trace(spec["time"], spec["signal"], spec["time_unit"])
+    return _loaded(spec).file.trace(spec["time"], spec["signal"], spec["time_unit"])
 
 
 def name_of(spec: dict) -> str:
-    tf = _loaded(spec)
-    return tf.name if tf is not None else "an unloaded trace"
+    loaded = _find(spec)
+    return loaded.file.name if loaded is not None else "an unloaded trace"
 
 
-def _loaded(spec: dict) -> TraceFile | None:
-    return next((tf for tf in _SLOTS.values() if tf.sha256 == spec["sha256"]), None)
+def raw_copy(role: str, spec: dict) -> tuple[str, bytes]:
+    """The file name to save a slot's input under, and its bytes exactly as they arrived.
+
+    A file keeps its own name. Pasted text has none, so it is named by its role.
+    """
+    loaded = _loaded(spec)
+    name = f"{role}.txt" if loaded.pasted else loaded.file.name.rsplit("/", 1)[-1]
+    return name, loaded.raw
+
+
+def header_lines(role: str, spec: dict) -> dict[str, str]:
+    """What a result file says about one input: which file, which columns, which unit."""
+    loaded = _loaded(spec)
+    tf = loaded.file
+    time, signal = tf.columns[spec["time"]], tf.columns[spec["signal"]]
+    stated = time.unit in TIME_UNITS and time.unit == spec["time_unit"]
+    lines = {
+        f"{role}_file": f"{role}.txt (pasted)" if loaded.pasted else tf.name,
+        f"{role}_sha256": tf.sha256,
+        f"{role}_columns": f"time from column {time.index} {_label(time)}, amplitude from "
+                           f"column {signal.index} {_label(signal)}, counted from 0",
+        f"{role}_time_unit": f"{spec['time_unit']}, "
+                             + ("from the file" if stated else "chosen by user"),
+    }
+    if loaded.converted:
+        lines[f"{role}_decimal_comma"] = "converted to points"
+    return lines
+
+
+def _label(column) -> str:
+    if not column.name:
+        return "(no name)"
+    return f'"{column.name} ({column.unit})"' if column.unit else f'"{column.name}"'
+
+
+def _find(spec: dict) -> Loaded | None:
+    return next((x for x in _SLOTS.values() if x.file.sha256 == spec["sha256"]), None)
+
+
+def _loaded(spec: dict) -> Loaded:
+    loaded = _find(spec)
+    if loaded is None:
+        raise LookupError("this trace is no longer loaded, load the file again")
+    return loaded
 
 
 def preview(tf: TraceFile, converted: bool = False) -> dict:

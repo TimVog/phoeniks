@@ -26,6 +26,7 @@ from typing import Literal
 import jobs
 import resources
 import results
+import session
 import traces
 import work
 from fastapi import FastAPI, HTTPException
@@ -98,10 +99,28 @@ class SignalRequest(BaseModel):
 
 class ExtractRequest(SignalRequest):
     """The earlier steps' knobs plus the last step's own."""
+    # Where the thickness in force came from, for the result file. None outside the screen.
+    thickness_origin: Literal["typed", "sample file header", "spectrum"] | None = None
+
+
+class SaveRequest(BaseModel):
+    """One run to save: where, under which name, the two traces, the result and the log."""
+    folder: str
+    name: str
+    reference: TraceSpec
+    sample: TraceSpec
+    result: str
+    log: str
 
 
 def _key(spec: TraceSpec) -> tuple:
     return (spec.sha256, spec.time, spec.signal, spec.time_unit)
+
+
+def _header(request: SignalRequest) -> dict[str, str]:
+    """What the result file says about the two inputs."""
+    return (traces.header_lines("reference", request.reference.model_dump())
+            | traces.header_lines("sample", request.sample.model_dump()))
 
 
 def _traces(request: SignalRequest) -> tuple:
@@ -243,7 +262,8 @@ def extract(request: ExtractRequest) -> dict:
     """
     with _reported():
         return results.extraction_result(None, request.model_dump(),
-                                         data=copy.deepcopy(_signal_stage(request)))
+                                         data=copy.deepcopy(_signal_stage(request)),
+                                         header=_header(request))
 
 
 @app.post("/api/jobs")
@@ -253,17 +273,36 @@ def submit_job(request: ExtractRequest) -> dict:
         raise HTTPException(status_code=422, detail="no thickness in force: type the measured "
                                                     "one, or take it from the data")
     with _reported():
-        arrays = _traces(request)
+        arrays, header = _traces(request), _header(request)
     # The arrays travel with the job rather than a path: the worker reads no file, and
     # about 100 kB pickles without effort.
     job = RUNNER.submit(
         "extraction", work.extract,
-        {"traces": arrays, "params": request.model_dump()},
+        {"traces": arrays, "params": request.model_dump(), "header": header},
         preamble=[f"{traces.name_of(request.reference.model_dump())} and "
                   f"{traces.name_of(request.sample.model_dump())} at {request.thickness_mm} mm, "
                   f"n in [{request.n_min}, {request.n_max}]"],
     )
     return {"id": job.id}
+
+
+@app.post("/api/save")
+def save(request: SaveRequest) -> dict:
+    """The save step: the inputs into the session's raw/, the result and log into a new run.
+
+    The result must name both loaded traces by checksum, so a result computed from other
+    traces than the ones in the slots cannot be saved beside them.
+    """
+    specs = {"reference": request.reference.model_dump(), "sample": request.sample.model_dump()}
+    for role, spec in specs.items():
+        if f"# {role}_sha256 = {spec['sha256']}\n" not in request.result:
+            raise HTTPException(status_code=409, detail=f"the result was not computed from the "
+                                                        f"{role} that is loaded now. Run the "
+                                                        "extraction again, then save")
+    with _reported():
+        inputs = [(role, *traces.raw_copy(role, spec)) for role, spec in specs.items()]
+        return session.save_run(request.folder, request.name, inputs, request.result,
+                                request.log)
 
 
 @app.get("/api/jobs/{job_id}")

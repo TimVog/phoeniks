@@ -7,7 +7,9 @@ framework, which is what lets the worker import it.
 
 from __future__ import annotations
 
+import tempfile
 import time as timer
+from pathlib import Path
 
 import readings as readings_module
 import serialize
@@ -43,11 +45,14 @@ def signal_result(traces: tuple, params: dict, data=None) -> dict:
     }
 
 
-def extraction_result(traces: tuple, params: dict, data=None, report=None) -> dict:
-    """Rail step three: n and alpha at the given thickness.
+def extraction_result(traces: tuple, params: dict, data=None, report=None,
+                      header: dict | None = None) -> dict:
+    """The extraction step: n and alpha at the given thickness, and the file to save.
 
     traces is (reference time, reference, sample time, sample), used when data is not
-    given. A thickness has to be in force, typed or taken from the data.
+    given. A thickness has to be in force, typed or taken from the data. header holds what
+    the result file says about the inputs, which only the server knows. The file is written
+    here, right after the fit, so what is saved is always the result on the screen.
 
     `report` is called with a stage name as the work moves through the pipeline. In
     a request there is nobody to tell, and in the worker it goes down the queue.
@@ -64,14 +69,44 @@ def extraction_result(traces: tuple, params: dict, data=None, report=None) -> di
         announce("reading the traces")
         data = signal_stage(*traces, cfg)
 
-    data = extraction_stage(data, params["thickness_mm"] * 1e-3, cfg, report=report)
+    origin = params.get("thickness_origin")
+    method = params.get("thickness_method", "quasi_space") if origin == "spectrum" \
+        else "provided by user"
+    data = extraction_stage(data, params["thickness_mm"] * 1e-3, cfg, report=report,
+                            thickness_method=method)
 
     announce("done")
     return {
         "plot": serialize.extraction_payload(data),
+        "csv": result_file(data, params, header or {}),
         "readings": readings_module.as_dicts(readings_module.extraction_readings(data)),
         "elapsed_ms": round(1e3 * (timer.perf_counter() - started), 1),
     }
+
+
+def result_file(data, params: dict, header: dict) -> str:
+    """The result as phoeniks.THzData.to_csv writes it, with what the screen knows added."""
+    override = window_override(params)
+    # float(), because the repr of a NumPy scalar is np.float64(...), not a number
+    start, end = (float(t) for t in override or (data.echoes.window_start_suggestion,
+                                                  data.echoes.window_end_suggestion))
+    # Beside thickness_method, which to_csv writes just before these lines
+    extra = {"thickness_source": params.get("thickness_origin") or "typed"} | header
+    extra |= {
+        "echo_n_range": f"{params.get('echo_n_min', 1.3)!r} to {params.get('echo_n_max', 8.0)!r}",
+        "max_echoes": str(params.get("max_echoes", 5)),
+        # The flat region on the sample. The reference's window is the same one shifted by
+        # the delay between the two pulses.
+        "window_start": f"{start!r} s",
+        "window_end": f"{end!r} s",
+        "window_origin": "set by hand" if override else "suggested",
+        "window_rolloff": f"{float(data.config.window.t_rolloff)!r} s",
+    }
+    if params.get("freq_low_floor_thz") is not None:
+        extra["band_floor"] = f"{params['freq_low_floor_thz']!r} THz"
+    with tempfile.TemporaryDirectory() as folder:
+        path = data.to_csv(Path(folder) / "nkalpha.csv", header_extra=extra)
+        return path.read_text(encoding="utf-8")
 
 
 def thickness_result(traces: tuple, params: dict, data=None) -> dict:
