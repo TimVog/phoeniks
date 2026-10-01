@@ -43,7 +43,7 @@ def test_manual_thickness_keeps_the_echo_analysis():
     result = extract_thickness(data, manual_thickness=1.518e-3)
 
     assert result.thickness.value == pytest.approx(1.518e-3)
-    assert result.thickness.method == "manual"
+    assert result.thickness.method == "provided by user"
     assert result.echoes is data.echoes, "the echo analysis was dropped"
     assert result.windowed is data.windowed
 

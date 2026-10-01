@@ -46,7 +46,8 @@ def extract_thickness(data: THzData,
             if float(manual_thickness) <= 0:
                 raise ValueError("'manual_thickness' must be larger than 0.")
             else:
-                data_thickness = ThicknessResult(value=float(manual_thickness), method="manual")
+                data_thickness = ThicknessResult(value=float(manual_thickness),
+                                                   method="provided by user")
                 return replace(data, thickness=data_thickness)
         else:
             raise ValueError("'manual_thickness' must be convertible to a float.")

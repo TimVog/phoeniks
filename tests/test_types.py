@@ -29,7 +29,7 @@ def _make_full():
                                     frequency=frequency, freq_range=(0.5e12, 1.0e12)),
           optimized=OptimizedResult(n=n, k=k, alpha=alpha, n_echoes=0,
                                     error_function="duvillaret", optimization_algorithm="TNC"),
-          thickness=ThicknessResult(value=1.0058e-3, method="provided"),
+          thickness=ThicknessResult(value=1.0058e-3, method="provided by user"),
           config=ExtractionConfig(optimize=OptimizeConfig(n_bounds=(1.4, 1.7))),
       )
     return data

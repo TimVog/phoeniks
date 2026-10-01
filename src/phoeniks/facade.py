@@ -36,7 +36,7 @@ def _apply_bandwidth(data: THzData, cfg: ExtractionConfig) -> None:
 
 def _set_thickness(data: THzData, thickness: float | str | None, cfg: ExtractionConfig) -> THzData:
     if isinstance(thickness, (int, float)) and not isinstance(thickness, bool):
-        return replace(data, thickness=ThicknessResult(value=float(thickness), method="provided"))
+        return replace(data, thickness=ThicknessResult(value=float(thickness), method="provided by user"))
     elif thickness == "auto":
         return extract_thickness(data, method=cfg.thickness.method)
     else:

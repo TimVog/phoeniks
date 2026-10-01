@@ -68,7 +68,7 @@ def test_facade_equals_manual_pipeline():
     d = window(d, auto_detect=True, t_rolloff=cfg.window.t_rolloff)
     d = calculate_fft(d)
     d.windowed.freq_range = (cfg.bandwidth.freq_low_floor, d.windowed.freq_range[1])
-    d.thickness = ThicknessResult(value=1.518e-3, method="provided")
+    d.thickness = ThicknessResult(value=1.518e-3, method="provided by user")
     d = get_initial_refractive_index(d)
     d = optimize_refractive_index(d, config=OptimizationConfig(
         n_bounds=cfg.optimize.n_bounds, k_bounds=cfg.optimize.k_bounds))
