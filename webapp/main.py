@@ -34,7 +34,7 @@ import work
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pipeline import config_from, echo_stage, preprocess_stage
+from pipeline import config_from, echo_stage, prepare_spectrum, preprocess_stage
 from pydantic import BaseModel, Field
 
 from phoeniks.config import EchoConfig, ExtractionConfig
@@ -110,7 +110,7 @@ class SignalRequest(BaseModel):
 class ExtractRequest(SignalRequest):
     """The earlier steps' knobs plus the last step's own."""
     # Where the thickness in force came from, for the result file. None outside the screen.
-    thickness_origin: Literal["typed", "sample file header", "spectrum"] | None = None
+    thickness_origin: Literal["entered", "sample file header", "spectrum"] | None = None
 
 
 class SaveRequest(BaseModel):
@@ -269,11 +269,14 @@ def loaded(request: SignalRequest) -> dict:
 
 @app.post("/api/bounds")
 def bounds(request: SignalRequest) -> dict:
-    """Entering the extraction step: the bounds against the echo's index, before any fit."""
+    """Entering the extraction step: the bounds against the echo's index, before any fit, and
+    the band the fit will cover, so the empty plot already has its frequency axis."""
     with _reported():
         data = copy.deepcopy(_signal_stage(request))
         data.config = config_from(request.model_dump())
-        return {"readings": readings.as_dicts(readings.bounds_readings(data))}
+        low, high = prepare_spectrum(copy.deepcopy(data), data.config).windowed.freq_range
+        return {"readings": readings.as_dicts(readings.bounds_readings(data)),
+                "band_thz": [low / 1e12, high / 1e12]}
 
 
 @app.post("/api/raw_spectra")

@@ -107,8 +107,11 @@ def result_file(data, params: dict, header: dict) -> str:
     # float(), because the repr of a NumPy scalar is np.float64(...), not a number
     start, end = (float(t) for t in override or (data.echoes.window_start_suggestion,
                                                   data.echoes.window_end_suggestion))
-    # Beside thickness_method, which to_csv writes just before these lines
-    extra = {"thickness_source": params.get("thickness_origin") or "typed"} | header
+    # thickness_method, which to_csv writes just before these lines, says provided by user or
+    # names the algorithm. Only a provided value needs its source beside it, entered or read
+    # from the sample file's header: an algorithm already says where its value came from.
+    origin = params.get("thickness_origin") or "entered"
+    extra = ({"thickness_source": origin} if origin != "spectrum" else {}) | header
     extra |= {
         "max_frequency": f"{params.get('max_frequency_thz', 30.0)!r} THz",
         "echo_n_range": f"{params.get('echo_n_min', 1.3)!r} to {params.get('echo_n_max', 8.0)!r}",

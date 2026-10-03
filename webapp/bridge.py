@@ -1,12 +1,14 @@
 """What the page may ask the operating system for, and nothing else.
 
-An open dialog, a save dialog and a folder picker for the session folder. A manual window
-waits on there being a manual to open.
+An open dialog, a save dialog, a folder picker for the session folder, and the file manager
+showing a saved session. A manual window waits on there being a manual to open.
 """
 
 from __future__ import annotations
 
 import base64
+import subprocess
+import sys
 from pathlib import Path
 
 
@@ -64,3 +66,28 @@ class Bridge:
         target = Path(chosen if isinstance(chosen, str) else chosen[0])
         target.write_text(text, encoding="utf-8")
         return target.name
+
+    def reveal(self, folder: str, file: str) -> bool:
+        """The file manager opened on a saved session, its zip selected.
+
+        folder is the one the session was saved into, or the zip itself, and file the zip's
+        name. Only an existing zip is shown. False when there is none to show.
+        """
+        target = Path(folder)
+        archive = target if target.suffix.lower() == ".zip" else target / file
+        if archive.suffix.lower() != ".zip" or not archive.is_file():
+            return False
+        subprocess.Popen(reveal_command(archive, sys.platform))
+        return True
+
+
+def reveal_command(path: Path, platform: str) -> list[str]:
+    """The command that shows path in the platform's file manager, selected where it can be.
+
+    Linux has no common way to select a file, so its file manager opens the folder.
+    """
+    if platform == "darwin":
+        return ["open", "-R", str(path)]
+    if platform.startswith("win"):
+        return ["explorer", f"/select,{path}"]
+    return ["xdg-open", str(path.parent)]

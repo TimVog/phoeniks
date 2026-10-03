@@ -172,6 +172,8 @@ main.folded { grid-template-columns: 3.4rem minmax(0, 1fr); }
 }
 .reading[data-jump] { cursor: pointer; }
 .reading[data-jump]:hover { background: var(--bg); }
+/* Between the checks of one step and the next, so the column reads by step without headings */
+.readings li.step-divider { display: block; height: 0; margin: 0.35rem 0.35rem; border-top: 1px solid var(--line); }
 
 /* The manual mark.
  *
@@ -432,7 +434,9 @@ body.resizing { cursor: row-resize; user-select: none; }
 }
 .console-head button { padding: 0.18rem 0.55rem; font-size: 0.82rem; }
 #log {
-  margin: 0; padding: 0.55rem 1.5rem; overflow: auto; min-height: 0;
+  /* The gap above and below is margin, outside the scrolling box, so the box is whole lines
+     and a scrolled log never shows half a line in its padding. */
+  margin: 0.55rem 0; padding: 0 1.5rem; overflow: auto; min-height: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.82rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
 }
@@ -839,3 +843,8 @@ code {
   padding: 0.05em 0.3em; border: 1px solid var(--line); border-radius: 3px;
   background: var(--bg);
 }
+
+/* What a step found, in its own pane beside its fields: the same rows as the checks column,
+   never buttons, every value in full. */
+.step-values { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.step-values .reading { cursor: default; }

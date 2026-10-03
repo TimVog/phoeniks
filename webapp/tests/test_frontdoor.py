@@ -30,6 +30,7 @@ HERE = Path(__file__).resolve().parent
 WEBAPP = HERE.parent
 sys.path.insert(0, str(WEBAPP))
 
+import bridge  # noqa: E402
 import jobs  # noqa: E402
 import main  # noqa: E402
 import work  # noqa: E402
@@ -446,6 +447,14 @@ def test_a_job_streams_every_frequency_it_solves():
         assert partial["alpha"][i] == pytest.approx(final["alpha"][j], rel=1e-4, abs=1e-4)
     # The log keeps its named stages only, not a line per batch of frequencies
     assert sum("optimizing" in line for line in job["log"]) == 1
+
+
+def test_entering_the_extraction_step_sends_the_band_the_fit_covers():
+    """The empty plot is drawn over the band before the fit, so its axis must be the run's."""
+    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
+    ahead = main.bounds(main.SignalRequest(**measurement(), n_min=1.4, n_max=1.7))["band_thz"]
+    job = wait_for_job(main.submit_job(request)["id"])
+    assert ahead == job["latest"]["band_thz"]
 
 
 def test_an_optimizer_that_returns_nan_breaks_neither_the_live_plot_nor_the_result(
@@ -1077,7 +1086,7 @@ def test_the_result_file_says_where_everything_came_from(coc_result):
     # Unrounded: the header carries the spectrum's own value, not the field's four decimals
     assert text.length(header["thickness"]) * 1e3 == spectrum_mm
     assert header["thickness_method"] == "quasi_space"
-    assert header["thickness_source"] == "spectrum"
+    assert "thickness_source" not in header, "the algorithm already says where it came from"
     for role in ("reference", "sample"):
         assert header[f"{role}_sha256"] == specs[role]["sha256"]
         assert header[f"{role}_time_unit"] == "s, from the file"
@@ -1086,16 +1095,19 @@ def test_the_result_file_says_where_everything_came_from(coc_result):
     # A plain number and its unit, which a NumPy scalar's repr would not be
     assert float(header["window_start"].removesuffix(" s")) < float(
         header["window_end"].removesuffix(" s"))
-    assert list(header).index("thickness_source") == list(header).index("thickness_method") + 1
     assert [c.name for c in result.columns] == ["frequency", "n", "k", "alpha"]
 
 
-def test_a_typed_thickness_is_provided_by_the_user():
+def test_a_provided_thickness_says_where_it_came_from():
+    """Entered or read from the file header, right beside the method that says provided."""
     from phoeniks.io import text
-    request = main.ExtractRequest(**measurement(), thickness_mm=1.518, thickness_origin="typed")
-    header = text.loads(main.extract(request)["csv"], "nkalpha.csv").header
-    assert header["thickness_method"] == "provided by user"
-    assert header["thickness_source"] == "typed"
+    for origin in ("entered", "sample file header"):
+        request = main.ExtractRequest(**measurement(), thickness_mm=1.518, thickness_origin=origin)
+        header = text.loads(main.extract(request)["csv"], "nkalpha.csv").header
+        assert header["thickness_method"] == "provided by user"
+        assert header["thickness_source"] == origin
+        keys = list(header)
+        assert keys.index("thickness_source") == keys.index("thickness_method") + 1
 
 
 def save_request(folder, name, specs, csv) -> main.SaveRequest:
@@ -1199,7 +1211,8 @@ def test_back_never_sits_where_a_forward_action_appears():
     foot = foot[:foot.index("</div>")]
     order = re.findall(r'<button type="button" id="([^"]+)"', foot)
     assert order[0] == "prev"
-    assert set(order[1:]) == {"stop", "run", "compute", "next", "choose-folder", "save"}
+    assert set(order[1:]) == {"stop", "run", "compute", "next", "choose-folder", "save",
+                              "reveal"}
 
 
 def test_every_animation_the_stylesheet_names_is_defined():
@@ -1207,3 +1220,27 @@ def test_every_animation_the_stylesheet_names_is_defined():
     used = set(re.findall(r"animation:\s*([a-z-]+)\s", STYLE)) - {"none"}
     defined = set(re.findall(r"@keyframes\s+([a-z-]+)", STYLE))
     assert used <= defined, f"animations without keyframes: {sorted(used - defined)}"
+
+
+def test_no_label_sits_inside_a_name_column():
+    """Every label is laid out as a four column form row, so one inside a row's name column
+    squeezes its text into a sliver, one letter per line."""
+    names = re.findall(r'<span class="name">(.*?)</span>', INDEX, flags=re.S)
+    assert not [n for n in names if "<label" in n and "for=" in n and "<input" not in n]
+
+
+def test_a_saved_session_is_shown_selected_in_the_file_manager(tmp_path, monkeypatch):
+    """Open folder: the zip selected on macOS and Windows, its folder on Linux, and
+    nothing started for a zip that is not there."""
+    archive = tmp_path / "coc.zip"
+    assert bridge.reveal_command(archive, "darwin") == ["open", "-R", str(archive)]
+    assert bridge.reveal_command(archive, "win32") == ["explorer", f"/select,{archive}"]
+    assert bridge.reveal_command(archive, "linux") == ["xdg-open", str(tmp_path)]
+
+    started = []
+    monkeypatch.setattr(bridge.subprocess, "Popen", started.append)
+    assert bridge.Bridge().reveal(str(tmp_path), "coc.zip") is False
+    archive.write_bytes(b"")
+    assert bridge.Bridge().reveal(str(tmp_path), "coc.zip") is True
+    assert bridge.Bridge().reveal(str(archive), "coc.zip") is True, "the zip itself was chosen"
+    assert len(started) == 2 and all(str(archive) in " ".join(c) for c in started)

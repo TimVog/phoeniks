@@ -80,6 +80,8 @@ const sandbox = {
     createElement: function (tag) {
       return {
         tag: tag, children: [], className: "", textContent: "", handlers: {},
+        dataset: {}, attributes: {},
+        setAttribute: function (name, value) { this.attributes[name] = value; },
         append: function () { this.children.push.apply(this.children, arguments); },
         addEventListener: function (event, fn) { this.handlers[event] = fn; },
       };
@@ -232,6 +234,8 @@ const drawnBefore = drawn.length;
 api.previewWindow([win[0] - 4, win[1] + 4], signalPlot.t_rolloff_ps);
 check(drawn.length === drawnBefore + 1, "moving the window did not redraw on its own");
 const moved = drawn[drawn.length - 1];
+check(moved.layout.uirevision !== undefined && moved.layout.uirevision === echoCall.layout.uirevision,
+      "moving the window must keep the zoom: the same uirevision as the plot before");
 check(named(moved, "suggested window"),
       "an overridden window has to keep the suggestion drawn beside it");
 
@@ -377,23 +381,42 @@ list.append = function () { this.children.push.apply(this.children, arguments); 
 function drawnClasses() {
   list.children = [];
   api.drawChecks();
-  return list.children.map(function (item) { return item.children[0].className; });
+  return list.children.map(function (item) {
+    return item.className === "step-divider" ? "|" : item.children[0].className;
+  });
 }
+// The column holds the current step's checks, never its values, which go to the step's pane
+api.goTo("signal");
 api.readings.signal = payloads.signal.readings;
 api.readings.window = []; api.readings.thickness = []; api.readings.extract = [];
+const checksOnly = payloads.signal.readings.filter(function (r) { return r.kind !== "value"; });
+check(checksOnly.length < payloads.signal.readings.length,
+      "the echo step reports values as well as checks");
 const fromServer = drawnClasses();
-check(fromServer.length === payloads.signal.readings.length, "not every reading was drawn");
-payloads.signal.readings.forEach(function (r, i) {
+check(fromServer.length === checksOnly.length, "the column must hold the step's checks only");
+checksOnly.forEach(function (r, i) {
   if (r.state === "ok") {
     check(fromServer[i] === "reading", "an ok reading was drawn as " + JSON.stringify(fromServer[i]));
   }
 });
-api.readings.signal = ["ok", "warn", "bad", "unknown"].map(function (state) {
-  return { label: state, value: "", state: state, field: null };
+const states = ["ok", "warn", "bad", "unknown"].map(function (state) {
+  return { label: state, value: "", state: state, field: null, kind: "check" };
 });
+api.readings.signal = states;
 check(JSON.stringify(drawnClasses()) ===
       JSON.stringify(["reading", "reading warn", "reading error", "reading absent"]),
       "states map to the wrong classes: " + JSON.stringify(drawnClasses()));
+// Another step's checks stay, every one of them, after a line that marks the step change
+api.readings.preprocess = [{ label: "p", value: "", state: "ok", field: null, kind: "check" }];
+api.goTo("preprocess");
+check(JSON.stringify(drawnClasses()) ===
+      JSON.stringify(["reading", "|", "reading", "reading warn", "reading error", "reading absent"]),
+      "checks from other steps must stay, divided by step: " + JSON.stringify(drawnClasses()));
+check(list.children.every(function (item) {
+  return item.className === "step-divider" || typeof item.children[0].handlers.click === "function";
+}), "every check in the column must lead somewhere when clicked");
+api.readings.preprocess = [];
+api.readings.signal = [];
 
 // A saved run carries its own part of the log: the build line, how the pair was loaded,
 // and what happened since the last save. Two saves share nothing else, and a cut says so.

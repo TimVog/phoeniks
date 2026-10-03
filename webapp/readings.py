@@ -68,6 +68,12 @@ class Reading:
     field : str | None
         The single input this reading names, for the interface to jump to. None when
         the reading is informational and there is nothing to go and change.
+    short : str
+        The value as the checks column shows it, one number where value has several. The
+        full value goes on hover. Empty when value is already short.
+    kind : str
+        "check", a verdict against a threshold, listed in the checks column, or "value", what
+        a step found, shown in that step's own pane.
     """
     id: str
     label: str
@@ -75,6 +81,8 @@ class Reading:
     state: str
     worse: str
     field: str | None = None
+    short: str = ""
+    kind: str = "check"
 
 
 def length(metres: float) -> str:
@@ -100,7 +108,7 @@ def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
 
     if dt > measured * (1 + 1e-6):
         sampling = Reading(
-            id="preprocess.sampling",
+            id="preprocess.sampling", kind="value",
             label="Sampling",
             value=f"{measured * 1e15:.1f} fs measured, low-pass at {max_frequency / 1e12:g} THz "
                   f"and resampled to {dt * 1e15:.1f} fs",
@@ -109,7 +117,7 @@ def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
         )
     else:
         sampling = Reading(
-            id="preprocess.sampling",
+            id="preprocess.sampling", kind="value",
             label="Sampling",
             value=f"{dt * 1e15:.1f} fs, resolves up to {1 / (2 * dt) / 1e12:.1f} THz, "
                   "kept as measured",
@@ -132,7 +140,7 @@ def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
         value = ", ".join([f"interpolated onto one grid, {span}", *filled])
         state = "warn" if filled else "ok"
     grid_reading = Reading(
-        id="preprocess.grid",
+        id="preprocess.grid", kind="value",
         label="Common time grid",
         value=value,
         state=state,
@@ -175,6 +183,7 @@ def signal_readings(data: THzData) -> list[Reading]:
             id="echo.separation",
             label="Echo separation",
             value=f"{spacing * 1e12:.2f} ps ({widths:.1f} pulse widths)",
+            short=f"{widths:.1f} pulse widths",
             state="ok" if widths >= ECHO_SEPARATION_WARN else "warn",
             worse="echoes moving closer to the main pulse",
             field="echo_n_min",
@@ -184,7 +193,7 @@ def signal_readings(data: THzData) -> list[Reading]:
         # A value, not a verdict: the echo is only searched where the echo step's index
         # range puts it, so the index it implies always lies inside that range.
         out.append(Reading(
-            id="echo.index",
+            id="echo.index", kind="value",
             label="Index implied by echo timing",
             value=f"n = {echoes.n:.3f}",
             state="ok",
@@ -194,7 +203,7 @@ def signal_readings(data: THzData) -> list[Reading]:
         # A rough estimate, which the thickness step compares the other estimates against.
         if echoes.d is not None and echoes.alpha is not None:
             out.append(Reading(
-                id="echo.estimate",
+                id="echo.estimate", kind="value",
                 label="Thickness and absorption from the first echo",
                 value=f"d = {length(echoes.d)}, α = {echoes.alpha / 100:.2f} cm⁻¹",  # noqa: RUF001
                 state="ok",
@@ -202,7 +211,7 @@ def signal_readings(data: THzData) -> list[Reading]:
             ))
     else:
         out.append(Reading(
-            id="echo.index",
+            id="echo.index", kind="value",
             label="Index implied by echo timing",
             value="not available without a resolved echo",
             state="unknown",
@@ -228,6 +237,7 @@ def bounds_readings(data: THzData) -> list[Reading]:
         id="extract.bounds",
         label="Echo index within the bounds",
         value=f"n = {n:.3f}, {'inside' if inside else 'outside'}",
+        short="inside" if inside else "outside",
         state="ok" if inside else "bad",
         worse="the index from the echo leaving the optimizer bounds",
         field="n_min",
@@ -246,6 +256,7 @@ def extraction_readings(data: THzData) -> list[Reading]:
         id="band.extent",
         label="Usable band",
         value=f"{lo / 1e12:.2f} to {hi / 1e12:.2f} THz ({width_thz:.2f} THz wide)",
+        short=f"{lo / 1e12:.2f} to {hi / 1e12:.2f} THz",
         state="ok" if width_thz >= BAND_WIDTH_WARN_THZ else "bad",
         worse="a narrower band surviving detection",
         field="freq_low_floor_thz",
@@ -267,6 +278,7 @@ def extraction_readings(data: THzData) -> list[Reading]:
         label="Optimizer converged",
         value="at every frequency" if not missing
         else f"not at {missing} of {n_band.size} frequencies, left as gaps",
+        short="everywhere" if not missing else f"{missing} of {n_band.size} without",
         state=state,
         worse="more frequencies without a solution",
         field=None,
@@ -374,6 +386,7 @@ def window_readings(data: THzData,
         label="Main pulse inside the window",
         value=("fully covered" if worst <= 0 else
                f"{worst:.2f} pulse widths into the {'leading' if into_left >= into_right else 'trailing'} edge"),
+        short="covered" if worst <= 0 else f"{worst:.2f} pulse widths into it",
         state=state,
         worse="an edge moving further into the main pulse",
         field="window_start_ps" if into_left >= into_right else "window_end_ps",
@@ -386,6 +399,7 @@ def window_readings(data: THzData,
             id="window.echoes",
             label="Echoes inside the window",
             value=f"{inside} of {len(echo_times)} detected",
+            short=f"{inside} of {len(echo_times)}",
             state="ok" if inside == len(echo_times) else "warn",
             worse="echoes falling outside while the model still expects them",
             field="window_end_ps",
@@ -416,6 +430,7 @@ def window_readings(data: THzData,
         id="window.rolloff",
         label="Room for the roll-off",
         value=f"{left * 1e12:.1f} ps before the trace, {right * 1e12:.1f} ps after",
+        short=f"{binding * 1e12:.1f} ps to spare",
         state=state,
         worse="a longer roll-off or an edge closer to the ends of the trace",
         field="t_rolloff_ps" if binding < 0 else "window_start_ps",
@@ -447,7 +462,7 @@ def thickness_readings(estimates: dict[str, float | None], live_m: float | None,
         pass
     elif spectrum is None:
         out.append(Reading(
-            id="thickness.spectrum",
+            id="thickness.spectrum", kind="value",
             label="Thickness from the spectrum",
             value="no Fabry-Perot peak found",
             state="warn",
@@ -456,7 +471,7 @@ def thickness_readings(estimates: dict[str, float | None], live_m: float | None,
         ))
     else:
         out.append(Reading(
-            id="thickness.spectrum",
+            id="thickness.spectrum", kind="value",
             label="Thickness from the spectrum",
             value=length(spectrum),
             state="ok",
@@ -479,6 +494,7 @@ def thickness_readings(estimates: dict[str, float | None], live_m: float | None,
             id="thickness.spread",
             label="Estimates of the thickness",
             value=f"{detail} ({_pct(spread)} apart)",
+            short=f"{_pct(spread)} apart, {' and '.join(sorted(known))}",
             state=state,
             worse="the estimates drifting further apart",
             field="thickness_mm",

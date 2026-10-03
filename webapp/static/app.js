@@ -71,7 +71,7 @@ function form() {
     // The thickness in force, null while there is none, and where it came from.
     thickness_mm: thicknessInForce(),
     thickness_origin: thicknessInForce() === null ? null
-      : source() === "spectrum" ? "spectrum" : enteredFromHeader ? "sample file header" : "typed",
+      : source() === "spectrum" ? "spectrum" : enteredFromHeader ? "sample file header" : "entered",
     entered_mm: enteredMm(),
     spectrum_mm: computedMm,
     compute_spectrum: false,
@@ -126,8 +126,15 @@ function axis(colors, extra) {
   }, extra || {});
 }
 
-function base(colors) {
+// What a zoom belongs to. Plotly keeps a zoom across redraws while uirevision stays the
+// same, so it changes only when the traces themselves do: other files, another grid, a new
+// run. Moving the window, the theme or an echo field redraws without losing the zoom.
+let tracesRevision = 0;
+let runRevision = 0;
+
+function base(colors, revision) {
   return {
+    uirevision: revision,
     font: { family: "system-ui, sans-serif", size: 12, color: colors.ink },
     // The paper transparent, so the pane behind it decides. The plot area the page's own
     // ground, not transparent: Plotly outlines the hover spike line in the plot and paper
@@ -273,13 +280,15 @@ function timePlot(p, windowPs, rolloffPs) {
     { x: p.sample_time_ps || p.time_ps, y: p.sample, name: "sample", mode: "lines",
       line: { color: c.accent, width: 1.4 } },
   ];
-  Plotly.react($("time-plot"), traces, Object.assign(base(c), {
+  const kind = p.reference_time_ps ? "loaded" : "traces";
+  Plotly.react($("time-plot"), traces, Object.assign(base(c, `${kind} ${tracesRevision}`), {
     margin: { l: 60, r: 15, t: 28, b: 60 },
-    xaxis: axis(c, { title: { text: "Light time (ps)" } }),
-    yaxis: axis(c, { title: { text: "Signal (V)" } }),
+    xaxis: axis(c, { title: { text: "Light time (ps)" },
+                     unifiedhovertitle: { text: "%{x:.3f} ps" } }),
+    yaxis: axis(c, { title: { text: "Amplitude (a.u.)" } }),
     legend: { orientation: "h", y: 1.1, x: 0 },
     shapes: [],
-    hovermode: "closest",
+    hovermode: "x unified",
     dragmode: "zoom",
   }), CONFIG);
 }
@@ -348,12 +357,12 @@ function echoPlot(p, windowPs, rolloffPs, c) {
   // A legend sits just above the pane it names
   const legendAbove = (top) => ({ orientation: "h", x: 0, y: top + 0.005, yanchor: "bottom",
                                   font: { size: 11 }, bgcolor: "rgba(0,0,0,0)" });
-  Plotly.react($("time-plot"), traces, Object.assign(base(c), {
+  Plotly.react($("time-plot"), traces, Object.assign(base(c, `echo ${tracesRevision}`), {
     margin: { l: 70, r: windowPs ? 55 : 15, t: 8, b: 60 },
     xaxis: axis(c, { title: { text: "Light time (ps)" }, anchor: "y3" }),
-    yaxis: pane([0.68, PANES_TOP], "Residual (V)", { type: "log", exponentformat: "power" }),
-    yaxis2: pane([0.35, 0.6], "Sample (V)"),
-    yaxis3: pane([0, 0.27], "Reference (V)"),
+    yaxis: pane([0.68, PANES_TOP], "Residual (a.u.)", { type: "log", exponentformat: "power" }),
+    yaxis2: pane([0.35, 0.6], "Sample (a.u.)"),
+    yaxis3: pane([0, 0.27], "Reference (a.u.)"),
     yaxis4: windowAxis("y2"),
     yaxis5: windowAxis("y3"),
     legend: legendAbove(PANES_TOP),
@@ -375,6 +384,7 @@ function rawSpectrumPlot(p, fmax) {
   const roles = [["reference", c.ink, 1.1], ["sample", c.accent, 1.3]];
   const traces = roles.map(([role, color, width]) => ({
     x: p[role].freq_thz, y: p[role].db, mode: "lines", line: { color, width },
+    hovertemplate: "%{y:.1f} dB",
     name: p[role].interpolated ? `${role}, uneven steps, spline onto its smallest` : role,
   }));
   const nyquist = Math.max(p.reference.nyquist_thz, p.sample.nyquist_thz);
@@ -384,9 +394,10 @@ function rawSpectrumPlot(p, fmax) {
   ];
   if (nyquist > fmax) shapes.push(band(fmax, nyquist, tint(c.bad, 0.14), "filtered out"));
   $("raw-spectrum-plot").hidden = false;
-  Plotly.react($("raw-spectrum-plot"), traces, Object.assign(base(c), {
+  Plotly.react($("raw-spectrum-plot"), traces, Object.assign(base(c, `raw ${tracesRevision}`), {
     margin: { l: 70, r: 15, t: 28, b: 60 },
-    xaxis: axis(c, { title: { text: "Frequency (THz)" }, range: [0, Math.max(nyquist, fmax)] }),
+    xaxis: axis(c, { title: { text: "Frequency (THz)" }, range: [0, Math.max(nyquist, fmax)],
+                     unifiedhovertitle: { text: "%{x:.3f} THz" } }),
     yaxis: axis(c, { title: { text: "Amplitude (dB)" } }),
     legend: { orientation: "h", y: 1.1, x: 0 },
     shapes,
@@ -409,21 +420,23 @@ function spectrumPlot(p) {
   // Unhide before drawing, so the first draw already knows how much room it has.
   $("spectrum-plot").hidden = false;
   const c = theme();
-  const empty = { freq_thz: [], n: [], alpha: [], band_thz: undefined };
+  const empty = { freq_thz: [], n: [], alpha: [], band_thz: extractBand };
   const q = p || empty;
   const title = (text, yref) => ({ text, xref: "paper", x: 0, xanchor: "left", yref, y: 1,
                                    yanchor: "bottom", yshift: 4, showarrow: false,
                                    font: { color: c.ink, size: 13 } });
   Plotly.react($("spectrum-plot"), [
-    { x: q.freq_thz, y: q.n, name: "n", mode: "lines", line: { color: c.accent, width: 1.4 } },
+    { x: q.freq_thz, y: q.n, name: "n", mode: "lines", line: { color: c.accent, width: 1.4 },
+      hovertemplate: "%{y:.4f}" },
     { x: q.freq_thz, y: q.alpha, name: "α", mode: "lines", yaxis: "y2",
-      line: { color: c.warn, width: 1.4 } },
-  ], Object.assign(base(c), {
+      line: { color: c.warn, width: 1.4 }, hovertemplate: "%{y:.2f} cm<sup>-1</sup>" },
+  ], Object.assign(base(c, `run ${runRevision}`), {
     margin: { l: 60, r: 15, t: 30, b: 60 },
     // Both panes on one frequency axis, drawn once under the lower pane, so zooming one
     // zooms the other and no tick labels sit between them.
     grid: { rows: 2, columns: 1, pattern: "coupled", roworder: "top to bottom", ygap: 0.16 },
-    xaxis: axis(c, { title: { text: "Frequency (THz)" }, range: q.band_thz }),
+    xaxis: axis(c, { title: { text: "Frequency (THz)" }, range: q.band_thz,
+                     unifiedhovertitle: { text: "%{x:.3f} THz" } }),
     yaxis: axis(c, { title: { text: "n" } }),
     yaxis2: axis(c, { title: { text: "α (cm<sup>-1</sup>)" } }),
     annotations: [title("Refractive index", "y domain"), title("Absorption", "y2 domain")],
@@ -482,49 +495,83 @@ function toggleTheme() {
   redrawForTheme();
 }
 
-// The readings of every step that has run, in the rail at once, so choosing a step can never
-// close over a problem. A step that has not run has none: what was not checked is not
-// listed. A reading that is not "ok" is a button, and the button is the remedy: it goes to
-// the step, focuses the field the reading names and pulses it.
+// The readings of the steps that have run. A reading is a
+// check, a verdict against a threshold, or a value, what a step found. The checks column
+// holds every check that has run, in step order, one short value each with the rest on hover,
+// and a line between the steps. Values go to their step's own pane. Every row is a button: one
+// that names a field goes there, focuses it and pulses it, the others go to their step.
 const readings = { load: [], preprocess: [], signal: [], window: [], thickness: [], extract: [],
                    save: [] };
 const STEP_OF_FIELD = {};
 
+function readingRow(r, short, clickable) {
+  const row = document.createElement(clickable ? "button" : "div");
+  if (clickable) {
+    row.type = "button";
+    row.dataset.jump = "";
+  }
+  row.className = `reading ${STATE_CLASS[r.state] ?? "absent"}`.trim();
+  row.title = [r.value, r.worse ? `worse with ${r.worse}` : ""].filter(Boolean).join("\n");
+  const mark = document.createElement("span");
+  mark.className = "mark";
+  mark.textContent = MARKS[r.state] || MARKS.unknown;
+  const body = document.createElement("span");
+  body.className = "what2";
+  const label = document.createElement("span");
+  label.textContent = r.label;
+  const value = document.createElement("span");
+  value.className = "val";
+  value.textContent = short && r.short ? r.short : r.value;
+  body.append(label, value);
+  row.append(mark, body);
+  return row;
+}
+
 function drawChecks() {
   const list = $("check-list");
   list.textContent = "";
+  let newest = null;
   for (const step of STEPS) {
+    let first = true;
     for (const r of readings[step]) {
+      if (r.field) STEP_OF_FIELD[r.field] = step;
+      if (r.kind === "value") continue;
+      if (first && list.children.length) {
+        const line = document.createElement("li");
+        line.className = "step-divider";
+        line.setAttribute("aria-hidden", "true");
+        list.append(line);
+      }
+      first = false;
+      const row = readingRow(r, true, true);
+      row.addEventListener("click", () => (r.field ? goToField(r.field, r.state) : goTo(step)));
       const item = document.createElement("li");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = `reading ${STATE_CLASS[r.state] ?? "absent"}`.trim();
-      if (r.worse) button.title = `Worse with ${r.worse}`;
-      button.disabled = !r.field;
-      if (r.field) {
-        STEP_OF_FIELD[r.field] = step;
-        button.addEventListener("click", () => goToField(r.field, r.state));
-      }
-      const mark = document.createElement("span");
-      mark.className = "mark";
-      mark.textContent = MARKS[r.state] || MARKS.unknown;
-      const body = document.createElement("span");
-      body.className = "what2";
-      const label = document.createElement("span");
-      label.textContent = r.label;
-      const value = document.createElement("span");
-      value.className = "val";
-      value.textContent = r.value;
-      body.append(label, value);
-      if (r.worse && (r.state === "warn" || r.state === "bad")) {
-        const worse = document.createElement("span");
-        worse.className = "worse";
-        worse.textContent = `worse with ${r.worse}`;
-        body.append(worse);
-      }
-      button.append(mark, body);
-      item.append(button);
+      item.append(row);
       list.append(item);
+      if (step === current) newest = item;
+    }
+  }
+  showInRail(newest);
+  drawValues();
+}
+
+// The current step's last check, scrolled up into a rail too short to hold the column
+function showInRail(item) {
+  const box = document.querySelector(".readings");
+  if (!box || !item) return;
+  const below = item.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+  if (below > 0) box.scrollTop += below + parseFloat(getComputedStyle(box).paddingBottom);
+}
+
+// What a step found, in its own pane, as a short list under its fields
+function drawValues() {
+  for (const box of document.querySelectorAll("[data-values]")) {
+    box.textContent = "";
+    for (const r of readings[box.dataset.values] || []) {
+      if (r.kind !== "value") continue;
+      const item = document.createElement("li");
+      item.append(readingRow(r, false, false));
+      box.append(item);
     }
   }
 }
@@ -621,6 +668,7 @@ function goTo(step) {
   if (body) body.scrollTop = 0;
   updateRail();
   $("foot-where").textContent = `step ${at + 1} of ${STEPS.length}`;
+  drawChecks();
   drawTime();
   enter(step).then(drawTime);
 }
@@ -653,6 +701,7 @@ function updateRail() {
   // the run button is what to do there.
   $("next").hidden = following === undefined || (current === "extract" && !lastResult);
   $("save").hidden = current !== "save";
+  $("reveal").hidden = current !== "save";
   $("choose-folder").hidden = true;
   if (current === "save") drawSave();
   // Cancel stands in for run while a run is going, as the one thing that can be done then.
@@ -777,6 +826,7 @@ function sayAxis(role) {
 }
 
 function loadChanged() {
+  tracesRevision += 1;
   windowOverridden = false;
   lastLoadedPayload = null;
   lastRawSpectra = null;
@@ -1187,13 +1237,19 @@ async function computeThickness() {
 // Entering the extraction: the optimizer bounds against the echo's index, before any fit.
 // Kept apart from what a run reports, which joins them below.
 let boundsReadings = [];
+// The band the extraction will cover, known on entering its step, before the fit
+let extractBand;
 
 function runBounds() {
   return attempt(async () => {
     boundsReadings = [];
     readings.extract = [];
-    boundsReadings = (await call("POST", "/api/bounds", form())).readings;
+    extractBand = undefined;
+    const answer = await call("POST", "/api/bounds", form());
+    boundsReadings = answer.readings;
+    extractBand = answer.band_thz;
     readings.extract = [...boundsReadings];
+    if (lastSpectrum === null) drawSpectrum();
   });
 }
 
@@ -1233,9 +1289,22 @@ function drawSave() {
   $("save").textContent = done ? "saved" : same ? "save this run" : "save";
   // Until there is a folder, choosing one is the way on, in the footer where save will be
   const onSave = current === "save";
+  // Once saved, the native window offers the zip in the file manager where save stood
+  const shown = Boolean(done) && Boolean(lastResult.savedFile) && hasBridge("reveal");
   $("choose-folder").hidden = !onSave || Boolean(folder);
-  $("save").hidden = !onSave || !folder;
+  $("save").hidden = !onSave || !folder || shown;
+  $("reveal").hidden = !onSave || !shown;
   $("select-folder").style.visibility = folder ? "visible" : "hidden";
+}
+
+function hasBridge(name) {
+  const api = window.pywebview && window.pywebview.api;
+  return Boolean(api && api[name]);
+}
+
+async function reveal() {
+  const shown = await window.pywebview.api.reveal(lastResult.savedFolder, lastResult.savedFile);
+  if (!shown) say(`not shown: ${lastResult.savedFile} is no longer where it was saved`);
 }
 
 async function pickFolder() {
@@ -1261,6 +1330,7 @@ async function save() {
       result: lastResult.csv, log: runLog(lines, logMarks),
     });
     lastResult.savedAs = `${out.session}/runs/${out.run}`;
+    Object.assign(lastResult, { savedFolder: folder, savedFile: out.file });
     logMarks.savedRuns.push(lastResult.savedAs);
     savedSession = { folder, name };
     try { localStorage.setItem(FOLDER_KEY, folder); } catch { /* remembered or not */ }
@@ -1304,6 +1374,7 @@ function liveSpectrum(partial, band) {
 
 async function run() {
   running = true;
+  runRevision += 1;
   updateRail();
   clearFailure();
   try {
@@ -1372,7 +1443,7 @@ function mountGrip() {
   const floor = () => {
     const style = getComputedStyle(logBox);
     const line = parseFloat(style.lineHeight) || 20;
-    const pad = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    const pad = parseFloat(style.marginTop) + parseFloat(style.marginBottom);
     return LOG_LINES * line + pad + head.offsetHeight;
   };
   const apply = (height) => {
@@ -1437,6 +1508,7 @@ function mount() {
   mountLoad();
   // Each field belongs to one step.
   $("max_frequency_thz").addEventListener("input", () => {
+    tracesRevision += 1;
     drawRawSpectrum();
     changed("preprocess");
   });
@@ -1457,6 +1529,7 @@ function mount() {
   $("select-folder").addEventListener("click", pickFolder);
   $("choose-folder").addEventListener("click", pickFolder);
   $("save").addEventListener("click", save);
+  $("reveal").addEventListener("click", reveal);
   $("save-folder").addEventListener("input", drawSave);
   $("save-name").addEventListener("input", () => {
     nameFrom = "user";
