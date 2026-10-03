@@ -482,6 +482,7 @@ def test_an_optimizer_that_returns_nan_breaks_neither_the_live_plot_nor_the_resu
     streamed = [extra.get("extend") for _, extra in messages if extra.get("extend")]
     json.dumps(streamed, allow_nan=False)
     assert any(None in batch["n"] for batch in streamed), "a NaN must arrive as a gap"
+    result.pop("kept")  # stays on the server, as the job runner takes it off
     json.dumps(result, allow_nan=False)
     plot = result["plot"]
     lo, hi = plot["band_thz"]
@@ -490,6 +491,33 @@ def test_an_optimizer_that_returns_nan_breaks_neither_the_live_plot_nor_the_resu
     assert "nan" in result["csv"].lower()
     converged = next(r for r in result["readings"] if r["id"] == "optimize.converged")
     assert converged["state"] == "warn" and "left as gaps" in converged["value"]
+
+
+def test_the_save_step_writes_the_chosen_columns_on_the_chosen_grid():
+    """The finished job keeps its result on the server, so the file can be written with the
+    columns and the grid chosen in the save step. Only the newest job keeps one."""
+    from phoeniks.io import text
+    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
+    first = wait_for_job(main.submit_job(request)["id"])
+    assert "kept" not in first["result"], "what stays on the server must not reach the page"
+    grid = first["result"]["grid"]
+    assert grid["step"] > 1 and grid["adapted_rows"] < grid["full_rows"]
+
+    default = text.loads(main.result_file(main.ResultFileRequest(job=first["id"]))["csv"],
+                         "results.csv")
+    assert [c.name for c in default.columns] == ["frequency", "n", "alpha"]
+    assert len(default.columns[0].values) == grid["adapted_rows"]
+
+    full = text.loads(main.result_file(main.ResultFileRequest(
+        job=first["id"], columns=["k", "alpha"], full_grid=True))["csv"], "results.csv")
+    assert [c.name for c in full.columns] == ["frequency", "n", "alpha", "k"]
+    assert len(full.columns[0].values) == grid["full_rows"]
+
+    second = wait_for_job(main.submit_job(request)["id"])
+    with pytest.raises(main.HTTPException) as refused:
+        main.result_file(main.ResultFileRequest(job=first["id"]))
+    assert refused.value.status_code == 409
+    assert main.result_file(main.ResultFileRequest(job=second["id"]))["csv"]
 
 
 def test_a_live_point_never_carries_nan():
@@ -1081,7 +1109,7 @@ def coc_result() -> tuple[dict, str, float]:
 def test_the_result_file_says_where_everything_came_from(coc_result):
     from phoeniks.io import text
     specs, csv, spectrum_mm = coc_result
-    result = text.loads(csv, "nkalpha.csv")
+    result = text.loads(csv, "results.csv")
     header = result.header
     # Unrounded: the header carries the spectrum's own value, not the field's four decimals
     assert text.length(header["thickness"]) * 1e3 == spectrum_mm
@@ -1095,7 +1123,7 @@ def test_the_result_file_says_where_everything_came_from(coc_result):
     # A plain number and its unit, which a NumPy scalar's repr would not be
     assert float(header["window_start"].removesuffix(" s")) < float(
         header["window_end"].removesuffix(" s"))
-    assert [c.name for c in result.columns] == ["frequency", "n", "k", "alpha"]
+    assert [c.name for c in result.columns] == ["frequency", "n", "alpha"]
 
 
 def test_a_provided_thickness_says_where_it_came_from():
@@ -1103,7 +1131,7 @@ def test_a_provided_thickness_says_where_it_came_from():
     from phoeniks.io import text
     for origin in ("entered", "sample file header"):
         request = main.ExtractRequest(**measurement(), thickness_mm=1.518, thickness_origin=origin)
-        header = text.loads(main.extract(request)["csv"], "nkalpha.csv").header
+        header = text.loads(main.extract(request)["csv"], "results.csv").header
         assert header["thickness_method"] == "provided by user"
         assert header["thickness_source"] == origin
         keys = list(header)
@@ -1131,13 +1159,13 @@ def test_the_first_save_writes_the_zip_and_later_ones_add_runs(coc_result, tmp_p
     for role in ("reference", "sample"):
         original = WEBAPP / "sample_data" / "coc" / f"{role}.csv"
         assert held[f"COC 80/raw/{role}.csv"] == original.read_bytes()
-    assert held["COC 80/runs/run-001/nkalpha.csv"].decode() == csv
+    assert held["COC 80/runs/run-001/results.csv"].decode() == csv
     assert b"a log line" in held["COC 80/runs/run-001/log.txt"]
 
     second = main.save(save_request(tmp_path, "COC 80", specs, csv))
     assert second["run"] == "run-002" and second["new"] is False
     held = zipped(tmp_path / "COC 80.zip")
-    assert "COC 80/runs/run-001/nkalpha.csv" in held, "an added run must keep the ones before"
+    assert "COC 80/runs/run-001/results.csv" in held, "an added run must keep the ones before"
     assert "COC 80/runs/run-002/log.txt" in held
     assert [p.name for p in tmp_path.iterdir()] == ["COC 80.zip"], "no scratch file left behind"
 

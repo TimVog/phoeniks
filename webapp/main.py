@@ -113,6 +113,13 @@ class ExtractRequest(SignalRequest):
     thickness_origin: Literal["entered", "sample file header", "spectrum"] | None = None
 
 
+class ResultFileRequest(BaseModel):
+    """The result file of a finished extraction job, with the columns and grid chosen."""
+    job: str
+    columns: list[Literal["alpha", "k"]] = ["alpha"]
+    full_grid: bool = False
+
+
 class SaveRequest(BaseModel):
     """One run to save: where, under which name, the two traces, the result and the log."""
     folder: str
@@ -350,6 +357,20 @@ def submit_job(request: ExtractRequest) -> dict:
                   f"n in [{request.n_min}, {request.n_max}]"],
     )
     return {"id": job.id}
+
+
+@app.post("/api/result_file")
+def result_file(request: ResultFileRequest) -> dict:
+    """The save step's file: the last extraction written with the columns and grid chosen."""
+    job = RUNNER.get(request.job)
+    if job is None or job.kept is None:
+        raise HTTPException(status_code=409, detail="this result is no longer held. Run the "
+                                                    "extraction again, then save")
+    kept = job.kept
+    with _reported():
+        return {"csv": results.result_file(kept["data"], kept["params"], kept["header"],
+                                           columns=tuple(request.columns),
+                                           full_grid=request.full_grid)}
 
 
 @app.post("/api/save")

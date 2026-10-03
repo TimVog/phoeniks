@@ -61,4 +61,4 @@ def extract(payload: dict[str, Any], report: Any) -> dict[str, Any]:
 
     return results.extraction_result(tuple(payload["traces"]), payload["params"],
                                      report=announce, header=payload.get("header"),
-                                     on_frequency=on_frequency, on_band=on_band)
+                                     on_frequency=on_frequency, on_band=on_band, keep=True)

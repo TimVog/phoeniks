@@ -272,7 +272,7 @@
       <section class="panel" data-panel="save">
         <p class="lede say">Saving writes the session as one zip file: the reference and the
           sample exactly as they arrived in <code>raw/</code>, and each saved run in
-          <code>runs/</code>, with its result <code>nkalpha.csv</code> and the log
+          <code>runs/</code>, with its result <code>results.csv</code> and the log
           <code>log.txt</code>. Later runs of the same traces are added to the same zip. Share
           the zip as it is, an unpacked folder is only a copy of it.</p>
         <!-- Half a column, like every other form. The button to change the folder sits in the
@@ -290,6 +290,21 @@
               </div>
               <label><span class="name">session name</span><span class="var"></span>
                 <input id="save-name" placeholder="sample"><span class="unit"></span></label>
+            </fieldset>
+            <!-- What results.csv holds. Frequency and n are always in it. -->
+            <fieldset class="file-options">
+              <legend>columns</legend>
+              <label class="check"><input type="checkbox" checked disabled> Frequency <i>f</i></label>
+              <label class="check"><input type="checkbox" checked disabled> Refractive index <i>n</i></label>
+              <label class="check"><input type="checkbox" id="save-alpha" checked> Absorption coefficient <i>α</i></label>
+              <label class="check"><input type="checkbox" id="save-k"> Extinction coefficient <i>k</i></label>
+            </fieldset>
+            <fieldset class="file-options grid-options">
+              <legend>frequency grid</legend>
+              <label class="check"><input type="radio" name="save-grid" id="save-grid-adapted"
+                  value="adapted" checked><span>Adapted</span><span class="about" id="grid-adapted"></span></label>
+              <label class="check"><input type="radio" name="save-grid" id="save-grid-full"
+                  value="full"><span>Full</span><span class="about" id="grid-full"></span></label>
             </fieldset>
           </div>
         </div>

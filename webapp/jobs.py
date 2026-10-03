@@ -83,6 +83,9 @@ class Job:
     # kind would make a plot of every curve the optimizer ever tried, which is a picture of
     # the search and not of where it is.
     latest: dict[str, Any] = field(default_factory=dict)
+    # What the result leaves on the server for a later request, never sent to the page: the
+    # "kept" entry of the result. Only the newest finished job of a kind holds one.
+    kept: Any = None
     started: float = field(default_factory=time.monotonic)
     finished: float | None = None
 
@@ -236,7 +239,15 @@ class JobRunner:
                     job.note = message[3]
                     job.say(job.note)
             elif kind == "result":
-                job.result, job.status, job.finished = message[1], "done", time.monotonic()
+                result = dict(message[1])
+                kept = result.pop("kept", None)
+                if kept is not None:
+                    with self._lock:
+                        for other in self._jobs.values():
+                            if other.kind == job.kind:
+                                other.kept = None
+                    job.kept = kept
+                job.result, job.status, job.finished = result, "done", time.monotonic()
                 job.say(f"{job.kind} finished in {_duration(job.elapsed)}")
                 return
             elif kind == "error":

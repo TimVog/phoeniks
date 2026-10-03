@@ -298,11 +298,13 @@ label, .label {
   align-items: center; gap: 0.5rem; margin: 0.36rem 0;
 }
 .name { min-width: 0; overflow-wrap: anywhere; }
-.var { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+/* Symbols in italic, their word subscripts (max, min, r) upright */
+.var { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums;
+       font-style: italic; }
 /* A letter subscript has no glyph of its own in most system faces, so it stays a tag.
    Digits do, and those are used directly: a browser shrinking a full-size digit is
    what reads as hand-made. Given a size and a lift the tag matches them closely. */
-.var sub { font-size: 0.72em; line-height: 0; vertical-align: -0.25em; }
+.var sub { font-size: 0.72em; line-height: 0; vertical-align: -0.25em; font-style: normal; }
 /* **A value the program took, said without moving anything.** The tick is the one the file
    lists use, and the tint is what makes a column of answered rows scannable at a glance
    without reading any of them. Color is the weaker half of the signal on purpose: the shape
@@ -808,7 +810,14 @@ button.small { height: auto; width: auto; padding: 0.1rem 0.5rem; font-size: 0.7
 .paste-box button { align-self: flex-start; }
 /* A checkbox takes none of the sizing meant for a text field. */
 .check { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; }
-.check input[type="checkbox"] { width: auto; height: auto; margin: 0; }
+.check input[type="checkbox"], .check input[type="radio"] {
+  width: auto; height: auto; margin: 0; accent-color: var(--accent);
+}
+/* The save step's file options, one per line */
+.file-options { display: flex; flex-direction: column; gap: 0.3rem; }
+/* Radio, name, then what the grid writes, the descriptions starting on one line */
+.grid-options .check { display: grid; grid-template-columns: auto 4.5rem 1fr; align-items: baseline; }
+.file-options .about { margin: 0; }
 .slot-error { color: var(--bad); margin: 0.5rem 0 0; overflow-wrap: anywhere; }
 .loaded { margin-top: 0.6rem; }
 .file-line { margin: 0 0 0.3rem; }

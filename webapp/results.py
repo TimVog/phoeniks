@@ -62,7 +62,8 @@ def signal_result(traces: tuple, params: dict, data=None) -> dict:
 
 
 def extraction_result(traces: tuple, params: dict, data=None, report=None,
-                      header: dict | None = None, on_frequency=None, on_band=None) -> dict:
+                      header: dict | None = None, on_frequency=None, on_band=None,
+                      keep: bool = False) -> dict:
     """The extraction step: n and alpha at the given thickness, and the file to save.
 
     traces is (reference time, reference, sample time, sample), used when data is not
@@ -72,6 +73,9 @@ def extraction_result(traces: tuple, params: dict, data=None, report=None,
 
     `report` is called with a stage name as the work moves through the pipeline. In
     a request there is nobody to tell, and in the worker it goes down the queue.
+
+    keep adds "kept", what result_file needs to write the file again with other columns or
+    on the full grid. A job holds it on the server, it never reaches the page.
     """
     def announce(stage: str) -> None:
         if report is not None:
@@ -93,15 +97,29 @@ def extraction_result(traces: tuple, params: dict, data=None, report=None,
                             on_band=on_band)
 
     announce("done")
-    return {
+    out = {
         "plot": serialize.extraction_payload(data),
         "csv": result_file(data, params, header or {}),
+        "grid": grid_summary(data),
         "readings": readings_module.as_dicts(readings_module.extraction_readings(data)),
         "elapsed_ms": round(1e3 * (timer.perf_counter() - started), 1),
     }
+    if keep:
+        out["kept"] = {"data": data, "params": params, "header": header or {}}
+    return out
 
 
-def result_file(data, params: dict, header: dict) -> str:
+def grid_summary(data) -> dict:
+    """The two grids the result file can be written on, as the save step offers them."""
+    step, spacing = data.adapted_grid
+    low, high = data.freq_range
+    rows = int(((data.frequency >= low) & (data.frequency <= high)).sum())
+    return {"step": step, "adapted_ghz": spacing / 1e9, "adapted_rows": -(-rows // step),
+            "full_ghz": float(data.frequency[1] - data.frequency[0]) / 1e9, "full_rows": rows}
+
+
+def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("alpha",),
+                full_grid: bool = False) -> str:
     """The result as phoeniks.THzData.to_csv writes it, with what the screen knows added."""
     override = window_override(params)
     # float(), because the repr of a NumPy scalar is np.float64(...), not a number
@@ -126,7 +144,8 @@ def result_file(data, params: dict, header: dict) -> str:
     if params.get("freq_low_floor_thz") is not None:
         extra["band_floor"] = f"{params['freq_low_floor_thz']!r} THz"
     with tempfile.TemporaryDirectory() as folder:
-        path = data.to_csv(Path(folder) / "nkalpha.csv", header_extra=extra)
+        path = data.to_csv(Path(folder) / "results.csv", columns=columns, full_grid=full_grid,
+                           header_extra=extra)
         return path.read_text(encoding="utf-8")
 
 

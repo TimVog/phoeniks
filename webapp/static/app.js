@@ -1083,8 +1083,22 @@ async function call(method, url, body) {
   }
   const response = await fetch(url, options);
   const payload = await response.json();
-  if (!response.ok) throw new Error(payload.detail || response.statusText);
+  if (!response.ok) throw new Error(detailText(payload.detail) || response.statusText);
   return payload;
+}
+
+// The server's refusal as a sentence. A rejected field arrives as a list of objects, one per
+// field, named here by the label it has on screen.
+function detailText(detail) {
+  if (!Array.isArray(detail)) return detail;
+  return detail.map((e) => {
+    const id = e.loc ? e.loc[e.loc.length - 1] : "";
+    const label = document.getElementById(id)?.closest?.("label")?.querySelector?.(".name");
+    const name = label ? label.textContent : String(id).replaceAll("_", " ");
+    const msg = String(e.msg || "");
+    return msg.startsWith("Input should be ") ? `${name} must be ${msg.slice(16)}`
+      : `${name}: ${msg.toLowerCase()}`;
+  }).join(", ");
 }
 
 function fail(message) {
@@ -1284,7 +1298,8 @@ function drawSave() {
   const folder = $("save-folder").value.trim();
   const same = savedSession !== null && savedSession.folder === folder
     && savedSession.name === $("save-name").value;
-  const done = lastResult && lastResult.savedAs;
+  // Another choice of columns or grid is another file, which can be saved as a run of its own
+  const done = lastResult && lastResult.savedAs && lastResult.savedWith === fileChoice();
   $("save").disabled = !lastResult || Boolean(done);
   $("save").textContent = done ? "saved" : same ? "save this run" : "save";
   // Until there is a folder, choosing one is the way on, in the footer where save will be
@@ -1295,6 +1310,37 @@ function drawSave() {
   $("save").hidden = !onSave || !folder || shown;
   $("reveal").hidden = !onSave || !shown;
   $("select-folder").style.visibility = folder ? "visible" : "hidden";
+  drawGrid();
+}
+
+// The columns and the grid chosen for results.csv, the same for every run of a sitting until
+// changed
+function fileOptions() {
+  return { columns: [["alpha", "save-alpha"], ["k", "save-k"]]
+             .filter(([, id]) => $(id).checked).map(([name]) => name),
+           full_grid: $("save-grid-full").checked };
+}
+
+function fileChoice() {
+  return JSON.stringify(fileOptions());
+}
+
+function ordinal(n) {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" })[n % 10] || "th";
+  return `${n}${suffix}`;
+}
+
+// What each grid writes, from the finished run
+function drawGrid() {
+  const g = lastResult && lastResult.grid;
+  if (!g) return;
+  const ghz = (x) => `${Number(x.toPrecision(3))} GHz`;
+  // Numbers only, so markup for the italic variable is safe here
+  $("grid-adapted").innerHTML = `every ${ordinal(g.step)} computed frequency, `
+    + `Δ<i>f</i> = ${ghz(g.adapted_ghz)}, ${g.adapted_rows} rows`;
+  $("grid-full").innerHTML = `all computed frequencies, Δ<i>f</i> = ${ghz(g.full_ghz)}, `
+    + `${g.full_rows} rows`;
 }
 
 function hasBridge(name) {
@@ -1324,11 +1370,15 @@ async function save() {
     return;
   }
   const name = $("save-name").value;
+  const choice = fileChoice();
   try {
+    const file = await call("POST", "/api/result_file",
+                            Object.assign({ job: lastResult.job }, fileOptions()));
     const out = await call("POST", "/api/save", {
       folder, name, reference: lastResult.reference, sample: lastResult.sample,
-      result: lastResult.csv, log: runLog(lines, logMarks),
+      result: file.csv, log: runLog(lines, logMarks),
     });
+    lastResult.savedWith = choice;
     lastResult.savedAs = `${out.session}/runs/${out.run}`;
     Object.assign(lastResult, { savedFolder: folder, savedFile: out.file });
     logMarks.savedRuns.push(lastResult.savedAs);
@@ -1338,7 +1388,9 @@ async function save() {
     // pasted into a message.
     const wrote = out.new ? `new session ${out.file}, with raw/ and runs/${out.run}`
       : `runs/${out.run} added to ${out.file}`;
-    say(`saved: ${wrote}`);
+    const opts = fileOptions();
+    say(`saved: ${wrote}, results.csv with ${["n", ...opts.columns].join(", ")} on the `
+        + `${opts.full_grid ? "full" : "adapted"} grid`);
     logMarks.savedUpTo = lines.length;
     $("save-report").textContent = `saved: ${wrote}`;
   } catch (error) {
@@ -1396,8 +1448,8 @@ async function run() {
       done.add("extract");
       spectrumPlot(job.result.plot);
       drawChecks();
-      lastResult = { csv: job.result.csv, reference: request.reference, sample: request.sample,
-                     savedAs: null };
+      lastResult = { job: currentJob, grid: job.result.grid, reference: request.reference,
+                     sample: request.sample, savedAs: null };
       $("save-report").textContent = "";
       drawSave();
       updateRail();
@@ -1531,6 +1583,9 @@ function mount() {
   $("save").addEventListener("click", save);
   $("reveal").addEventListener("click", reveal);
   $("save-folder").addEventListener("input", drawSave);
+  for (const id of ["save-alpha", "save-k", "save-grid-adapted", "save-grid-full"]) {
+    $(id).addEventListener("change", drawSave);
+  }
   $("save-name").addEventListener("input", () => {
     nameFrom = "user";
     drawSave();

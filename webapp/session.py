@@ -2,7 +2,7 @@
 
     <folder>/<name>.zip
       <name>/raw/              the reference and the sample exactly as they arrived
-      <name>/runs/run-001/     nkalpha.csv, the result with every setting in its header, and
+      <name>/runs/run-001/     results.csv, the result with every setting in its header, and
                                log.txt
 
 One file, so that uploading, sharing or mailing a session carries all of it, the inputs with
@@ -65,7 +65,7 @@ def save_run(folder: str, name: str, inputs: list[tuple[str, str, bytes]], resul
         if new:
             for _, file_name, data in _named(inputs):
                 z.writestr(f"{top}/raw/{file_name}", data)
-        z.writestr(f"{top}/runs/{run}/nkalpha.csv", result.encode("utf-8"))
+        z.writestr(f"{top}/runs/{run}/results.csv", result.encode("utf-8"))
         z.writestr(f"{top}/runs/{run}/log.txt", log.encode("utf-8"))
     return {"session": top, "file": archive.name, "run": run, "new": new}
 

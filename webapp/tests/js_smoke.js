@@ -97,7 +97,7 @@ const sandbox = {
 // The script mounts itself when it finds its log box, so the stub page deliberately
 // has none: the tests drive the drawing directly rather than the whole page.
 const api = vm.runInNewContext(
-  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme, drawChecks, readings, runLog, slots, done, reachable, rawSpectrumPlot, tint, liveSpectrum});",
+  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme, drawChecks, readings, runLog, slots, done, reachable, rawSpectrumPlot, tint, liveSpectrum, detailText});",
   sandbox);
 
 const failures = [];
@@ -417,6 +417,11 @@ check(list.children.every(function (item) {
 }), "every check in the column must lead somewhere when clicked");
 api.readings.preprocess = [];
 api.readings.signal = [];
+
+// A rejected field reads as a sentence, never as [object Object]
+const refused = api.detailText([{ loc: ["body", "max_frequency_thz"], msg: "Input should be greater than 0" }]);
+check(refused === "max frequency thz must be greater than 0", "a refusal read " + JSON.stringify(refused));
+check(api.detailText("plain text") === "plain text", "a plain refusal must pass through");
 
 // A saved run carries its own part of the log: the build line, how the pair was loaded,
 // and what happened since the last save. Two saves share nothing else, and a cut says so.
