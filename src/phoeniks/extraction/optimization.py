@@ -323,6 +323,7 @@ def _optimize_nk_loop(
     # Extract masked arrays
     omega = data.windowed.circular_frequency[freq_mask]
     H_measured = data.windowed.measured_transfer_function[freq_mask]
+    sam_amplitude = np.abs(data.windowed.sam_spectrum[freq_mask])
     n_init = data.initial.n[freq_mask]
     k_init = data.initial.k[freq_mask]
 
@@ -366,8 +367,8 @@ def _optimize_nk_loop(
     n_optimal = np.full_like(omega, np.nan)
     k_optimal = np.full_like(omega, np.nan)
 
-    # Bidirectional sweep: start at peak |H| (best SNR), sweep outward
-    peak_idx = int(np.argmax(np.abs(H_measured)))
+    # Bidirectional sweep: start at the sample's spectral peak (least noisy H), sweep outward
+    peak_idx = int(np.argmax(sam_amplitude))
     sweep_up = list(range(peak_idx, len(omega)))
     sweep_down = list(range(peak_idx - 1, -1, -1))
     logger.info(f"Bidirectional sweep: peak at idx {peak_idx} "
