@@ -8,6 +8,9 @@ import numpy as np
 from .config import ExtractionConfig
 from .utils.provenance import provenance
 
+# The optional result columns, in the order they are written, with their column label
+CSV_COLUMNS = {"alpha": "alpha (1/cm)", "k": "k"}
+
 
 @dataclass
 class TimeDomainData:
@@ -379,7 +382,36 @@ class THzData:
         return self.thickness.value
 
 
-    def to_csv(self, path, *, header_extra: dict | None = None) -> Path:
+    @property
+    def adapted_grid(self) -> tuple[int, float]:
+        """(step, spacing in Hz) of the frequency grid at the measurement's own resolution.
+
+        The zero-padded FFT samples the spectrum more densely than the trace resolves. The
+        trace's length T sets the resolution 1/T, and step is the largest whole number of
+        computed frequencies that fits into it, so every step-th computed frequency spans
+        spacing = step * (computed spacing) <= 1/T. The windowed trace keeps the measured
+        time axis, so its span is the trace's length.
+        """
+        if self.windowed is None or self.windowed.frequency is None:
+            raise AttributeError("Data not yet windowed. Run extract() or calculate_fft().")
+        time, frequency = self.windowed.time, self.windowed.frequency
+        computed = frequency[1] - frequency[0]
+        step = max(1, int((1.0 / (time[-1] - time[0])) // computed))
+        return step, float(step * computed)
+
+    def to_csv(self, path, *, columns: tuple[str, ...] = ("alpha",), full_grid: bool = False,
+               header_extra: dict | None = None) -> Path:
+        """Write the result in the valid band as text, the settings in a key = value header.
+
+        Frequency and n are always written. columns adds "alpha" (power absorption
+        coefficient, 1/cm) and "k", in that order. The rows sit on the adapted grid, every
+        step-th computed frequency (see adapted_grid), or on every computed frequency with
+        full_grid. Values are written as computed, at repr.
+        """
+        unknown = set(columns) - set(CSV_COLUMNS)
+        if unknown:
+            raise ValueError(f"unknown column(s) {sorted(unknown)}, choose from {list(CSV_COLUMNS)}")
+        chosen = [name for name in CSV_COLUMNS if name in columns]
         prov = provenance()
 
         deps = ", ".join(f"{name} {ver}" for name, ver in prov["dependencies"].items())
@@ -396,19 +428,30 @@ class THzData:
                   f"thickness_method = {self.thickness.method}"]
         if header_extra is not None:
             lines += [f"{key} = {value}" for key, value in header_extra.items()]
+        step, spacing = self.adapted_grid
+        if full_grid:
+            step, spacing = 1, float(self.frequency[1] - self.frequency[0])
+            lines.append(f"frequency_grid = full, {spacing / 1e9!r} GHz")
+        else:
+            lines.append(f"frequency_grid = adapted, {spacing / 1e9!r} GHz, "
+                         f"1 in {step} computed frequencies")
+        if "alpha" in chosen:
+            lines.append("alpha = power absorption coefficient, alpha = 4 * pi * f * k / c")
         # Same layout as the input files, so phoeniks.io.text reads a result back by name
-        lines.append("columns = frequency (THz), n, k, alpha (1/cm)")
+        lines.append("columns = " + ", ".join(["frequency (THz)", "n"]
+                                              + [CSV_COLUMNS[name] for name in chosen]))
 
+        # Trim to the valid band: keep in-band rows (incl. in-band NaN), drop out-of-band
+        fr = self.windowed.freq_range
+        mask = ((self.frequency >= fr[0]) & (self.frequency <= fr[1])) if fr is not None \
+               else np.ones(len(self.frequency), dtype=bool)
+        rows = np.flatnonzero(mask)[::step]
+        values = [self.freq_thz, self.n] + [getattr(self, name) for name in chosen]
         with open(path, "w", encoding="utf-8", newline="") as fh:
             for line in lines:
                 fh.write(f"# {line}\n")
             writer = csv.writer(fh, lineterminator="\n")
-            # Trim to the valid band: keep in-band rows (incl. in-band NaN), drop out-of-band
-            fr = self.windowed.freq_range
-            mask = ((self.frequency >= fr[0]) & (self.frequency <= fr[1])) if fr is not None \
-                   else np.ones(len(self.frequency), dtype=bool)
-            for row in zip(self.freq_thz[mask], self.n[mask], self.k[mask], self.alpha[mask],
-                           strict=True):
-                writer.writerow(row)
+            for i in rows:
+                writer.writerow([column[i] for column in values])
         return Path(path)
 

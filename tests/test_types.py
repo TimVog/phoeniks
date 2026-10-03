@@ -85,7 +85,8 @@ def test_to_csv_roundtrip(tmp_path):
     assert "# engine = phoeniks" in text
     assert "# sample_id = 80" in text
     assert "# n_bounds = (1.4, 1.7)\n" in text  # fixture-controlled -> pin exactly
-    assert "# columns = frequency (THz), n, k, alpha (1/cm)\n" in text
+    assert "# columns = frequency (THz), n, alpha (1/cm)\n" in text
+    assert "# alpha = power absorption coefficient, alpha = 4 * pi * f * k / c\n" in text
     assert "\r" not in text
     assert "nan" in text
 
@@ -102,7 +103,7 @@ def test_to_csv_reads_back_with_the_text_reader(tmp_path):
     data = _make_full()
     tf = read(data.to_csv(tmp_path / "out.csv", header_extra={"sample_file": "probe_ä.csv"}))
     assert [(c.name, c.unit) for c in tf.columns] == [
-        ("frequency", "THz"), ("n", None), ("k", None), ("alpha", "1/cm")]
+        ("frequency", "THz"), ("n", None), ("alpha", "1/cm")]
     np.testing.assert_array_equal(tf.columns[1].values, [1.527, np.nan])
     assert tf.header["sample_file"] == "probe_ä.csv"
 
@@ -119,3 +120,60 @@ def test_to_csv_omits_config_line_when_none(tmp_path):
     assert "# thickness = " in text
     assert "# columns = " in text
     assert "nan" in text
+
+
+def _make_dense():
+    """A 100 ps trace with a spectrum computed every 0.5 GHz: the trace resolves 10 GHz, so
+    the adapted grid keeps 1 in 20 computed frequencies."""
+    data = _make_full()
+    time = np.linspace(0, 100e-12, 11)
+    frequency = np.arange(0, 2001) * 0.5e9
+    values = np.arange(frequency.size, dtype=float)
+    data.windowed = InterpolatedData(time=time, ref_time_signal=np.zeros_like(time),
+                                     sam_time_signal=np.zeros_like(time), frequency=frequency,
+                                     freq_range=(0.2e12, 0.8e12))
+    data.optimized = OptimizedResult(n=1 + values, k=2 + values, alpha=3 + values, n_echoes=0,
+                                     error_function="duvillaret", optimization_algorithm="TNC")
+    return data
+
+
+def _rows(path):
+    return [r for r in csv.reader(path.read_text().splitlines()) if r and not r[0].startswith("#")]
+
+
+def test_adapted_grid_spans_the_trace_resolution():
+    step, spacing = _make_dense().adapted_grid
+    assert step == 20
+    assert spacing == pytest.approx(10e9)
+
+
+def test_to_csv_writes_every_step_th_computed_frequency_as_computed(tmp_path):
+    data = _make_dense()
+    path = data.to_csv(tmp_path / "out.csv")
+    rows = _rows(path)
+    band = np.flatnonzero((data.frequency >= 0.2e12) & (data.frequency <= 0.8e12))
+    assert [float(r[0]) for r in rows] == list(data.freq_thz[band[::20]])
+    assert [float(r[1]) for r in rows] == list(data.n[band[::20]])
+    assert [float(r[2]) for r in rows] == list(data.alpha[band[::20]])
+    assert "# frequency_grid = adapted, 10.0 GHz, 1 in 20 computed frequencies\n" \
+        in path.read_text()
+
+
+def test_to_csv_full_grid_writes_every_computed_frequency(tmp_path):
+    data = _make_dense()
+    path = data.to_csv(tmp_path / "out.csv", full_grid=True)
+    band = (data.frequency >= 0.2e12) & (data.frequency <= 0.8e12)
+    assert len(_rows(path)) == band.sum()
+    assert "# frequency_grid = full, 0.5 GHz\n" in path.read_text()
+
+
+def test_to_csv_columns_choose_alpha_and_k_in_a_fixed_order(tmp_path):
+    data = _make_dense()
+    text = data.to_csv(tmp_path / "out.csv", columns=("k", "alpha")).read_text()
+    assert "# columns = frequency (THz), n, alpha (1/cm), k\n" in text
+    text = data.to_csv(tmp_path / "out.csv", columns=()).read_text()
+    assert "# columns = frequency (THz), n\n" in text
+    assert "# alpha = " not in text
+    assert all(len(r) == 2 for r in _rows(tmp_path / "out.csv"))
+    with pytest.raises(ValueError, match="unknown column"):
+        data.to_csv(tmp_path / "out.csv", columns=("epsilon",))
