@@ -217,37 +217,64 @@
       </section>
 
       <section class="panel" data-panel="thickness">
-        <div class="split">
-          <div>
-            <fieldset>
-              <legend>where the thickness comes from</legend>
-              <!-- Two sources, each in its own row, so a computed value never lands in the
-                   field a person types into. The radio says which one is used. -->
-              <div class="label pick">
-                <span class="name"><input type="radio" id="thickness_typed"
-                  name="thickness_source" value="typed">
-                  <label for="thickness_typed">entered</label></span>
-                <span class="var">d</span>
-                <input id="thickness_mm">
-                <span class="unit">mm</span>
-              </div>
-              <div class="label note-row">
-                <span class="origin" id="thickness-note"></span></div>
-              <div class="label pick">
-                <span class="name"><input type="radio" id="thickness_from_data"
+        <!-- The thickness as a tree, left to right: the seed, a router that sends it either
+             straight to the end or into the local algorithms, their median, and the thickness
+             the extraction uses. Quasi-space needs no seed, so it can also vote in the median
+             directly, on a wire over the local algorithms. The wires are drawn in the svg behind the boxes, from where
+             the boxes sit. -->
+        <div class="tree-wrap">
+          <div class="tree" id="tree">
+            <svg class="wires" id="tree-wires" aria-hidden="true"></svg>
+            <h3 class="col-seed">seed</h3>
+            <h3 class="col-algs">local algorithms</h3>
+            <h3 class="col-used">thickness used</h3>
+            <div class="col col-seed">
+              <div class="node" id="node-qs"><input type="radio" id="thickness_from_data"
                   name="thickness_source" value="spectrum" checked>
-                  <label for="thickness_from_data">from the data</label></span>
-                <span class="var"></span>
-                <select id="thickness_method">
-                  <option value="quasi_space">quasi_space</option>
-                </select>
-                <span class="unit"></span>
+                <label for="thickness_from_data">Quasi-space</label>
+                <span class="node-value" id="seed-qs"></span>
+                <span class="node-sub"><label for="qs-median">also in the median</label>
+                  <input type="checkbox" id="qs-median"></span></div>
+              <div class="node" id="node-entered"><input type="radio" id="thickness_typed"
+                  name="thickness_source" value="typed">
+                <label for="thickness_typed">Entered</label>
+                <span class="node-value"><input id="thickness_mm" aria-label="entered thickness"
+                  ><span class="unit">mm</span></span></div>
+              <p class="origin" id="thickness-note"></p>
+            </div>
+            <div class="col col-route">
+              <div class="node router" id="node-route">
+                <span class="port" id="port-refine"><input type="radio" name="thickness_route"
+                    id="route-refine" value="refine" checked><label for="route-refine">refine</label></span>
+                <span class="port" id="port-bypass"><input type="radio" name="thickness_route"
+                    id="route-bypass" value="bypass"><label for="route-bypass">bypass</label></span>
               </div>
-              <div class="label note-row">
-                <span class="origin" id="thickness-computed"></span></div>
-            </fieldset>
+            </div>
+            <div class="col col-algs">
+              <div class="node" id="node-oe"><input type="checkbox" id="alg-oe" checked>
+                <label for="alg-oe">oe</label><span class="node-value" id="val-oe"></span></div>
+              <div class="node" id="node-tv_dorney"><input type="checkbox" id="alg-tv_dorney" checked>
+                <label for="alg-tv_dorney">tv_dorney</label><span class="node-value" id="val-tv_dorney"></span></div>
+              <div class="node" id="node-tv_goumarre"><input type="checkbox" id="alg-tv_goumarre" checked>
+                <label for="alg-tv_goumarre">tv_goumarre</label><span class="node-value" id="val-tv_goumarre"></span></div>
+              <div class="node" id="node-tv_pathbuilder"><input type="checkbox" id="alg-tv_pathbuilder" checked>
+                <label for="alg-tv_pathbuilder">tv_pathbuilder</label><span class="node-value" id="val-tv_pathbuilder"></span></div>
+              <div class="node" id="node-qs_scheller"><input type="checkbox" id="alg-qs_scheller" checked>
+                <label for="alg-qs_scheller">qs_scheller</label>
+                <span class="node-value" id="val-qs_scheller"></span>
+                <span class="node-sub"><label for="n_guess">index <i>n</i></label>
+                  <input id="n_guess"></span></div>
+            </div>
+            <div class="col col-combine">
+              <div class="node combine" id="node-combine"><span id="combine"></span></div>
+            </div>
+            <div class="col col-used">
+              <div class="node used" id="node-used"><span><i>d</i> =</span>
+                <span id="thickness-used"></span></div>
+            </div>
           </div>
         </div>
+        <p class="origin chain" id="thickness-computed"></p>
       </section>
 
       <section class="panel" data-panel="extract">
@@ -318,6 +345,27 @@
         <div id="time-plot" class="plot"></div>
         <div id="raw-spectrum-plot" class="plot" hidden></div>
         <div id="spectrum-plot" class="plot" hidden></div>
+        <!-- The thickness step's plots, one row per layer of the tree, divided by a line -->
+        <div class="layer-plots" id="thickness-plots" hidden>
+          <section class="layer-row" id="row-seed">
+            <h3>seed: quasi-space</h3>
+            <div class="small-plot wide" id="plot-quasi-space"></div>
+          </section>
+          <section class="layer-row" id="row-algs">
+            <h3>local algorithms: cost of each thickness tried</h3>
+            <div class="small-plots">
+            <div class="small-plot" id="plot-oe"></div>
+            <div class="small-plot" id="plot-tv_dorney"></div>
+            <div class="small-plot" id="plot-tv_goumarre"></div>
+            <div class="small-plot" id="plot-tv_pathbuilder"></div>
+            <div class="small-plot" id="plot-qs_scheller"></div>
+            </div>
+          </section>
+          <section class="layer-row" id="row-median">
+            <h3>median</h3>
+            <div class="small-plot wide" id="plot-median"></div>
+          </section>
+        </div>
       </div>
     </div>
 

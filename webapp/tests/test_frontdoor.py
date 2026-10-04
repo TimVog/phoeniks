@@ -520,6 +520,73 @@ def test_the_save_step_writes_the_chosen_columns_on_the_chosen_grid():
     assert main.result_file(main.ResultFileRequest(job=second["id"]))["csv"]
 
 
+def test_the_thickness_tree_refines_the_seed_and_takes_the_median():
+    """Quasi-space on entering the step, the chosen local algorithms from that seed in a job,
+    each answer arriving as it lands, the median of those that returned one in force, and the
+    chain named in the result file."""
+    from phoeniks.io import text
+    entry = main.thickness(main.SignalRequest(**measurement(), thickness_source="spectrum"))
+    seed_mm = entry["spectrum_um"] / 1e3
+    assert entry["pulse_index"] == pytest.approx(1.527, abs=0.01), "1 + c dt / d at the seed"
+
+    request = main.SignalRequest(**measurement(), thickness_source="spectrum",
+                                 spectrum_mm=seed_mm, thickness_algorithms=["tv_dorney", "oe"])
+    job = wait_for_job(main.submit_thickness_job(request)["id"])
+    assert job["status"] == "done", job
+    out = job["result"]
+    assert [v["name"] for v in out["values"]] == ["oe", "tv_dorney"], "the screen's order"
+    found = [v["d_m"] for v in out["values"] if v["d_m"] is not None]
+    assert found and out["median_m"] == pytest.approx(float(np.median(found)))
+    assert abs(out["median_m"] / (seed_mm * 1e-3) - 1) < 0.01
+    assert out["n_guess_origin"] == "pulse delay"
+    assert out["chain"].endswith("seeded by quasi_space")
+    live = sorted(job["latest"]["values"], key=lambda v: v["name"])
+    assert live == out["values"], "each answer arrives as it lands"
+    assert all(v["trials"] for v in out["values"]), "every algorithm shows the path it took"
+
+    extract = main.ExtractRequest(**measurement(), thickness_mm=out["median_m"] * 1e3,
+                                  thickness_origin="spectrum", thickness_chain=out["chain"],
+                                  n_min=1.4, n_max=1.7)
+    header = text.loads(main.extract(extract)["csv"], "results.csv").header
+    assert header["thickness_method"] == out["chain"]
+
+
+def test_quasi_space_votes_in_the_median_of_an_entered_seed():
+    """The paper's chain: the caliper value seeds, quasi-space joins the median as a vote."""
+    entry = main.thickness(main.SignalRequest(**measurement(), thickness_source="spectrum"))
+    qs_mm = entry["spectrum_um"] / 1e3
+    request = main.SignalRequest(**measurement(), thickness_source="typed", entered_mm=1.52,
+                                 spectrum_mm=qs_mm, thickness_algorithms=["oe"],
+                                 quasi_space_in_median=True)
+    job = wait_for_job(main.submit_thickness_job(request)["id"])
+    assert job["status"] == "done", job
+    out = job["result"]
+    assert [v["name"] for v in out["values"]] == ["quasi_space", "oe"], "the vote comes first"
+    assert out["values"][0]["d_m"] == pytest.approx(qs_mm * 1e-3)
+    found = [v["d_m"] for v in out["values"] if v["d_m"] is not None]
+    assert out["median_m"] == pytest.approx(float(np.median(found)))
+    assert out["chain"] == "median of quasi_space, oe, seeded by entered value"
+
+    # Quasi-space alone in the median: its value, no seed named, no local algorithm run
+    alone = main.SignalRequest(**measurement(), thickness_source="typed", entered_mm=1.52,
+                               spectrum_mm=qs_mm, thickness_algorithms=[],
+                               quasi_space_in_median=True)
+    job = wait_for_job(main.submit_thickness_job(alone)["id"])
+    assert job["status"] == "done", job
+    assert job["result"]["median_m"] == pytest.approx(qs_mm * 1e-3)
+    assert job["result"]["chain"] == "quasi_space"
+
+
+def test_an_entered_thickness_is_compared_only_while_it_is_the_seed():
+    """Quasi-space chosen, an entered value left in its field takes no part in the checks."""
+    def spread(source):
+        out = main.thickness(main.SignalRequest(**measurement(), thickness_source=source,
+                                                entered_mm=2.0))
+        return next((r for r in out["readings"] if r["id"] == "thickness.spread"), None)
+    assert "entered" not in spread("spectrum")["value"]
+    assert "entered" in spread("typed")["value"]
+
+
 def test_a_live_point_never_carries_nan():
     assert work.point(1e12, float("nan"), float("inf"))[1:] == (None, None)
     freq, n, alpha = work.point(1e12, 1.5, 0.01)
@@ -648,12 +715,25 @@ def test_the_window_path_is_taken_and_gets_the_served_url(monkeypatch):
 
     opened = {}
 
+    class FakeEvent:
+        def __iadd__(self, handler):
+            opened["shown_on_load"] = handler
+            return self
+
+    class FakeWindow:
+        def __init__(self):
+            self.events = type("Events", (), {"loaded": FakeEvent()})()
+
+        def show(self):
+            pass
+
     class FakeWebview:
         @staticmethod
         def create_window(title, url, **kwargs):
             opened["title"] = title
             opened["url"] = url
             opened["kwargs"] = kwargs
+            return FakeWindow()
 
         @staticmethod
         def start():
@@ -670,6 +750,8 @@ def test_the_window_path_is_taken_and_gets_the_served_url(monkeypatch):
     assert opened["title"] == "phoeniks"
     assert opened["url"] == f"http://127.0.0.1:{port}"
     assert opened["served"] == 200
+    # Hidden until the page loaded, so a dark desktop sees no white flash
+    assert opened["kwargs"]["hidden"] is True and "shown_on_load" in opened
     # main() returns only after shutting the server down, so the port is free again.
     assert not wait_for(f"http://127.0.0.1:{port}/api/build", timeout_s=3)
 

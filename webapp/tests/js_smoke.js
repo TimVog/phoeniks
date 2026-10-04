@@ -310,20 +310,25 @@ sandbox.document.querySelector = function (selector) {
 check(api.reachable("extract") === true, "the extraction opens once every step before it has run");
 check(api.reachable("save") === false, "the save step must wait until there is a result");
 
-// With the data to say the thickness, compute stands where next would, until it ran
-let chosenSource = "spectrum";
+// Refining the seed, compute stands where next would until the local algorithms ran, and
+// the extraction waits for their median. Passing the seed through, next is the way on.
+let chosenSource = "typed";
 sandbox.document.querySelector = function (selector) {
   return selector.indexOf("thickness_source") >= 0 ? { value: chosenSource } : realQuery(selector);
 };
+const refine = sandbox.document.getElementById("route-refine");
+refine.checked = true;
 api.goTo("thickness");
 const computeButton = sandbox.document.getElementById("compute");
 const nextButton = sandbox.document.getElementById("next");
 check(computeButton.hidden === false && nextButton.hidden === true,
-      "from the data, compute takes next's place before it ran");
-chosenSource = "typed";
+      "refining, compute takes next's place before the local algorithms ran");
+check(api.reachable("extract") === false, "refining, the extraction waits for the median");
+refine.checked = false;
 api.goTo("thickness");
 check(computeButton.hidden === true && nextButton.hidden === false,
-      "with an entered thickness, next is the way on");
+      "passing the seed through, next is the way on");
+check(api.reachable("extract") === true, "a seed passed through is the thickness in force");
 
 api.goTo("load");
 const prev = sandbox.document.getElementById("prev");

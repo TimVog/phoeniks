@@ -101,6 +101,18 @@ class SignalRequest(BaseModel):
     # writes its answer into that field rather than becoming a second source of truth.
     thickness_source: str = "typed"
     thickness_method: str = "quasi_space"
+    # The tree's second layer: refine the seed with the local algorithms, or pass it through.
+    # n_guess is a typed index for qs_scheller, None for the one the pulse delay implies.
+    thickness_refine: bool = True
+    thickness_algorithms: list[str] = Field(
+        default_factory=lambda: ["oe", "tv_dorney", "tv_goumarre", "tv_pathbuilder",
+                                 "qs_scheller"])
+    n_guess: float | None = Field(default=None, gt=1)
+    # Quasi-space's value joins the median as one more vote, whichever value seeds
+    quasi_space_in_median: bool = False
+    # How the thickness in force came about, as the result file names it, e.g. "median of
+    # oe, tv_dorney, seeded by quasi_space". None when it was not refined.
+    thickness_chain: str | None = None
     # The band floor sits here rather than with the extraction because windowing,
     # transforming and settling the band are one pipeline stage, and the thickness
     # step runs that stage too. Leaving it on the later request meant the thickness
@@ -323,6 +335,17 @@ def thickness(request: SignalRequest) -> dict:
     with _reported():
         return results.thickness_result(None, request.model_dump(),
                                         data=copy.deepcopy(_signal_stage(request)))
+
+
+@app.post("/api/thickness_jobs")
+def submit_thickness_job(request: SignalRequest) -> dict:
+    """The thickness step's local algorithms in a worker: seconds each, so not in a request."""
+    with _reported():
+        arrays = _traces(request)
+    job = RUNNER.submit("thickness refinement", work.thickness,
+                        {"traces": arrays, "params": request.model_dump()},
+                        preamble=[f"{', '.join(request.thickness_algorithms)}"])
+    return {"id": job.id}
 
 
 @app.post("/api/extract")

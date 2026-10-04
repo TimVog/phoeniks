@@ -476,7 +476,7 @@ def thickness_readings(estimates: dict[str, float | None], live_m: float | None,
             value=length(spectrum),
             state="ok",
             worse="",
-            field="thickness_method",
+            field="thickness_from_data",
         ))
 
     known = {name: value for name, value in estimates.items() if value is not None}

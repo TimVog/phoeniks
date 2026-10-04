@@ -191,3 +191,15 @@ def extraction_payload(data: THzData) -> dict:
         "band_thz": [float(lo / THZ), float(hi / THZ)],
         "thickness_um": float(data.thickness_m * 1e6),
     }
+
+
+def quasi_space_payload(debug, points: int = 3000) -> dict:
+    """What quasi-space looked at, in ps, thinned to about `points` by keeping each stretch's
+    largest value, so the peak and the envelope survive. The detected peak is sent exactly."""
+    time, spectrum = debug.quasi_time, debug.spectrum
+    step = max(1, len(time) // points)
+    cut = len(time) // step * step
+    tops = spectrum[:cut].reshape(-1, step).argmax(axis=1) + np.arange(0, cut, step)
+    return {"time_ps": _series(time[tops] * 1e12), "amplitude": _series(spectrum[tops]),
+            "search_ps": [debug.search[0] * 1e12, debug.search[1] * 1e12],
+            "peak_ps": None if debug.peak is None else debug.peak * 1e12}

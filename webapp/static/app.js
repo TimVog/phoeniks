@@ -71,7 +71,8 @@ function form() {
     // The thickness in force, null while there is none, and where it came from.
     thickness_mm: thicknessInForce(),
     thickness_origin: thicknessInForce() === null ? null
-      : source() === "spectrum" ? "spectrum" : enteredFromHeader ? "sample file header" : "entered",
+      : refineOn() || source() === "spectrum" ? "spectrum"
+      : enteredFromHeader ? "sample file header" : "entered",
     entered_mm: enteredMm(),
     spectrum_mm: computedMm,
     compute_spectrum: false,
@@ -84,7 +85,12 @@ function form() {
     t_rolloff_ps: number("t_rolloff_ps"),
     freq_low_floor_thz: $("freq_low_floor_thz").value === "" ? null : number("freq_low_floor_thz"),
     thickness_source: source(),
-    thickness_method: $("thickness_method").value,
+    thickness_method: "quasi_space",
+    thickness_refine: refineOn(),
+    thickness_algorithms: ALGORITHMS.filter((name) => $(`alg-${name}`).checked),
+    n_guess: $("n_guess").value.trim() === "" ? null : number("n_guess"),
+    quasi_space_in_median: qsVotes(),
+    thickness_chain: refineOn() && treeResult ? treeResult.chain : null,
     window_start_ps: null,
     window_end_ps: null,
   };
@@ -241,9 +247,11 @@ function drawTime() {
   // Preprocessing is about the spectrum, and the extraction and the save about the result,
   // n and alpha, so the traces step aside there. They were shown on loading and come back
   // with the echo search.
-  $("time-plot").hidden = current === "preprocess" || at >= STEPS.indexOf("extract");
+  $("time-plot").hidden = current === "preprocess" || current === "thickness"
+    || at >= STEPS.indexOf("extract");
   drawRawSpectrum();
   drawSpectrum();
+  drawThicknessPlots();
   if (lastEchoPayload && at >= STEPS.indexOf("signal")) {
     // From the window step on, whenever its fields hold a window, also while it is being
     // moved and its step is running again.
@@ -445,6 +453,126 @@ function spectrumPlot(p) {
   }), CONFIG);
 }
 
+/* The thickness step's plots, one row per layer of the tree. The seed: the quasi-space
+ * spectrum, its search range shaded and the peak marked. The local algorithms: one pane each,
+ * every thickness tried against its cost, the answer marked,
+ * drawn with axes before the run and filled as each lands. The median: each answer, the seed
+ * dashed, the median solid. */
+function drawThicknessPlots() {
+  const group = $("thickness-plots");
+  const show = current === "thickness";
+  group.hidden = !show;
+  if (!show) return;
+  const refine = refineOn();
+  const qs = source() === "spectrum" && lastQs !== null;
+  $("row-seed").hidden = !qs;
+  $("row-algs").hidden = !refine;
+  $("row-median").hidden = !refine;
+  const c = theme();
+  if (qs) quasiSpacePlot(c);
+  if (!refine) return;
+  const values = treeResult ? treeResult.values : treeLive;
+  for (const name of ALGORITHMS) {
+    const div = $(`plot-${name}`);
+    div.hidden = !$(`alg-${name}`).checked;
+    if (!div.hidden) costPlot(div, name, values.find((v) => v.name === name), c);
+  }
+  medianPlot(values, c);
+}
+
+function smallLayout(c, revision, extra) {
+  return Object.assign(base(c, revision), {
+    margin: { l: 60, r: 15, t: 30, b: 68 }, showlegend: false, hovermode: "closest",
+  }, extra);
+}
+
+function plotTitle(text, c) {
+  return { text, xref: "paper", yref: "paper", x: 0, y: 1, xanchor: "left", yanchor: "bottom",
+           yshift: 4, showarrow: false, font: { color: c.ink, size: 12 } };
+}
+
+function quasiSpacePlot(c) {
+  const q = lastQs;
+  const shapes = [band(q.search_ps[0], q.search_ps[1], tint(c.good, 0.12), "")];
+  const notes = [];
+  if (q.peak_ps !== null) {
+    shapes.push(marker(q.peak_ps, c.accent, "solid", ""));
+    notes.push({ text: `peak ${q.peak_ps.toFixed(3)} ps`, x: q.peak_ps, y: 1, xref: "x",
+                 yref: "paper", xanchor: "left", yanchor: "top", xshift: 4, showarrow: false,
+                 font: { color: c.accent, size: 11 } });
+  } else {
+    notes.push({ text: "no peak passed the gates", x: 0.5, y: 0.5, xref: "paper",
+                 yref: "paper", showarrow: false, font: { color: c.warn } });
+  }
+  Plotly.react($("plot-quasi-space"), [{
+    x: q.time_ps, y: q.amplitude, mode: "lines", line: { color: c.ink, width: 1 },
+    hovertemplate: "%{x:.3f} ps<br>%{y:.3g}<extra></extra>",
+  }], smallLayout(c, `qs ${tracesRevision}`, {
+    xaxis: axis(c, { title: { text: "Quasi-time (ps)" }, automargin: true }),
+    yaxis: axis(c, { title: { text: "Amplitude (a.u.)" }, exponentformat: "power",
+                     automargin: true }),
+    shapes, annotations: notes,
+  }), CONFIG);
+}
+
+function costPlot(div, name, entry, c) {
+  const um = (m) => m * 1e6;
+  const notes = [plotTitle(name, c)];
+  const shapes = [];
+  const traces = [];
+  if (entry && entry.trials.length) {
+    // Joined from left to right, whatever order the optimizer tried them in, so the line
+    // traces the cost landscape between the thicknesses it evaluated
+    const sorted = [...entry.trials].sort((a, b) => a[0] - b[0]);
+    traces.push({
+      x: sorted.map((t) => um(t[0])), y: sorted.map((t) => t[1]),
+      mode: "lines+markers", line: { color: c.line, width: 1 },
+      marker: { size: 7, color: c.accent },
+      hovertemplate: "%{x:.2f} µm<br>cost %{y:.4g}<extra></extra>",
+    });
+  }
+  if (entry && entry.d_m !== null) shapes.push(marker(um(entry.d_m), c.good, "solid", ""));
+  const state = !entry ? (treeJob ? "running" : "") : entry.d_m === null ? "failed" : "";
+  if (state) {
+    notes.push({ text: state, xref: "paper", yref: "paper", x: 0.5, y: 0.5, showarrow: false,
+                 font: { color: state === "failed" ? c.warn : c.muted, size: 13 } });
+  }
+  Plotly.react(div, traces, smallLayout(c, `cost ${name} ${tracesRevision}`, {
+    xaxis: axis(c, { title: { text: "d (µm)" }, nticks: 6, automargin: true }),
+    yaxis: axis(c, { title: { text: "Cost", standoff: 8 }, exponentformat: "power", nticks: 6,
+                     automargin: true }),
+    shapes, annotations: notes,
+  }), CONFIG);
+}
+
+function medianPlot(values, c) {
+  const um = (m) => m * 1e6;
+  const names = medianNames();
+  const found = values.filter((v) => v.d_m !== null && names.includes(v.name));
+  const seed = seedMm();
+  const shapes = [];
+  const notes = [];
+  const level = (y, color, dash, label) => {
+    shapes.push({ type: "line", xref: "paper", yref: "y", x0: 0, x1: 1, y0: y, y1: y,
+                  line: { color, width: 1.2, dash } });
+    notes.push({ text: label, xref: "paper", yref: "y", x: 1, y, xanchor: "right",
+                 yanchor: "bottom", showarrow: false, font: { color, size: 11 } });
+  };
+  if (seed !== null) level(seed * 1e3, c.muted, "dash", "seed");
+  if (treeResult && treeResult.median_m !== null) {
+    level(um(treeResult.median_m), c.good, "solid", "median");
+  }
+  Plotly.react($("plot-median"), [{
+    x: found.map((v) => v.name), y: found.map((v) => um(v.d_m)), mode: "markers",
+    marker: { color: c.accent, size: 10 }, hovertemplate: "%{y:.2f} µm<extra>%{x}</extra>",
+  }], smallLayout(c, `median ${tracesRevision}`, {
+    xaxis: axis(c, { type: "category", categoryarray: names, categoryorder: "array",
+                     range: [-0.5, names.length - 0.5] }),
+    yaxis: axis(c, { title: { text: "Thickness (µm)" }, automargin: true }),
+    shapes, annotations: notes,
+  }), CONFIG);
+}
+
 // On the extraction and the save step, empty until there is a result
 function drawSpectrum() {
   const show = STEPS.indexOf(current) >= STEPS.indexOf("extract");
@@ -460,6 +588,7 @@ let lastSpectrum = null;
 function redrawForTheme() {
   if (lastTimePayload && lastWindow) timePlot(lastTimePayload, lastWindow[0], lastWindow[1]);
   if (!$("spectrum-plot").hidden) spectrumPlot(lastSpectrum);
+  drawThicknessPlots();
   drawRawSpectrum();
 }
 
@@ -712,7 +841,8 @@ function updateRail() {
   // With the data to say the thickness, computing it is what comes next, so it takes next's
   // place where the hand already is. Once it ran, next is back, and stays shut if it found
   // nothing until a value is entered.
-  const toCompute = current === "thickness" && source() === "spectrum" && !computeTried;
+  const toCompute = current === "thickness" && refineOn() && !treeResult && !running
+    && seedMm() !== null;
   $("compute").hidden = !toCompute;
   if (toCompute) $("next").hidden = true;
   $("next").disabled = following === undefined || !reachable(following)
@@ -784,8 +914,32 @@ function enteredMm() {
   return enteredFromHeader ? headerMm : Number(text);
 }
 
-function thicknessInForce() {
+// The seed: what quasi-space found, or the entered value
+function seedMm() {
   return source() === "spectrum" ? computedMm : enteredMm();
+}
+
+// The seed passed through, or the median of the local algorithms once they ran
+function thicknessInForce() {
+  if (!refineOn()) return seedMm();
+  return treeResult && treeResult.median_m !== null ? treeResult.median_m * 1e3 : null;
+}
+
+const ALGORITHMS = ["oe", "tv_dorney", "tv_goumarre", "tv_pathbuilder", "qs_scheller"];
+
+function refineOn() {
+  return $("route-refine").checked;
+}
+
+// Quasi-space's value as one more vote in the median, whichever value seeds
+function qsVotes() {
+  return $("qs-median").checked;
+}
+
+// The names the median is taken over, in the order the screen lists them
+function medianNames() {
+  const names = ALGORITHMS.filter((name) => $(`alg-${name}`).checked);
+  return qsVotes() ? ["quasi_space", ...names] : names;
 }
 
 function takeStatedThickness(preview) {
@@ -1211,41 +1365,203 @@ function runWindow() {
   });
 }
 
-// Entering the step compares what is there, the entered value against the echo's estimate.
-// The method runs only when compute is pressed.
-function runThickness(compute = false) {
+// Entering the step runs quasi-space, under a second, and compares the estimates. The local
+// algorithms take seconds each, they run from the footer.
+function runThickness() {
   return attempt(async () => {
     readings.thickness = [];
-    const out = await call("POST", "/api/thickness", { ...form(), compute_spectrum: compute });
+    const out = await call("POST", "/api/thickness", { ...form(), compute_spectrum: true });
     readings.thickness = out.readings;
-    if (!compute) return;
     computedMm = out.spectrum_um === null ? null : out.spectrum_um / 1e3;
-    $("thickness-computed").textContent = computedMm === null
-      ? `no Fabry-Perot peak found (${out.method})`
-      : `${length(computedMm)}, ${out.method}`;
+    pulseIndex = out.pulse_index;
+    lastQs = out.quasi_space;
+    qsTried = true;
     sayThickness(computedMm === null
-      ? `thickness from the spectrum: no Fabry-Perot peak found (${out.method})`
-      : `thickness ${length(computedMm)}, from the spectrum (${out.method})`);
+      ? `quasi-space: no Fabry-Perot peak found (${out.method})`
+      : `quasi-space: ${length(computedMm)}`);
+    drawTree();
   });
 }
 
-// Whether the method ran on the inputs as they are, found a value or not
-let computeTried = false;
+// What quasi-space found on entry, the index the pulse delay implies at the seed, and what
+// the local algorithms gave, null until they ran on the inputs as they are
+let qsTried = false;
+let pulseIndex = null;
+let lastQs = null;
+let treeResult = null;
+let treeLive = [];
 
 function forgetComputed() {
   computedMm = null;
-  computeTried = false;
+  qsTried = false;
+  pulseIndex = null;
+  lastQs = null;
+  forgetTree();
   lastThicknessLine = null;
-  $("thickness-computed").textContent = "";
 }
 
+function forgetTree() {
+  treeResult = null;
+  treeLive = [];
+  drawTree();
+}
+
+// A seed, a tick or the index changed: the local algorithms' answers go, quasi-space runs again
+function treeChanged() {
+  forgetTree();
+  changed("thickness");
+}
+
+function drawTree(plots = true) {
+  if (!$("seed-qs")) return;
+  const refine = refineOn();
+  const fromQs = source() === "spectrum";
+  $("seed-qs").textContent = computedMm !== null ? length(computedMm)
+    : qsTried ? "no peak found" : "";
+  $("node-qs").classList.toggle("on", fromQs);
+  $("node-entered").classList.toggle("on", !fromQs);
+  const values = treeResult ? treeResult.values : treeLive;
+  for (const name of ALGORITHMS) {
+    const ticked = $(`alg-${name}`).checked;
+    const box = $(`val-${name}`);
+    const entry = values.find((v) => v.name === name);
+    const pending = treeJob && ticked && !entry;
+    box.classList.toggle("failed", Boolean(entry && entry.d_m === null));
+    box.classList.toggle("running", pending);
+    box.textContent = pending ? "running" : !entry ? "" : entry.d_m === null ? "failed"
+      : length(entry.d_m * 1e3);
+    box.title = entry ? (entry.reason || `${entry.seconds} s`) : "";
+    $(`node-${name}`).classList.toggle("idle", !refine || !ticked);
+    $(`node-${name}`).classList.toggle("on", refine && Boolean(entry && entry.d_m !== null));
+  }
+  $("n_guess").placeholder = pulseIndex === null ? "" : pulseIndex.toFixed(3);
+  $("n_guess").title = pulseIndex === null ? ""
+    : `${pulseIndex.toFixed(3)} from the pulse delay at the seed, type one to replace it`;
+  const found = values.filter((v) => v.d_m !== null).length;
+  $("node-route").classList.toggle("on", seedMm() !== null);
+  $("qs-median").disabled = !refine;
+  $("combine").textContent = !refine ? "bypassed" : found === 1 ? "single value" : "median";
+  $("node-combine").classList.toggle("idle", !refine);
+  $("node-combine").classList.toggle("on", refine && found > 0);
+  const used = thicknessInForce();
+  $("thickness-used").textContent = used === null ? "" : length(used);
+  $("node-used").classList.toggle("on", used !== null);
+  $("thickness-computed").textContent = !refine || !treeResult ? ""
+    : treeResult.chain ? `result file: ${treeResult.chain}` : "no local algorithm returned a value";
+  if (treeJob) {
+    const ticked = ALGORITHMS.filter((name) => $(`alg-${name}`).checked).length;
+    $("foot-where").textContent = `local algorithms: ${values.length} of ${ticked} done`;
+  }
+  drawWires();
+  if (plots) drawThicknessPlots();
+}
+
+/* The wires between the nodes, from where the nodes sit on screen. A wire that carries the
+ * thickness is solid in the accent, one that does not is dashed: the unticked algorithms,
+ * and either the refinement or the bypass over the top, whichever is not in use. */
+function drawWires() {
+  const svg = $("tree-wires");
+  const tree = $("tree");
+  if (!svg || !tree || !tree.getBoundingClientRect) return;
+  const box = tree.getBoundingClientRect();
+  if (!box.width) return;
+  const at = (id) => {
+    const r = $(id).getBoundingClientRect();
+    return { left: r.left - box.left, right: r.right - box.left, top: r.top - box.top,
+             bottom: r.bottom - box.top, mid: r.top - box.top + r.height / 2 };
+  };
+  const curve = (a, b) => {
+    const bend = (b.x - a.x) / 2;
+    return `M${a.x},${a.y} C${a.x + bend},${a.y} ${b.x - bend},${b.y} ${b.x},${b.y}`;
+  };
+  const refine = refineOn();
+  const fromQs = source() === "spectrum";
+  const route = at("node-route");
+  const bypass = at("port-bypass");
+  const into = at("port-refine");
+  const combine = at("node-combine");
+  const used = at("node-used");
+  const values = treeResult ? treeResult.values : treeLive;
+  const paths = [];
+  const wire = (d, on) => paths.push(`<path class="wire ${on ? "on" : "off"}" d="${d}"/>`);
+  for (const [id, chosen] of [["node-qs", fromQs], ["node-entered", !fromQs]]) {
+    const seed = at(id);
+    wire(curve({ x: seed.right, y: seed.mid }, { x: route.left, y: route.mid }), chosen);
+  }
+  for (const name of ALGORITHMS) {
+    const node = at(`node-${name}`);
+    const ticked = $(`alg-${name}`).checked;
+    const entry = values.find((v) => v.name === name);
+    wire(curve({ x: into.right, y: into.mid }, { x: node.left, y: node.mid }), refine && ticked);
+    wire(curve({ x: node.right, y: node.mid }, { x: combine.left, y: combine.mid }),
+         refine && ticked && Boolean(entry && entry.d_m !== null));
+  }
+  wire(curve({ x: combine.right, y: combine.mid }, { x: used.left, y: used.mid }), refine);
+  // Quasi-space's vote, up into the lane over the algorithms and down into the median from
+  // the left, the bypass's counterpart. It carries a value only while refining, and only once
+  // quasi-space found one.
+  if (qsVotes()) {
+    const qs = at("node-qs");
+    const top = at("node-oe").top - 14;
+    const xs = qs.right;
+    const xe = combine.left;
+    wire(`M${xs},${qs.mid} C${xs + 25},${qs.mid} ${xs + 25},${top} ${xs + 50},${top} `
+         + `L${xe - 50},${top} C${xe - 25},${top} ${xe - 25},${combine.mid} ${xe},${combine.mid}`,
+         refine && computedMm !== null);
+  }
+  // The bypass, from its port down into the lane under the algorithms and up into the end
+  const lane = at("node-qs_scheller").bottom + 22;
+  const x0 = bypass.right;
+  const x1 = used.left;
+  wire(`M${x0},${bypass.mid} C${x0 + 25},${bypass.mid} ${x0 + 25},${lane} ${x0 + 50},${lane} `
+       + `L${x1 - 50},${lane} C${x1 - 25},${lane} ${x1 - 25},${used.mid} ${x1},${used.mid}`,
+       !refine);
+  svg.innerHTML = paths.join("");
+}
+
+let treeJob = false;
+
 async function computeThickness() {
-  $("thickness_from_data").checked = true;
   clearAfter("thickness");
-  forgetComputed();
-  computeTried = await runThickness(true);
-  if (computeTried) done.add("thickness");
+  forgetTree();
+  running = true;
+  treeJob = true;
+  drawTree();
   updateRail();
+  clearFailure();
+  try {
+    const started = await call("POST", "/api/thickness_jobs", form());
+    currentJob = started.id;
+    serverLinesShown = 0;
+    let job;
+    do {
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      job = await call("GET", `/api/jobs/${currentJob}`);
+      takeServerLines(job);
+      // The tree on every poll, the plots only when another algorithm has landed
+      const latest = (job.latest || {}).values || [];
+      const landed = latest.length !== treeLive.length;
+      treeLive = latest;
+      drawTree(landed);
+    } while (job.status === "running");
+    $("foot-where").textContent = `step ${STEPS.indexOf(current) + 1} of ${STEPS.length}`;
+    if (job.status === "done") {
+      treeResult = job.result;
+      const used = thicknessInForce();
+      say(used === null ? "thickness: no local algorithm returned a value"
+        : `thickness ${length(used)}, ${treeResult.chain}`);
+    } else if (job.status === "failed") {
+      fail(job.error);
+    }
+  } catch (error) {
+    fail(String(error.message || error));
+  } finally {
+    currentJob = null;
+    running = false;
+    treeJob = false;
+    drawTree();
+    updateRail();
+  }
 }
 
 // Entering the extraction: the optimizer bounds against the echo's index, before any fit.
@@ -1434,6 +1750,7 @@ async function run() {
     if (logMarks.loadEnd === null) logMarks.loadEnd = lines.length;
     const started = await call("POST", "/api/jobs", request);
     currentJob = started.id;
+    serverLinesShown = 0;
     let job;
     do {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
@@ -1480,10 +1797,16 @@ function mountPlotResize() {
   if (typeof ResizeObserver === "undefined") return;
   const observer = new ResizeObserver((entries) => {
     for (const entry of entries) {
-      if (entry.target.offsetParent !== null) Plotly.Plots.resize(entry.target);
+      if (entry.target.id === "tree") drawWires();
+      else if (entry.target.offsetParent !== null) Plotly.Plots.resize(entry.target);
     }
   });
-  for (const id of ["time-plot", "raw-spectrum-plot", "spectrum-plot"]) observer.observe($(id));
+  for (const id of ["time-plot", "raw-spectrum-plot", "spectrum-plot", "plot-quasi-space",
+                    "plot-median", ...ALGORITHMS.map((name) => `plot-${name}`)]) {
+    observer.observe($(id));
+  }
+  // The wires follow the nodes: a window resized, or the step shown, moves them
+  observer.observe($("tree"));
 }
 
 function mountGrip() {
@@ -1595,21 +1918,22 @@ function mount() {
   $("thickness_mm").addEventListener("focus", () => {
     if ($("thickness_typed").checked) return;
     $("thickness_typed").checked = true;
-    changed("thickness");
+    treeChanged();
   });
   $("thickness_mm").addEventListener("input", () => {
     enteredFromHeader = false;
     $("thickness-note").textContent = "";
-    changed("thickness");
-  });
-  $("thickness_method").addEventListener("change", () => {
-    forgetComputed();
-    changed("thickness");
+    treeChanged();
   });
   $("compute").addEventListener("click", computeThickness);
   for (const radio of document.querySelectorAll('input[name="thickness_source"]')) {
-    radio.addEventListener("change", () => changed("thickness"));
+    radio.addEventListener("change", treeChanged);
   }
+  for (const id of ["route-refine", "route-bypass", "qs-median",
+                    ...ALGORITHMS.map((name) => `alg-${name}`)]) {
+    $(id).addEventListener("change", treeChanged);
+  }
+  $("n_guess").addEventListener("input", treeChanged);
   for (const id of ["window_start_ps", "window_end_ps"]) {
     $(id).addEventListener("input", () => windowChanged("field"));
   }

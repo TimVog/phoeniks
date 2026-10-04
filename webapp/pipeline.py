@@ -19,7 +19,12 @@ need a job running outside the request once thickness search reaches the screen.
 
 from __future__ import annotations
 
+import multiprocessing as mp
+import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+
 import numpy as np
+from scipy.constants import c
 
 import phoeniks
 from phoeniks.config import (
@@ -31,8 +36,12 @@ from phoeniks.config import (
 )
 from phoeniks.extraction.optimization import OptimizationConfig
 from phoeniks.thickness.extraction import extract_thickness
+from phoeniks.thickness.offset_exponential import oe_thickness
+from phoeniks.thickness.quasi_space import qs_scheller
+from phoeniks.thickness.total_variation import tv_dorney, tv_goumarre, tv_pathbuilder
 from phoeniks.types import ThicknessResult, THzData
 from phoeniks.utils.analytical import get_initial_refractive_index
+from phoeniks.utils.signal import find_time_delay
 
 
 def preprocess_stage(t_ref: np.ndarray,
@@ -159,8 +168,9 @@ def prepare_spectrum(data: THzData, cfg: ExtractionConfig, report=None) -> THzDa
     return data
 
 
-def estimate_thickness(data: THzData, cfg: ExtractionConfig, method: str) -> tuple[float, str]:
-    """Ask the data itself for a thickness. Returns (metres, method) or (nan, reason).
+def estimate_thickness(data: THzData, cfg: ExtractionConfig, method: str) -> tuple[float, str, object]:
+    """Ask the data itself for a thickness. Returns (metres, method, debug) or (nan, reason,
+    debug), debug being what quasi-space looked at, or None.
 
     The library fails soft here, returning nan when the Fabry-Perot peak it needs is
     not there to be found, which happens on a sample that is too absorbing or too thin
@@ -168,7 +178,97 @@ def estimate_thickness(data: THzData, cfg: ExtractionConfig, method: str) -> tup
     """
     prepared = prepare_spectrum(data, cfg)
     result = extract_thickness(prepared, method=method)
-    return float(result.thickness.value), result.thickness.method
+    return float(result.thickness.value), result.thickness.method, result.thickness.debug
+
+
+# The local thickness algorithms, in the order the screen lists them, each seeded with d_guess.
+# Search range and band follow the polymer study, so a run here matches its numbers. R is the
+# search range a result has to stay inside: one within 5 % of its edge, or further from the
+# seed, counts as failed, as in the study. The TV ones have no search range of their own,
+# their n range bounds them, so R only judges where they ended.
+LOCAL_BAND = (0.2e12, 2.0e12)
+LOCAL = {
+    "oe": (0.20, lambda data, d, n, lo, hi: oe_thickness(
+        data, d_guess=d, n_min=lo, n_max=hi, search_range=0.20)),
+    "tv_dorney": (0.40, lambda data, d, n, lo, hi: tv_dorney(
+        data, d_guess=d, freq_start=LOCAL_BAND[0], freq_end=LOCAL_BAND[1], n_min=lo, n_max=hi)),
+    "tv_goumarre": (0.40, lambda data, d, n, lo, hi: tv_goumarre(
+        data, d_guess=d, freq_start=LOCAL_BAND[0], freq_end=LOCAL_BAND[1], n_min=lo, n_max=hi)),
+    "tv_pathbuilder": (0.20, lambda data, d, n, lo, hi: tv_pathbuilder(
+        data, d_guess=d, n_min=lo, n_max=hi, search_range=0.20)),
+    "qs_scheller": (0.20, lambda data, d, n, lo, hi: qs_scheller(
+        data, d_guess=d, n_guess=n, freq_range=LOCAL_BAND, n_min=lo, n_max=hi, search_range=0.20)),
+}
+
+
+def pulse_index(data: THzData, cfg: ExtractionConfig, d_m: float) -> float:
+    """The index the pulse delay implies at thickness d: 1 + c * dt / d. Good to the few
+    percent qs_scheller needs to place its window, and measurable on any sample."""
+    prepared = prepare_spectrum(data, cfg)
+    w = prepared.windowed
+    dt = find_time_delay(w.time, w.ref_time_signal, w.sam_time_signal)[0]
+    return float(1.0 + c * dt / d_m)
+
+
+def run_local(name: str, data: THzData, seed_m: float, n_guess: float,
+              n_range: tuple[float, float]) -> dict:
+    """One local algorithm from the seed, as the tree shows it: its thickness or why it has
+    none, the time it took, and every thickness it tried with its cost. Module level, so a
+    process pool can run it."""
+    reach, run = LOCAL[name]
+    started = time.perf_counter()
+    d, reason, trials = None, "", []
+    try:
+        result = run(data, seed_m, n_guess, *n_range).thickness
+        d, trials = float(result.value), list(result.trials or [])
+    except Exception as error:  # an algorithm that raises is one that returned nothing
+        reason = str(error) or type(error).__name__
+    if d is not None and not np.isfinite(d):
+        d, reason = None, "no minimum found"
+    if d is not None and abs(d / seed_m - 1) >= 0.95 * reach:
+        d, reason = None, f"ended at the edge of its range, {d * 1e3:.4f} mm"
+    # qs_scheller scores a failed trial 1e10, which would flatten the rest of its cost pane
+    finite = [(t, cost) for t, cost in trials if np.isfinite(cost) and cost < 1e10]
+    return {"name": name, "d_m": d, "reason": reason,
+            "seconds": round(time.perf_counter() - started, 2),
+            "trials": [[t, cost] for t, cost in finite]}
+
+
+def refine_thickness(data: THzData, cfg: ExtractionConfig, seed_m: float,
+                     algorithms: list[str], n_guess: float, n_range: tuple[float, float],
+                     report=None, votes: dict[str, float | None] | None = None) -> dict:
+    """Run the chosen local algorithms from one seed, side by side in their own processes,
+    and take the median of those that returned a value.
+
+    votes are thicknesses that join the median without running here, by name, None for one
+    that found nothing: quasi-space's, computed on entering the step. They come first.
+    Stands in for the library function the thickness design describes (seed, refine,
+    median), until that exists. report(name, entry) is called as each one finishes.
+    Returns {"values": [entry per vote and algorithm, in the order asked], "median_m"}.
+    """
+    entries = {}
+    _run_all(data, cfg, seed_m, algorithms, n_guess, n_range, entries, report)
+    given = [{"name": name, "d_m": d, "reason": "" if d is not None else "no value found",
+              "seconds": 0.0, "trials": []} for name, d in (votes or {}).items()]
+    values = given + [entries[name] for name in algorithms]
+    found = [v["d_m"] for v in values if v["d_m"] is not None]
+    return {"values": values, "median_m": float(np.median(found)) if found else None}
+
+
+def _run_all(data, cfg, seed_m, algorithms, n_guess, n_range, entries, report) -> None:
+    """The algorithms side by side, each in its own process, into entries as they finish."""
+    if not algorithms:
+        return
+    prepared = prepare_spectrum(data, cfg)
+    pool = ProcessPoolExecutor(max_workers=len(algorithms), mp_context=mp.get_context("spawn"))
+    with pool:
+        futures = {pool.submit(run_local, name, prepared, seed_m, n_guess, n_range): name
+                   for name in algorithms}
+        for future in as_completed(futures):
+            entry = future.result()
+            entries[entry["name"]] = entry
+            if report is not None:
+                report(entry["name"], entry)
 
 
 def config_from(params: dict) -> ExtractionConfig:

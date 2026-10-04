@@ -102,6 +102,19 @@ def stop_on_signal() -> threading.Event:
     return stop
 
 
+def desktop_ground() -> str:
+    """The page's own ground colour (--bg) for the desktop's light or dark appearance. macOS
+    reports Dark in AppleInterfaceStyle, also while automatic appearance has switched to it."""
+    import subprocess
+
+    try:
+        style = subprocess.run(["defaults", "read", "-g", "AppleInterfaceStyle"],
+                               capture_output=True, text=True, timeout=2).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        style = ""
+    return "#17181a" if style == "Dark" else "#fbfbfa"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run phoeniks.")
     parser.add_argument("--no-window", action="store_true",
@@ -145,8 +158,13 @@ def main() -> None:
         # OS webview opens a blob URL inline instead of offering to save it.
         from bridge import Bridge
 
-        webview.create_window("phoeniks", url, width=1500, height=950,
-                              min_size=(1100, 700), js_api=Bridge())
+        # Hidden until the page has loaded, so a dark desktop never sees the webview's white
+        # ground for the moment before the stylesheet paints. The window's own ground follows
+        # the desktop as well, for anything drawn before the page.
+        window = webview.create_window("phoeniks", url, width=1500, height=950,
+                                       min_size=(1100, 700), js_api=Bridge(), hidden=True,
+                                       background_color=desktop_ground())
+        window.events.loaded += window.show
         webview.start()  # returns when the window is closed
     except KeyboardInterrupt:
         pass

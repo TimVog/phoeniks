@@ -62,3 +62,16 @@ def extract(payload: dict[str, Any], report: Any) -> dict[str, Any]:
     return results.extraction_result(tuple(payload["traces"]), payload["params"],
                                      report=announce, header=payload.get("header"),
                                      on_frequency=on_frequency, on_band=on_band, keep=True)
+
+
+def thickness(payload: dict[str, Any], report: Any) -> dict[str, Any]:
+    """The local thickness algorithms one after the other, each one's answer sent on as it
+    lands, so the tree fills in while the rest still run."""
+    def each(done: int, total: int, found: list[dict[str, Any]]) -> None:
+        entry = found[-1]
+        d = entry["d_m"]
+        said = f"{d * 1e3:.4f} mm" if d is not None else entry["reason"]
+        report(done, total, f"{entry['name']}: {said} ({entry['seconds']} s)",
+               replace={"values": found})
+
+    return results.refine_result(tuple(payload["traces"]), payload["params"], report=each)

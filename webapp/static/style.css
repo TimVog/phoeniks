@@ -857,3 +857,81 @@ code {
    never buttons, every value in full. */
 .step-values { list-style: none; margin: 0.4rem 0 0; padding: 0; }
 .step-values .reading { cursor: default; }
+
+/* The thickness tree. Fixed column widths, so a box never squeezes its name onto two lines,
+   with wide gaps for the wires between them. A narrow window scrolls the tree sideways
+   rather than folding it, a diagram folded is no longer the same diagram. */
+.tree-wrap { overflow-x: auto; margin-top: 0.4rem; }
+.tree {
+  position: relative; display: grid; align-items: center;
+  grid-template-columns: 15rem 3rem 7.5rem 3.5rem 17rem 4rem 7rem 3rem 11rem;
+  grid-template-rows: auto auto; width: max-content; padding: 0.2rem 0.2rem 2.2rem;
+}
+/* The headings sit high enough for quasi-space's wire to run between them and the boxes */
+.tree h3 {
+  grid-row: 1; margin: 0 0 1.8rem; font-size: 0.78rem; font-weight: 400; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.07em; align-self: end;
+}
+.tree h3.col-seed { grid-column: 1; }
+.tree h3.col-algs { grid-column: 5; }
+.tree h3.col-used { grid-column: 9; }
+.tree .col { grid-row: 2; display: flex; flex-direction: column; gap: 0.55rem; }
+.tree .col-seed { grid-column: 1; position: relative; }
+/* The note under the seeds sits outside the column, so the seeds stay centred on the router */
+.tree .col-seed .origin { position: absolute; top: 100%; left: 0; margin: 0.3rem 0 0; }
+.tree .col-route { grid-column: 3; }
+.tree .col-algs { grid-column: 5; }
+.tree .col-combine { grid-column: 7; }
+.tree .col-used { grid-column: 9; }
+/* Every label is a four column form row elsewhere, inside the tree it is plain text */
+.tree label { display: inline; margin: 0; cursor: pointer; }
+.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  overflow: visible; }
+.wire { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.wire.on { stroke: var(--accent); stroke-width: 2; }
+.wire.off { stroke-dasharray: 4 4; }
+.node {
+  position: relative; z-index: 1; display: flex; align-items: center; flex-wrap: wrap;
+  gap: 0.3rem 0.45rem; padding: 0.35rem 0.6rem; min-height: 2.3rem;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.node input[type="radio"], .node input[type="checkbox"] {
+  width: auto; height: auto; margin: 0; accent-color: var(--accent);
+}
+.node.on { border-color: var(--accent); }
+.node.idle { opacity: 0.45; }
+.node-value { display: inline-flex; align-items: center; gap: 0.3rem; margin-left: auto; }
+.node-value input { width: 5.5rem; }
+.node-value.failed { color: var(--warn); }
+.node-value.running { color: var(--muted); animation: running 1.2s ease-in-out infinite; }
+@keyframes running { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .node-value.running { animation: none; } }
+.node-sub { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between;
+  gap: 0.4rem; color: var(--muted); font-size: 0.85rem; }
+.node-sub input { width: 5.5rem; height: 1.7rem; }
+.node-sub input[type="checkbox"] { width: auto; height: auto; }
+.node.combine, .node.used { justify-content: center; }
+.node.used { font-size: 1.15rem; }
+/* The router: two outputs stacked, refine on top towards the algorithms, the bypass below
+   towards the wire under them. The live one is the one in the accent. */
+.node.router { flex-direction: column; align-items: stretch; gap: 0.4rem; padding: 0.4rem; }
+.port {
+  display: flex; align-items: center; gap: 0.4rem; padding: 0.2rem 0.6rem;
+  border: 1px solid var(--line); border-radius: 999px; color: var(--muted);
+}
+.port:has(input:checked) { border-color: var(--accent); color: var(--ink); }
+.chain { margin-top: 0.2rem; }
+/* The thickness plots, one row per layer, each row under a dividing line */
+.layer-plots { display: flex; flex-direction: column; }
+/* An explicit display beats the browser's [hidden], so the plots stayed on every later step */
+.layer-plots[hidden] { display: none; }
+.layer-row { border-top: 1px solid var(--line); padding: 0.6rem 0 0.8rem; }
+.layer-row h3 {
+  margin: 0 0 0.4rem; font-size: 0.78rem; font-weight: 400; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.07em;
+}
+.small-plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr));
+  gap: 0.8rem; }
+.small-plot { height: 17rem; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.small-plot.wide { height: 19rem; }
