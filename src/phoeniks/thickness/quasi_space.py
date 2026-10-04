@@ -14,9 +14,10 @@ from scipy.optimize import minimize
 from scipy.signal import butter, find_peaks, get_window, sosfiltfilt
 
 from ..extraction.optimization import OptimizationConfig, optimize_refractive_index
-from ..types import ThicknessResult, THzData
+from ..types import QuasiSpaceDebug, ThicknessResult, THzData
 from ..utils.analytical import compute_initial_nk, get_initial_refractive_index
 from .bounds import calculate_physical_constraints
+from .trials import recorded
 
 logger = logging.getLogger(__name__)
 
@@ -483,9 +484,14 @@ def extract_thickness_quasi_space(
 
     # Step 7: Detect Fabry-Perot peak
     peak_quasi = _detect_fp_peak(quasi_time, windowed_spectrum, snr_threshold, neighbor_exclusion)
+    shown = quasi_time <= 1.5 * max_quasi_time
+    debug = QuasiSpaceDebug(quasi_time=quasi_time[shown], spectrum=quasi_spectrum[shown],
+                            search=(float(min_quasi_time), float(max_quasi_time)),
+                            peak=None if peak_quasi is None else float(peak_quasi))
     if peak_quasi is None:
         logger.warning("Fabry-Pérot peak detection failed")
-        return replace(data, thickness=ThicknessResult(value=np.nan, method="quasi_space"))
+        return replace(data, thickness=ThicknessResult(value=np.nan, method="quasi_space",
+                                                       debug=debug))
 
     # Step 8: Direct thickness from FSR and group delay
     d_final, n_g_mean = _direct_thickness(peak_quasi,
@@ -496,14 +502,14 @@ def extract_thickness_quasi_space(
                                           delta_time)
 
     # Step 9: Build result
-    thickness_result = ThicknessResult(value=d_final, method="quasi_space")
+    thickness_result = ThicknessResult(value=d_final, method="quasi_space", debug=debug)
     return replace(data, thickness=thickness_result)
 
 
 def _qs_fp_peak(y: np.ndarray,
                 freq: np.ndarray,
                 d_trial: float,
-                n_lit: float,
+                n_guess: float,
                 qs_pad: int = 2 ** 16) -> float:
     """
     Amplitude of the Fabry-Perot peak in the quasi-space of a material parameter.
@@ -511,7 +517,7 @@ def _qs_fp_peak(y: np.ndarray,
     A linear baseline is removed from y(f), the residual is transformed into
     quasi-space (rFFT over frequency, zero-padded to qs_pad), and the peak amplitude
     is read out in a +-10% window around the expected round-trip delay
-    tau_fp = 2 * n_lit * d_trial / c. At the correct thickness the residual FP
+    tau_fp = 2 * n_guess * d_trial / c. At the correct thickness the residual FP
     oscillation vanishes, so this amplitude is minimal.
 
     The observable y may be the refractive index, the extinction coefficient or the
@@ -529,8 +535,8 @@ def _qs_fp_peak(y: np.ndarray,
         Frequency axis in (Hz) matching y (already masked).
     d_trial: float
         Trial thickness in (m), sets the expected FP delay.
-    n_lit: float
-        Literature refractive index used to locate the expected FP delay.
+    n_guess: float
+        Refractive index that places the search window around the expected FP delay.
     qs_pad: int
         Zero-padded length of the rFFT. Default 2**16.
 
@@ -550,7 +556,7 @@ def _qs_fp_peak(y: np.ndarray,
     df = f[1] - f[0]
     qs_amp = np.abs(np.fft.rfft(y_detrended, n=qs_pad))
     tau = np.fft.rfftfreq(qs_pad, d=df)
-    tau_fp = 2 * n_lit * d_trial / c
+    tau_fp = 2 * n_guess * d_trial / c
     search = (tau >= tau_fp * 0.9) & (tau <= tau_fp * 1.1)
     if not np.any(search):
         return np.inf
@@ -559,7 +565,7 @@ def _qs_fp_peak(y: np.ndarray,
 
 def qs_scheller(data: THzData,
                 d_guess: float,
-                n_lit: float,
+                n_guess: float,
                 observable: str = "n",
                 freq_range: tuple[float, float] = (0.2e12, 2.0e12),
                 n_min: float = 1.3,
@@ -574,7 +580,7 @@ def qs_scheller(data: THzData,
     Scheller quasi-space thickness extraction. A wrong thickness leaves a residual
     Fabry-Perot oscillation in the extracted material parameter. Transforming that
     parameter into quasi-space concentrates the oscillation into a peak at the round-trip
-    delay tau_fp = 2 * n_lit * d / c; the correct thickness minimizes its amplitude.
+    delay tau_fp = 2 * n_guess * d / c. The correct thickness minimizes its amplitude.
     COBYLA searches d_guess * (1 +- search_range) for the minimum.
 
     The observable can be the refractive index, the extinction coefficient or the
@@ -593,8 +599,10 @@ def qs_scheller(data: THzData,
         Data with windowed field populated (needs FFT results and freq_range).
     d_guess: float
         Initial thickness guess in (m); also the centre of the COBYLA search interval.
-    n_lit: float
-        Literature refractive index, used to locate the expected FP delay in quasi-space.
+    n_guess: float
+        Refractive index that places the quasi-space search window around the expected FP
+        delay 2 * n_guess * d / c. The window is +-10 % wide, so any value good to a few
+        percent works, e.g. 1 + c * dt / d_guess from the pulse delay dt.
     observable: str
         Material parameter transformed into quasi-space: "n" (refractive index, default),
         "k" (extinction coefficient) or "alpha" (absorption coefficient). Scheller
@@ -654,6 +662,7 @@ def qs_scheller(data: THzData,
             freq_step=2,
         )
 
+    # A failed trial costs 1e10 rather than inf, since COBYLA does not handle inf well
     def objective(x):
         d_val = float(np.ravel(x)[0])
         if d_val <= 0:
@@ -671,14 +680,15 @@ def qs_scheller(data: THzData,
             freq = data_d.windowed.frequency
             fmask = (freq >= f_lo) & (freq <= f_hi)
             y_obs = getattr(data_d.optimized, observable)
-            return _qs_fp_peak(y_obs[fmask], freq[fmask], d_val, n_lit, qs_pad)
+            return _qs_fp_peak(y_obs[fmask], freq[fmask], d_val, n_guess, qs_pad)
         except Exception:
             return 1e10
 
     d_min = d_guess * (1 - search_range)
     d_max = d_guess * (1 + search_range)
+    trials = []
     result = minimize(
-        objective,
+        recorded(objective, trials),
         x0=np.array([d_guess]),
         method="COBYLA",
         constraints=[
@@ -696,11 +706,11 @@ def qs_scheller(data: THzData,
     if result.success and not at_boundary:
         logger.info(f"Found solution with qs_scheller. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
-        thickness_result = ThicknessResult(value=d_final, method="qs_scheller")
+        thickness_result = ThicknessResult(value=d_final, method="qs_scheller", trials=trials)
     else:
         reason = "hit search boundary" if at_boundary else "optimizer did not converge"
         logger.warning(f"Finding thickness with qs_scheller failed ({reason}). "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
-        thickness_result = ThicknessResult(value=np.nan, method="qs_scheller")
+        thickness_result = ThicknessResult(value=np.nan, method="qs_scheller", trials=trials)
 
     return replace(data, thickness=thickness_result)

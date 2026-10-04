@@ -12,6 +12,7 @@ from ..types import Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from ..utils.signal import find_time_delay
 from .bounds import compute_search_bounds
+from .trials import recorded
 
 logger = logging.getLogger(__name__)
 
@@ -173,7 +174,8 @@ def tv_pathbuilder(
         {"type": "ineq", "fun": lambda x: x[0] - d_min},
         {"type": "ineq", "fun": lambda x: d_max - x[0]},
     ]
-    result = minimize(objective, x0=np.array([d_guess]),
+    trials = []
+    result = minimize(recorded(objective, trials), x0=np.array([d_guess]),
                       method="COBYLA", constraints=constraints,
                       options={"rhobeg": 50e-6, "maxiter": 100, "catol": tolerance})
 
@@ -181,11 +183,11 @@ def tv_pathbuilder(
         d_final = result.x[0]
         logger.info(f"Found solution with tv_pathbuilder. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
-        thickness_result = ThicknessResult(value=d_final, method="tv_pathbuilder")
+        thickness_result = ThicknessResult(value=d_final, method="tv_pathbuilder", trials=trials)
     else:
         logger.warning(f"Finding thickness with tv_pathbuilder failed. "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
-        thickness_result = ThicknessResult(value=np.nan, method="tv_pathbuilder")
+        thickness_result = ThicknessResult(value=np.nan, method="tv_pathbuilder", trials=trials)
 
     return replace(data, thickness=thickness_result)
 
@@ -445,7 +447,8 @@ def tv_dorney(data: THzData,
         logger.info(f"Optimizing thickness:\t{EngFormatter('m')(d[0])}\t"
                     f"n_mean={np.mean(n):.2f}\tk_mean={np.mean(k):.2f}")
         return _compute_total_variation(n, k, np.ones(len(n), dtype=bool))
-    result = minimize(objective,
+    trials = []
+    result = minimize(recorded(objective, trials),
                       x0=np.array([d_guess]),
                       options={"initial_simplex": np.array([[d_guess], [d_guess + 5e-6]])},
                       method="Nelder-Mead",
@@ -454,11 +457,11 @@ def tv_dorney(data: THzData,
         d_final = result.x[0]
         logger.info(f"Found solution with tv_dorney. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
-        thickness_result = ThicknessResult(value=d_final, method="tv_dorney")
+        thickness_result = ThicknessResult(value=d_final, method="tv_dorney", trials=trials)
     else:
         logger.warning(f"Finding thickness with tv_dorney failed. "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
-        thickness_result = ThicknessResult(value=np.nan, method="tv_dorney")
+        thickness_result = ThicknessResult(value=np.nan, method="tv_dorney", trials=trials)
     return replace(data, thickness=thickness_result)
 
 
@@ -677,7 +680,8 @@ def tv_goumarre(data: THzData,
 
         return _compute_total_variation(n[valid], k[valid], np.ones(np.sum(valid), dtype=bool))
 
-    result = minimize(objective,
+    trials = []
+    result = minimize(recorded(objective, trials),
                       x0=np.array([d_guess]),
                       options={"initial_simplex": np.array([[d_guess], [d_guess + 5e-6]])},
                       method="Nelder-Mead",
@@ -690,9 +694,9 @@ def tv_goumarre(data: THzData,
         d_final = result.x[0]
         logger.info(f"Found solution with tv_goumarre. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
-        thickness_result = ThicknessResult(value=d_final, method="tv_goumarre")
+        thickness_result = ThicknessResult(value=d_final, method="tv_goumarre", trials=trials)
     else:
         logger.warning(f"Finding thickness with tv_goumarre failed. "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
-        thickness_result = ThicknessResult(value=np.nan, method="tv_goumarre")
+        thickness_result = ThicknessResult(value=np.nan, method="tv_goumarre", trials=trials)
     return replace(data, thickness=thickness_result)

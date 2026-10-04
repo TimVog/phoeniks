@@ -10,6 +10,7 @@ from ..extraction.path_builder import PathBuilder, PathBuilderConfig
 from ..types import Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from .bounds import compute_search_bounds
+from .trials import recorded
 
 logger = logging.getLogger(__name__)
 
@@ -271,16 +272,19 @@ def oe_thickness(data: THzData,
         {"type": "ineq", "fun": lambda x: x[0] - d_min},
         {"type": "ineq", "fun": lambda x: d_max - x[0]},
     ]
-    result = minimize(objective, x0=np.array([d_guess]),
+    trials = []
+    result = minimize(recorded(objective, trials), x0=np.array([d_guess]),
                       method="COBYLA", constraints=constraints,
                       options={"rhobeg": 50e-6, "maxiter": 100, "catol": tolerance})
     if result.success:
         d_final = result.x[0]
         logger.info(f"Found solution with offset_exponential. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
-        thickness_result = ThicknessResult(value=d_final, method="offset_exponential")
+        thickness_result = ThicknessResult(value=d_final, method="offset_exponential",
+                                           trials=trials)
     else:
         logger.warning(f"Finding thickness with offset_exponential failed. "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
-        thickness_result = ThicknessResult(value=np.nan, method="offset_exponential")
+        thickness_result = ThicknessResult(value=np.nan, method="offset_exponential",
+                                           trials=trials)
     return replace(data, thickness=thickness_result)

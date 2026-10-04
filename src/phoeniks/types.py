@@ -70,6 +70,28 @@ class InterpolatedData:
 
 
 @dataclass
+class QuasiSpaceDebug:
+    """What quasi-space looked at, for showing where it found the Fabry-Perot peak.
+
+    Attributes
+    ----------
+    quasi_time : np.ndarray
+        Quasi-space axis in (s), up to 1.5 times the end of the search range
+    spectrum : np.ndarray
+        Magnitude of the quasi-space transform of the baseline-corrected |H|, over the whole
+        quasi_time axis. The peak is detected on this spectrum masked to search.
+    search : tuple[float, float]
+        Quasi-time range in (s) the peak was searched in, from the n bounds
+    peak : float | None
+        Quasi-time of the detected peak in (s), None when no peak passed the gates
+    """
+    quasi_time: np.ndarray
+    spectrum: np.ndarray
+    search: tuple[float, float]
+    peak: float | None
+
+
+@dataclass
 class ThicknessResult:
     """Stores thickness results.
 
@@ -79,9 +101,16 @@ class ThicknessResult:
         Thickness in (m)
     method : str
         Used method to calculate thickness
+    trials : list[tuple[float, float]] | None
+        Every thickness a local algorithm tried, in order, as (d in (m), cost), for showing
+        how it got there. None for a thickness that was not searched.
+    debug : QuasiSpaceDebug | None
+        The quasi-space spectrum and the peak found in it, from quasi_space. None otherwise.
     """
     value: float
     method: str
+    trials: list[tuple[float, float]] | None = None
+    debug: QuasiSpaceDebug | None = None
 
 @dataclass
 class EchoAnalysisDebug:
