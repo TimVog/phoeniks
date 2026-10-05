@@ -270,7 +270,7 @@ def _dorney_gradient_descent(omega: np.ndarray,
                              max_iter: int = 100) -> tuple[np.ndarray, np.ndarray]:
     """
     Iterative gradient descent to find n(omega) and k(omega).
-    Works on full arrays, with phase unwrapping done each iteration.
+    Works on full arrays, with the phase error wrapped per frequency.
 
     Parameters
     ----------
@@ -314,19 +314,21 @@ def _dorney_gradient_descent(omega: np.ndarray,
     n = np.full_like(omega, n_initial, dtype=float)
     k = np.full_like(omega, k_initial, dtype=float)
 
-    # Pre-compute measured quantities (unwrap once)
+    # Pre-compute measured quantities
     H_meas_abs = np.abs(H_meas)
-    phase_meas = np.unwrap(np.angle(H_meas))
+    phase_meas = np.angle(H_meas)
 
     prev_error = np.inf
     for iteration in range(max_iter):
         # Compute model for current n(omega), k(omega)
         H_model = H_model_func(omega, n, k)
-        phase_model = np.unwrap(np.angle(H_model))
 
         # Errors (use log for magnitude to handle FP oscillations better)
         magnitude_error = np.log(H_meas_abs) - np.log(np.abs(H_model))  # CHANGED: log scale
-        phase_error = phase_meas - phase_model
+        # Wrapped into [-pi, pi] at each frequency (Duvillaret's phase residual), so the error at
+        # one frequency does not depend on its neighbours. With strong echoes neighbouring model
+        # phases can differ by more than pi.
+        phase_error = np.mod(phase_meas - np.angle(H_model) + np.pi, 2 * np.pi) - np.pi
 
         # Total error for convergence
         total_error = np.sum(np.abs(magnitude_error) + np.abs(phase_error))
