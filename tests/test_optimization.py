@@ -85,7 +85,8 @@ def test_a_frequency_the_optimizer_did_not_converge_at_is_nan(monkeypatch, caplo
     seen = []
     with caplog.at_level("WARNING", logger=optimization.logger.name):
         data = optimize_refractive_index(
-            _prepared(), config=OptimizationConfig(n_bounds=(1.4, 1.8), k_bounds=(-0.05, 1.0)),
+            _prepared(), config=OptimizationConfig(optimizer="TNC", n_bounds=(1.4, 1.8),
+                                                   k_bounds=(-0.05, 1.0)),
             on_frequency=lambda *args: seen.append(args))
 
     total = len(seen)
@@ -110,7 +111,8 @@ def test_every_frequency_of_the_example_converges():
 
 def test_solutions_on_a_bound_are_summed_up_in_one_line(caplog):
     """COC has n of about 1.53, so an upper bound of 1.5 pins part of the band to it. One
-    line says how many, rather than one per frequency."""
+    line says how many, rather than one per frequency. Gauss-Newton and TNC both hand the
+    value on the bound back."""
     import phoeniks.extraction.optimization as optimization
     with caplog.at_level("DEBUG", logger=optimization.logger.name):
         data = optimize_refractive_index(
@@ -123,3 +125,54 @@ def test_solutions_on_a_bound_are_summed_up_in_one_line(caplog):
     lines = [r.getMessage() for r in caplog.records if "sits on a bound" in r.getMessage()]
     assert lines == [f"n sits on a bound of [1.30, 1.50] at {pinned} of {band.sum()} frequencies."]
     assert not [r for r in caplog.records if "close to boundaries" in r.getMessage()]
+
+
+
+def _slab(omega, n, k, d=None):
+    """H of a bare phase delay through 1 mm, enough for the solver: ln H = -i n~ omega d / c."""
+    return np.exp(-1j * (n - 1j * k) * omega * 1e-3 / 3e8)
+
+
+def _slab_dn(omega, n, k, d=None):
+    return -1j * omega * 1e-3 / 3e8 * _slab(omega, n, k)
+
+
+def test_gauss_newton_reports_why_it_stopped():
+    """Solved inside the bounds: no stop. Held at a bound: the bound is the answer, as with
+    TNC. One damped step short of the root: the iteration limit. ln H of the slab is linear in
+    n~, so an undamped step would land on the root at once."""
+    from phoeniks.extraction.optimization import _gauss_newton
+    omega = 2 * np.pi * 1e12
+    measured = _slab(omega, 1.53, 0.002)
+    n, k, stop = _gauss_newton(omega, measured, _slab, _slab_dn, 1.5, 0.01, (1.3, 1.8), (-0.1, 1.0))
+    assert stop is None and n == pytest.approx(1.53, abs=1e-6) and k == pytest.approx(0.002, abs=1e-6)
+    n, k, stop = _gauss_newton(omega, measured, _slab, _slab_dn, 1.4, 0.01, (1.3, 1.5), (-0.1, 1.0))
+    assert stop is None and n == pytest.approx(1.5)
+    n, k, stop = _gauss_newton(omega, measured, _slab, _slab_dn, 1.56, 0.01, (1.3, 1.8),
+                               (-0.1, 1.0), max_iter=1)
+    assert stop == "the iteration limit"
+
+
+def test_a_frequency_gauss_newton_did_not_solve_is_nan(monkeypatch, caplog):
+    """Where Gauss-Newton stops without a solution the frequency is NaN, and the one summary
+    line names the cause."""
+    import phoeniks.extraction.optimization as optimization
+    real = optimization._gauss_newton
+    calls = [0]
+
+    def every_tenth_runs_out(*args, **kwargs):
+        calls[0] += 1
+        n, k, stop = real(*args, **kwargs)
+        return n, k, "the iteration limit" if calls[0] % 10 == 0 else stop
+    monkeypatch.setattr(optimization, "_gauss_newton", every_tenth_runs_out)
+
+    seen = []
+    with caplog.at_level("WARNING", logger=optimization.logger.name):
+        optimize_refractive_index(
+            _prepared(), config=OptimizationConfig(n_bounds=(1.4, 1.8), k_bounds=(-0.05, 1.0)),
+            on_frequency=lambda *args: seen.append(args))
+    failed = sum(np.isnan(n) for _, _, _, n, _ in seen)
+    assert failed == len(seen) // 10
+    lines = [r.getMessage() for r in caplog.records if "did not converge" in r.getMessage()]
+    assert len(lines) == 1
+    assert f"({failed} stopped at the iteration limit)" in lines[0]

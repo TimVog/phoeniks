@@ -625,7 +625,8 @@ def qs_scheller(data: THzData,
         Maximum COBYLA iterations. Default 60.
     config: OptimizationConfig | None
         n,k optimization settings used at each trial thickness. Default None builds a
-        duvillaret/TNC config with n_bounds=(n_min, n_max), k_bounds=(-0.05, 1.0), freq_step=2.
+        duvillaret/gauss-newton config with n_bounds=(n_min, n_max), k_bounds=(-0.05, 1.0),
+        freq_step=2.
 
     Returns
     -------
@@ -656,7 +657,7 @@ def qs_scheller(data: THzData,
     if config is None:
         config = OptimizationConfig(
             error_function="duvillaret",
-            optimizer="TNC",
+            optimizer="gauss-newton",
             n_bounds=(n_min, n_max),
             k_bounds=(-0.05, 1.0),
             freq_step=2,

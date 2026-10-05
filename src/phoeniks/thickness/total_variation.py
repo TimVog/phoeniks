@@ -65,7 +65,7 @@ def tv_pathbuilder(
 ) -> THzData:
     """TV thickness extraction using FP-aware transfer function with COBYLA optimization.
 
-    Uses PathBuilder transfer function with TNC optimization to extract n,k at each trial
+    Uses PathBuilder transfer function with the n,k optimizer to extract n,k at each trial
     thickness, then minimizes total variation (TV) over d using COBYLA starting from d_guess.
     The echo-aware model provides sharp d-sensitivity within the search range.
 
@@ -142,9 +142,9 @@ def tv_pathbuilder(
                                             n_bounds=opt_config.n_bounds,
                                             n_expected=echoes_n))
     builder.build_paths()
-    transfer_function = builder.build_transfer_function()
+    transfer_function, transfer_function_dn = builder.build_transfer_function_with_derivatives()
 
-    # TV objective using PathBuilder + TNC
+    # TV objective using PathBuilder + the n,k optimizer
     freq_all = data.windowed.frequency
 
     logger.info(f"Starting tv_pathbuilder: d_guess={EngFormatter('m')(d_guess)}, "
@@ -161,7 +161,8 @@ def tv_pathbuilder(
         )
         data_at_d = get_initial_refractive_index(data_at_d)
         n_opt, k_opt, tnc_mask = _optimize_nk_loop(
-            data_at_d, transfer_function, d=d, config=opt_config
+            data_at_d, transfer_function, d=d, config=opt_config,
+            transfer_function_dn=transfer_function_dn
         )
         freq_tnc = freq_all[tnc_mask]
         tv_mask = (freq_tnc >= freq_start) & (freq_tnc <= freq_end)

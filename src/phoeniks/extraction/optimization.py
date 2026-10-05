@@ -1,4 +1,5 @@
 import logging
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
@@ -22,6 +23,13 @@ ERROR_FUNCTIONS = {"duvillaret": duvillaret,
 # entry falls back to scipy finite differences, so e.g. "zhou" still works unchanged.
 ERROR_GRADIENTS = {"duvillaret": duvillaret_grad}
 
+# Gauss-Newton counts a frequency as solved below this error E = drho^2 + dphi^2. Two residuals
+# and two unknowns: where the model can reach the measured H the error goes to the iteration's
+# stop at 1e-12, where it cannot it stays at 1e-8 and above (COC example, 2026-10-05).
+# sqrt(1e-10) = 1e-5 rad, far below the phase noise of a measurement.
+GN_CONVERGED = 1e-10
+GN_STOPS = ("the damping cap", "the iteration limit", "a flat derivative")
+
 @dataclass
 class OptimizationConfig:
     """Configuration for n,k optimization loop.
@@ -31,7 +39,8 @@ class OptimizationConfig:
     error_function : str
         Error function for comparing H_measured vs. H_model. Default "duvillaret".
     optimizer : str
-        Scipy optimizer algorithm. Default "TNC".
+        "gauss-newton" (default), a damped Gauss-Newton step on the complex residual with the
+        analytic derivative of H, or a scipy method such as "TNC", "Nelder-Mead", "L-BFGS-B".
     tracking : bool
         Use previous frequency result as starting point for next. Default True.
     filter_starts : bool
@@ -40,12 +49,12 @@ class OptimizationConfig:
     n_eff : float | None
         Effective refractive index for FSR calculation when filter_starts=True.
     n_bounds : tuple[float, float]
-        Bounds for refractive index n. Default (1.3, 5.0).
+        Bounds for refractive index n. Default (1.3, 8.0).
     k_bounds : tuple[float, float]
-        Bounds for extinction coefficient k. Default (0.0, inf).
+        Bounds for extinction coefficient k. Default (-0.1, inf).
     """
     error_function: str = "duvillaret"
-    optimizer: str = "TNC"
+    optimizer: str = "gauss-newton"
     tracking: bool = True
     filter_starts: bool = False
     n_eff: float | None = None
@@ -223,6 +232,10 @@ def _gauss_newton(omega_i, H_meas, transfer_function, transfer_function_dn, n0, 
                   n_bounds, k_bounds, d=None, max_iter=60, tol=1e-12):
     """LM-damped Gauss-Newton solve for (n,k) at one frequency using the analytic Jacobian.
 
+    Returns n, k and why it did not converge, None when the error is below GN_CONVERGED or
+    the solution is held at a bound. A bound is returned as the solution, as scipy's bounded
+    minimizers do, and the caller counts it.
+
     Duvillaret residual r=[drho, dphi]; H depends only on ñ = n - i*k, so the 2x2 residual
     Jacobian is J=[[a,b],[b,-a]] with a=Re(dH/dn / H), b=Im(dH/dn / H), giving J^T J = (a^2+b^2) I and a
     closed-form step. Levenberg-Marquardt damping scales the step by 1/(1+lam), lam adapted by
@@ -248,11 +261,13 @@ def _gauss_newton(omega_i, H_meas, transfer_function, transfer_function_dn, n0, 
     drho, dphi, H = _res(n, k)
     err = drho * drho + dphi * dphi
     lam = 1e-3
+    stop = "the iteration limit"
     for _ in range(max_iter):
         Ln = _dH(n, k) / H
         a, b = Ln.real, Ln.imag
         s = a * a + b * b
         if s < 1e-30:
+            stop = "a flat derivative"
             break
         step_n = -(a * drho + b * dphi) / s
         step_k = -(b * drho - a * dphi) / s
@@ -265,9 +280,18 @@ def _gauss_newton(omega_i, H_meas, transfer_function, transfer_function_dn, n0, 
             lam = max(lam * 0.5, 1e-6)
         else:          # reject, increase damping (shrink step)
             lam = lam * 4.0 + 0.1
-        if err < tol or lam > 1e8:
+        if err < tol:
             break
-    return n, k
+        if lam > 1e8:
+            stop = "the damping cap"
+            break
+    # A step clipped to a bound cannot lower the error, so there the damping grows until the
+    # cap. That is the bounded minimum, not a failure.
+    at_bound = (np.isclose(n, n_bounds[0]) or np.isclose(n, n_bounds[1])
+                or np.isclose(k, k_bounds[0]) or np.isclose(k, k_bounds[1]))
+    if err < GN_CONVERGED or at_bound:
+        return n, k, None
+    return n, k, stop
 
 
 def _optimize_nk_loop(
@@ -379,6 +403,7 @@ def _optimize_nk_loop(
     peak_result = None
     done = 0
     unconverged = 0
+    stops = Counter()
     n_on_bound = 0
     k_on_bound = 0
 
@@ -419,10 +444,15 @@ def _optimize_nk_loop(
 
             if config.optimizer == "gauss-newton" and have_grad:
                 # analytic-Jacobian Gauss-Newton (seeded from n_i,k_i = tracked prev frequency)
-                n_val, k_val = _gauss_newton(omega_i, H_measured[idx], transfer_function,
-                                             transfer_function_dn, n_i, k_i,
-                                             config.n_bounds, config.k_bounds, d=d)
+                n_val, k_val, stop = _gauss_newton(omega_i, H_measured[idx], transfer_function,
+                                                   transfer_function_dn, n_i, k_i,
+                                                   config.n_bounds, config.k_bounds, d=d)
                 result = SimpleNamespace(x=np.array([n_val, k_val]))
+                # Same as for a scipy minimizer below: where it stopped is no result
+                if stop is not None:
+                    unconverged += 1
+                    stops[stop] += 1
+                    result = SimpleNamespace(x=np.array([np.nan, np.nan]))
             else:
                 def objective(x):
                     if d is None:
@@ -450,6 +480,7 @@ def _optimize_nk_loop(
                 # and the tracking falls back to the analytical start for the next frequency.
                 if not result.success:
                     unconverged += 1
+                    stops[config.optimizer] += 1
                     result = SimpleNamespace(x=np.array([np.nan, np.nan]))
             n_optimal[idx], k_optimal[idx] = result.x
             prev_result = result
@@ -471,8 +502,10 @@ def _optimize_nk_loop(
     # One line for all of them: a hard band can fail at a thousand frequencies, and a warning
     # each would bury the log.
     if unconverged:
+        why = ", ".join(f"{count} stopped at {stop}" if stop in GN_STOPS
+                        else f"{count} failed in {stop}" for stop, count in stops.most_common())
         logger.warning(f"The optimizer did not converge at {unconverged} of {len(omega)} "
-                       f"frequencies, which are left as NaN.")
+                       f"frequencies, which are left as NaN ({why}).")
     if n_on_bound:
         logger.warning(f"n sits on a bound of [{config.n_bounds[0]:.2f}, {config.n_bounds[1]:.2f}] "
                        f"at {n_on_bound} of {len(omega)} frequencies.")

@@ -17,7 +17,7 @@ def _load():
 
 
 def _cfg():
-    # error_function/optimizer default to duvillaret/TNC
+    # error_function/optimizer default to duvillaret/gauss-newton
     return ExtractionConfig(
         optimize=OptimizeConfig(n_bounds=(1.4, 1.8), k_bounds=(-0.05, 1.0)),
         bandwidth=BandwidthConfig(freq_low_floor=0.2e12),
@@ -32,7 +32,7 @@ def test_golden_anchor():
                               config=_cfg())
     i = int(np.nanargmin(np.abs(result.freq_thz - 1.0)))  # nearest 1 THz
     assert result.n[i] == pytest.approx(1.52717, abs=1e-4)
-    assert result.alpha[i] == pytest.approx(0.39064, abs=1e-4)
+    assert result.alpha[i] == pytest.approx(0.38972, abs=1e-4)
     # freq_range is the (lo, hi) Hz edges of the largest contiguous valid band
     lo, hi = result.freq_range
     assert hi / 1e12 == pytest.approx(4.26, abs=0.05)   # upper edge

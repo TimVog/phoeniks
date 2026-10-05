@@ -24,7 +24,7 @@ class BandwidthConfig: # -> Applied in facade after calculate_fft()
 @dataclass
 class OptimizeConfig: # -> OptimizationConfig
     error_function: str = "duvillaret" # "duvillaret" or "zhou"
-    optimizer: str = "TNC"
+    optimizer: str = "gauss-newton" # or a scipy method: "TNC", "Nelder-Mead", "L-BFGS-B"
     n_bounds: tuple[float, float] = (1.3, 8.0)
     k_bounds: tuple[float, float] = (-0.1, float("inf"))
     freq_step: int = 1

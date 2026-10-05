@@ -461,18 +461,15 @@ def test_an_optimizer_that_returns_nan_breaks_neither_the_live_plot_nor_the_resu
         monkeypatch):
     """Where the optimizer gives NaN, the live points, the plot and the readings carry a gap
     and the file says nan. Nothing reaches the browser as a NaN, which the server refuses."""
-    from types import SimpleNamespace
-
     import phoeniks.extraction.optimization as optimization
-    real = optimization._run_inner_optimizer
+    real = optimization._gauss_newton
     calls = [0]
 
     def sometimes_nan(*args, **kwargs):
         calls[0] += 1
-        if calls[0] % 50 == 0:
-            return SimpleNamespace(x=np.array([np.nan, np.nan]), success=True)
-        return real(*args, **kwargs)
-    monkeypatch.setattr(optimization, "_run_inner_optimizer", sometimes_nan)
+        n, k, stop = real(*args, **kwargs)
+        return n, k, "the iteration limit" if calls[0] % 50 == 0 else stop
+    monkeypatch.setattr(optimization, "_gauss_newton", sometimes_nan)
 
     request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
     messages = []
