@@ -31,7 +31,7 @@ def _prepared():
 
 def test_on_frequency_reports_every_frequency_with_its_result():
     """Called once per frequency, counting up to the total, with the n and k that end up in
-    the result at that frequency. The sweep runs from the peak of |H| up, then down."""
+    the result at that frequency, from the lowest frequency up."""
     calls = []
     data = optimize_refractive_index(
         _prepared(), config=OptimizationConfig(n_bounds=(1.4, 1.8), k_bounds=(-0.05, 1.0)),
@@ -50,11 +50,7 @@ def test_on_frequency_reports_every_frequency_with_its_result():
     np.testing.assert_array_equal(data.optimized.n[where], n)
     np.testing.assert_array_equal(data.optimized.k[where], k)
 
-    # Up from the peak first, then down from below it
-    turn = int(np.argmin(np.diff(freq))) + 1
-    assert np.all(np.diff(freq[:turn]) > 0)
-    assert np.all(np.diff(freq[turn:]) < 0)
-    assert freq[turn] < freq[0]
+    assert np.all(np.diff(freq) > 0)
 
 
 def test_without_on_frequency_the_result_is_unchanged():

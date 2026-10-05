@@ -5,7 +5,6 @@ from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 import numpy as np
-from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 from scipy.optimize import differential_evolution, minimize
 
@@ -41,11 +40,9 @@ class OptimizationConfig:
     optimizer : str
         "gauss-newton" (default), a damped Gauss-Newton step on the complex residual with the
         analytic derivative of H, or a scipy method such as "TNC", "Nelder-Mead", "L-BFGS-B".
-    tracking : bool
-        Use previous frequency result as starting point for next. Default True.
     filter_starts : bool
         Lowpass-filter analytical n,k to remove FP wiggles before optimization.
-        When True, tracking is implicitly disabled. Requires n_eff and d. Default False.
+        Requires n_eff and d. Default False.
     n_eff : float | None
         Effective refractive index for FSR calculation when filter_starts=True.
     n_bounds : tuple[float, float]
@@ -55,7 +52,6 @@ class OptimizationConfig:
     """
     error_function: str = "duvillaret"
     optimizer: str = "gauss-newton"
-    tracking: bool = True
     filter_starts: bool = False
     n_eff: float | None = None
     n_bounds: tuple[float, float] = (1.3, 8.0)
@@ -319,8 +315,7 @@ def _optimize_nk_loop(
         Gauss-Newton solver (config.optimizer="gauss-newton") and jac for scipy TNC/L-BFGS-B.
     on_frequency : Callable | None
         Called after each frequency with (frequencies done, frequencies in total, frequency
-        in Hz, n, k), in the order of the sweep: from the peak of |H| up, then from below the
-        peak down.
+        in Hz, n, k), from the lowest frequency up.
 
     Returns
     -------
@@ -347,7 +342,6 @@ def _optimize_nk_loop(
     # Extract masked arrays
     omega = data.windowed.circular_frequency[freq_mask]
     H_measured = data.windowed.measured_transfer_function[freq_mask]
-    sam_amplitude = np.abs(data.windowed.sam_spectrum[freq_mask])
     n_init = data.initial.n[freq_mask]
     k_init = data.initial.k[freq_mask]
 
@@ -365,7 +359,7 @@ def _optimize_nk_loop(
             f"but got error_function='{config.error_function}'. "
             f"Use a supported error function, or select one of the scipy optimizers instead.")
 
-    # Setup start values: filtered-analytical or raw analytical
+    # Start values: the analytic approximation, low-pass filtered on request
     filter_d = d
     if filter_d is None and data.thickness is not None:
         filter_d = data.thickness.value
@@ -379,125 +373,86 @@ def _optimize_nk_loop(
         k_start = butter_filter(np.nan_to_num(k_init, nan=0.01),
                                 sampling_freq, highcut=highcut, order=3)
         k_start = np.maximum(k_start, 0.0)
-        use_tracking = False
         logger.info(f"Filtered-analytical start: FSR={fsr_hz/1e9:.1f} GHz, "
-                    f"highcut={highcut:.4f}, tracking disabled")
+                    f"highcut={highcut:.4f}")
     else:
-        n_start = np.copy(n_init)
-        k_start = np.copy(k_init)
-        use_tracking = config.tracking
+        n_start = n_init
+        k_start = k_init
 
     # Output arrays
     n_optimal = np.full_like(omega, np.nan)
     k_optimal = np.full_like(omega, np.nan)
 
-    # Bidirectional sweep: start at the sample's spectral peak (least noisy H), sweep outward
-    peak_idx = int(np.argmax(sam_amplitude))
-    sweep_up = list(range(peak_idx, len(omega)))
-    sweep_down = list(range(peak_idx - 1, -1, -1))
-    logger.info(f"Bidirectional sweep: peak at idx {peak_idx} "
-                f"({EngFormatter('Hz')(omega[peak_idx] / (2 * np.pi))}), "
-                f"{len(omega)} total points")
-
-    prev_result = None
-    peak_result = None
-    done = 0
     unconverged = 0
     stops = Counter()
     n_on_bound = 0
     k_on_bound = 0
 
-    for phase, indices in enumerate([sweep_up, sweep_down]):
-        if phase == 1 and peak_result is not None:
-            prev_result = peak_result  # seed downward from peak
+    # Each frequency starts from the analytic approximation, which is within the echo ripple
+    # r^2 * c / (omega d) of its root, so no frequency depends on another
+    for idx, omega_i in enumerate(omega):
+        n_i, k_i = n_start[idx], k_start[idx]
 
-        for idx in indices:
-            omega_i = omega[idx]
+        # Fallback for invalid values
+        if np.isnan(n_i) or not (config.n_bounds[0] < n_i < config.n_bounds[1]):
+            n_i = 0.5 * (config.n_bounds[0] + config.n_bounds[1])
+            logger.debug(f"Idx {idx}: n_start invalid, using midpoint fallback {n_i:.2f}")
+        if np.isnan(k_i) or not (config.k_bounds[0] < k_i < config.k_bounds[1]):
+            k_i = 0.01
+            logger.debug(f"Idx {idx}: k_start invalid, using fallback {k_i:.4f}")
 
-            # Tracking: update start from previous result in sweep direction
-            if use_tracking and prev_result is not None:
-                if config.n_bounds[0] <= prev_result.x[0] <= config.n_bounds[1]:
-                    n_start[idx] = prev_result.x[0]
+        have_grad = (transfer_function_dn is not None
+                     and config.error_function in ERROR_GRADIENTS)
+
+        if config.optimizer == "gauss-newton" and have_grad:
+            n_val, k_val, stop = _gauss_newton(omega_i, H_measured[idx], transfer_function,
+                                               transfer_function_dn, n_i, k_i,
+                                               config.n_bounds, config.k_bounds, d=d)
+            result = SimpleNamespace(x=np.array([n_val, k_val]))
+            # Same as for a scipy minimizer below: where it stopped is no result
+            if stop is not None:
+                unconverged += 1
+                stops[stop] += 1
+                result = SimpleNamespace(x=np.array([np.nan, np.nan]))
+        else:
+            def objective(x):
+                if d is None:
+                    H_model_i = transfer_function(omega_i, x[0], x[1])
                 else:
-                    logger.debug(f"Idx: {idx} of {len(omega)} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
-                                  f"Tracking active but last result n={prev_result.x[0]:.2f} was outside bounds, "
-                                  f"using analytical value {n_init[idx]:.2f}.")
-                if config.k_bounds[0] <= prev_result.x[1] <= config.k_bounds[1]:
-                    k_start[idx] = prev_result.x[1]
-                else:
-                    logger.debug(f"Idx: {idx} of {len(omega)} ({EngFormatter('Hz')(omega_i / (2 * np.pi))}): "
-                                  f"Tracking active but last result k={prev_result.x[1]:.4f} was outside bounds, "
-                                  f"using analytical value {k_init[idx]:.4f}.")
+                    H_model_i = transfer_function(omega_i, x[0], x[1], d)
+                return error_func(H_measured[idx], H_model_i)
 
-            n_i, k_i = n_start[idx], k_start[idx]
+            jac = None
+            if have_grad and config.optimizer in ("TNC", "L-BFGS-B"):
+                grad_func = ERROR_GRADIENTS[config.error_function]
 
-            # Fallback for invalid values
-            if np.isnan(n_i) or not (config.n_bounds[0] < n_i < config.n_bounds[1]):
-                n_i = 0.5 * (config.n_bounds[0] + config.n_bounds[1])
-                logger.debug(f"Idx {idx}: n_start invalid, using midpoint fallback {n_i:.2f}")
-            if np.isnan(k_i) or not (config.k_bounds[0] < k_i < config.k_bounds[1]):
-                k_i = 0.01
-                logger.debug(f"Idx {idx}: k_start invalid, using fallback {k_i:.4f}")
-
-            have_grad = (transfer_function_dn is not None
-                         and config.error_function in ERROR_GRADIENTS)
-
-            if config.optimizer == "gauss-newton" and have_grad:
-                # analytic-Jacobian Gauss-Newton (seeded from n_i,k_i = tracked prev frequency)
-                n_val, k_val, stop = _gauss_newton(omega_i, H_measured[idx], transfer_function,
-                                                   transfer_function_dn, n_i, k_i,
-                                                   config.n_bounds, config.k_bounds, d=d)
-                result = SimpleNamespace(x=np.array([n_val, k_val]))
-                # Same as for a scipy minimizer below: where it stopped is no result
-                if stop is not None:
-                    unconverged += 1
-                    stops[stop] += 1
-                    result = SimpleNamespace(x=np.array([np.nan, np.nan]))
-            else:
-                def objective(x):
+                def jac(x):
                     if d is None:
-                        H_model_i = transfer_function(omega_i, x[0], x[1])
+                        H_i = transfer_function(omega_i, x[0], x[1])
+                        dH_i = transfer_function_dn(omega_i, x[0], x[1])
                     else:
-                        H_model_i = transfer_function(omega_i, x[0], x[1], d)
-                    return error_func(H_measured[idx], H_model_i)
+                        H_i = transfer_function(omega_i, x[0], x[1], d)
+                        dH_i = transfer_function_dn(omega_i, x[0], x[1], d)
+                    return grad_func(H_measured[idx], H_i, dH_i)
 
-                jac = None
-                if have_grad and config.optimizer in ("TNC", "L-BFGS-B"):
-                    grad_func = ERROR_GRADIENTS[config.error_function]
+            result = _run_inner_optimizer(objective, n_i, k_i, config, jac=jac)
+            # A minimizer that did not converge hands back where it stopped, often the start
+            # value, which would pass for a result. It is no result, so it is left as NaN.
+            if not result.success:
+                unconverged += 1
+                stops[config.optimizer] += 1
+                result = SimpleNamespace(x=np.array([np.nan, np.nan]))
+        n_optimal[idx], k_optimal[idx] = result.x
+        if on_frequency is not None:
+            on_frequency(idx + 1, len(omega), omega_i / (2 * np.pi), *result.x)
 
-                    def jac(x):
-                        if d is None:
-                            H_i = transfer_function(omega_i, x[0], x[1])
-                            dH_i = transfer_function_dn(omega_i, x[0], x[1])
-                        else:
-                            H_i = transfer_function(omega_i, x[0], x[1], d)
-                            dH_i = transfer_function_dn(omega_i, x[0], x[1], d)
-                        return grad_func(H_measured[idx], H_i, dH_i)
-
-                result = _run_inner_optimizer(objective, n_i, k_i, config, jac=jac)
-                # A minimizer that did not converge hands back where it stopped, often the start
-                # value, which would pass for a result. It is no result, so it is left as NaN,
-                # and the tracking falls back to the analytical start for the next frequency.
-                if not result.success:
-                    unconverged += 1
-                    stops[config.optimizer] += 1
-                    result = SimpleNamespace(x=np.array([np.nan, np.nan]))
-            n_optimal[idx], k_optimal[idx] = result.x
-            prev_result = result
-            done += 1
-            if on_frequency is not None:
-                on_frequency(done, len(omega), omega_i / (2 * np.pi), *result.x)
-
-            if idx == peak_idx:
-                peak_result = result
-
-            # Solutions on a bound, counted for one line at the end. n at either bound is
-            # concerning. k at its upper bound is, k = 0 at the lower is normal for a
-            # transparent material.
-            if np.isclose(result.x[0], config.n_bounds[0]) or np.isclose(result.x[0], config.n_bounds[1]):
-                n_on_bound += 1
-            if np.isclose(result.x[1], config.k_bounds[1]) and not np.isinf(config.k_bounds[1]):
-                k_on_bound += 1
+        # Solutions on a bound, counted for one line at the end. n at either bound is
+        # concerning. k at its upper bound is, k = 0 at the lower is normal for a
+        # transparent material.
+        if np.isclose(result.x[0], config.n_bounds[0]) or np.isclose(result.x[0], config.n_bounds[1]):
+            n_on_bound += 1
+        if np.isclose(result.x[1], config.k_bounds[1]) and not np.isinf(config.k_bounds[1]):
+            k_on_bound += 1
 
     # One line for all of them: a hard band can fail at a thousand frequencies, and a warning
     # each would bury the log.

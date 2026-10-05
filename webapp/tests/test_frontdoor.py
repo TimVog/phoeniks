@@ -465,10 +465,11 @@ def test_an_optimizer_that_returns_nan_breaks_neither_the_live_plot_nor_the_resu
     real = optimization._gauss_newton
     calls = [0]
 
+    # Every 47th frequency: a prime, so the gaps land on every row of the file's thinned grid
     def sometimes_nan(*args, **kwargs):
         calls[0] += 1
         n, k, stop = real(*args, **kwargs)
-        return n, k, "the iteration limit" if calls[0] % 50 == 0 else stop
+        return n, k, "the iteration limit" if calls[0] % 47 == 0 else stop
     monkeypatch.setattr(optimization, "_gauss_newton", sometimes_nan)
 
     request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
