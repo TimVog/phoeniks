@@ -299,7 +299,7 @@ api.slots.reference = confirmed;
 api.slots.sample = confirmed;
 check(api.reachable("preprocess") === true, "preprocessing opens once both traces are in");
 check(api.reachable("signal") === false, "the echo step must wait until preprocessing has run");
-["preprocess", "signal", "window", "thickness"].forEach(function (s) { api.done.add(s); });
+["preprocess", "pulse", "signal", "window", "thickness"].forEach(function (s) { api.done.add(s); });
 check(api.reachable("extract") === false, "the extraction must wait until a thickness is in force");
 // An entered thickness, chosen: the radio is the one checked element the stub page answers.
 sandbox.document.getElementById("thickness_mm").value = "1.5177";

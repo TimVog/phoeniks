@@ -1,9 +1,6 @@
 site_name: phoeniks
 site_description: THz time-domain spectroscopy refractive index extraction
 site_url: https://timvog.github.io/phoeniks
-repo_url: https://github.com/TimVog/phoeniks
-repo_name: TimVog/phoeniks
-edit_uri: edit/main/docs/
 
 # A page is "theory/path-enumeration.html", not "theory/path-enumeration/index.html".
 # The site is served from disk when the manual is opened from inside the app, and with
@@ -11,8 +8,14 @@ edit_uri: edit/main/docs/
 # things, which any link registry would then have to know the rule for.
 use_directory_urls: false
 
+# Built into the app's static tree, so the app serves its own manual and it reads offline.
+# The directory is generated and gitignored.
+site_dir: webapp/static/manual
+
 theme:
   name: material
+  # One template override, so the manual takes the app's theme from the link that opens it
+  custom_dir: overrides
   language: en
   # The theme fetches Roboto from Google Fonts by default, which is a request to a
   # third party on every page view and a request that simply hangs with no network.
@@ -21,34 +24,40 @@ theme:
   font: false
   features:
     - navigation.sections
+    # The page's sections inside the left column, so a wide window shows one column beside
+    # the text and reads as a manual
+    - toc.integrate
     - navigation.top
-    - search.suggest
-    - search.highlight
     - content.code.copy
+  # Keyed by media and without a toggle, so the manual follows the desktop like the app does.
+  # The colours themselves come from the app's stylesheet, see assets/phoeniks.css.
   palette:
-    - scheme: default
-      toggle:
-        icon: material/toggle-switch-off-outline
-        name: Switch to dark mode
-      primary: teal
-      accent: purple
-    - scheme: slate
-      toggle:
-        icon: material/toggle-switch
-        name: Switch to light mode
-      primary: teal
-      accent: lime
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
 
 nav:
   - Home: index.md
+  - Using the app:
+      - Starting and finding your way: app/index.md
+      - The steps: app/steps.md
+      - Checks: app/checks.md
   - Theory:
+      - The model behind the numbers: theory/model.md
       - Counting paths through a stack: theory/path-enumeration.md
 
-plugins:
-  - search
+# A manual of a few pages is read by its headings, so it carries no plugins
+plugins: []
+
+# The version and commit beside the name in the header, as in the app's masthead
+hooks:
+  - overrides/build.py
 
 markdown_extensions:
   - admonition
+  # Headings declare their own anchors, "## Thickness { #thickness }", so the app's links
+  # survive a reworded heading
   - attr_list
   - footnotes
   - pymdownx.details
@@ -59,6 +68,9 @@ markdown_extensions:
   - pymdownx.arithmatex:
       generic: true
   - tables
+  # No pilcrow beside a heading: inside the app there is no address bar to paste it into
+  - toc:
+      permalink: false
 
 # Arithmatex only rewrites the markup, so without this loader the equations stay as raw
 # text. Vendored and pinned rather than fetched from a CDN: an unpinned third-party script
@@ -67,3 +79,6 @@ markdown_extensions:
 extra_javascript:
   - javascripts/mathjax.js
   - javascripts/tex-mml-svg.js
+
+extra_css:
+  - assets/phoeniks.css

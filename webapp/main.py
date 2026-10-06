@@ -24,6 +24,7 @@ from functools import lru_cache
 from typing import Literal
 
 import jobs
+import manual
 import readings
 import resources
 import results
@@ -35,9 +36,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pipeline import config_from, echo_stage, prepare_spectrum, preprocess_stage
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
-from phoeniks.config import EchoConfig, ExtractionConfig
 from phoeniks.utils.provenance import provenance
 
 STATIC = resources.bundled("static")
@@ -86,9 +86,12 @@ class SignalRequest(BaseModel):
     entered_mm: float | None = Field(default=None, gt=0)
     spectrum_mm: float | None = Field(default=None, gt=0)
     compute_spectrum: bool = True
-    echo_n_min: float = 1.3
-    echo_n_max: float = 8.0
+    # An echo arrives 2 n delay / (n - 1) after the main pulse, so both indices stay above 1
+    echo_n_min: float = Field(default=1.3, gt=1)
+    echo_n_max: float = Field(default=8.0, gt=1)
     max_echoes: int = Field(default=5, ge=1)
+    # The main pulse extent: the sample peak +- this many pulse widths
+    main_pulse_half_width: float = Field(default=2.0, gt=0)
     # Above this, preprocessing low-pass filters and resamples. Raised to keep a finer grid.
     max_frequency_thz: float = Field(default=30.0, gt=0)
     n_min: float = 1.3
@@ -118,6 +121,14 @@ class SignalRequest(BaseModel):
     # step runs that stage too. Leaving it on the later request meant the thickness
     # was computed over a different band than the extraction, quietly.
     freq_low_floor_thz: float | None = 0.2
+
+    @field_validator("echo_n_max")
+    @classmethod
+    def _echo_range_ascends(cls, n_max: float, info: ValidationInfo) -> float:
+        n_min = info.data.get("echo_n_min")
+        if n_min is not None and n_max <= n_min:
+            raise ValueError("must be above the lowest index to look for")
+        return n_max
 
 class ExtractRequest(SignalRequest):
     """The earlier steps' knobs plus the last step's own."""
@@ -167,7 +178,8 @@ def _preprocess_stage(request: SignalRequest):
 def _signal_stage(request: SignalRequest):
     return _cached_signal_stage(_key(request.reference), _key(request.sample),
                                 request.max_frequency_thz, request.echo_n_min,
-                                request.echo_n_max, request.max_echoes)
+                                request.echo_n_max, request.max_echoes,
+                                request.main_pulse_half_width)
 
 
 @lru_cache(maxsize=8)
@@ -182,13 +194,15 @@ def _cached_preprocess_stage(reference: tuple, sample: tuple, max_frequency_thz:
 
 @lru_cache(maxsize=8)
 def _cached_signal_stage(reference: tuple, sample: tuple, max_frequency_thz: float,
-                         n_min: float, n_max: float, max_echoes: int):
+                         n_min: float, n_max: float, max_echoes: int,
+                         main_pulse_half_width: float):
     """Echo analysis on the preprocessed traces, memoised on the inputs that change it.
 
     The later steps need its output, and re-running it on every request would be wasteful
     for something the user did not change.
     """
-    cfg = ExtractionConfig(echo=EchoConfig(n_min=n_min, n_max=n_max, max_echoes=max_echoes))
+    cfg = config_from({"echo_n_min": n_min, "echo_n_max": n_max, "max_echoes": max_echoes,
+                       "main_pulse_half_width": main_pulse_half_width})
     preprocessed = _cached_preprocess_stage(reference, sample, max_frequency_thz)
     return echo_stage(copy.deepcopy(preprocessed), cfg)
 
@@ -242,6 +256,16 @@ def build() -> dict:
     """Version and commit of the library doing the work, as its output files state them."""
     prov = provenance()
     return {"build": prov["summary"].removeprefix("phoeniks "), "source": prov["source"]}
+
+
+@app.get("/api/manual")
+def manual_topics() -> dict:
+    """The whole topic map, fetched once when the page loads, so the page knows before anyone
+    clicks which "?" has a destination. built is separate because a fresh checkout has the
+    topics registered and the site not built yet."""
+    built = manual.is_built()
+    return {"built": built, "note": "" if built else manual.MISSING_NOTE,
+            "topics": {topic: manual.url_for(topic) for topic in manual.TOPICS}}
 
 
 @app.post("/api/parse")
@@ -319,6 +343,15 @@ def preprocess(request: SignalRequest) -> dict:
     """The preprocessing step: both traces on one grid, and what that did to them."""
     with _reported():
         return results.preprocess_result(_preprocess_stage(request), request.model_dump())
+
+
+@app.post("/api/pulse")
+def pulse(request: SignalRequest) -> dict:
+    """The main pulse step: its width and extent, the reference laid over the sample, and
+    what the echo analysis made of the echoes with that extent."""
+    with _reported():
+        return results.pulse_result(_preprocess_stage(request), request.model_dump(),
+                                    _signal_stage(request).echoes)
 
 
 @app.post("/api/signal")

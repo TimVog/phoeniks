@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{#- The manual follows the app's theme. The app opens the manual with ?theme=light, dark or
+    auto, and this stores that choice the way material stores its own palette choice, before
+    material's script at the top of the body applies it, so the first frame is already right.
+    Links inside the manual carry no parameter and keep the stored choice. The index is the
+    entry's place in the palette list of mkdocs.yml, light first, then dark. -#}
+{% block extrahead %}
+{#- A link to another host opens in the system browser, the manual window stays on the
+    manual. Without a target the window would follow it, and offline it cannot load. -#}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  document.querySelectorAll("a[href]").forEach(function (a) {
+    if (a.host && a.host !== location.host) {
+      a.target = "_blank";
+      a.rel = "noopener";
+    }
+  });
+});
+</script>
+{#- The build beside the name, drawn by assets/phoeniks.css -#}
+<style>:root { --phoeniks-build: "{{ config.extra.build }}"; }</style>
+<script>
+(function () {
+  var theme = new URLSearchParams(location.search).get("theme");
+  if (theme !== "light" && theme !== "dark" && theme !== "auto") return;
+  if (theme === "auto") {
+    theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  var dark = theme === "dark";
+  __md_set("__palette", {
+    index: dark ? 1 : 0,
+    color: {
+      media: dark ? "(prefers-color-scheme: dark)" : "(prefers-color-scheme: light)",
+      scheme: dark ? "slate" : "default"
+    }
+  });
+})();
+</script>
+{% endblock %}

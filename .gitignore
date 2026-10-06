@@ -159,6 +159,10 @@ literature/
 # Documentation
 # =============================================================================
 site/
+# The manual, built by mkdocs into the app's static tree
+webapp/static/manual/
+# Regression tests on internal data, which stays out of the repository
+test_local/
 docs/_build/
 
 # =============================================================================

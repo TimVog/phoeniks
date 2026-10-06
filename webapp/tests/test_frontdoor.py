@@ -22,9 +22,11 @@ import time
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 HERE = Path(__file__).resolve().parent
 WEBAPP = HERE.parent
@@ -33,6 +35,7 @@ sys.path.insert(0, str(WEBAPP))
 import bridge  # noqa: E402
 import jobs  # noqa: E402
 import main  # noqa: E402
+import readings  # noqa: E402
 import work  # noqa: E402
 
 INDEX = (WEBAPP / "static" / "index.html").read_text()
@@ -723,7 +726,7 @@ def test_the_window_path_is_taken_and_gets_the_served_url(monkeypatch):
             self.events = type("Events", (), {"loaded": FakeEvent()})()
 
         def show(self):
-            pass
+            opened["shows"] = opened.get("shows", 0) + 1
 
     class FakeWebview:
         @staticmethod
@@ -750,6 +753,10 @@ def test_the_window_path_is_taken_and_gets_the_served_url(monkeypatch):
     assert opened["served"] == 200
     # Hidden until the page loaded, so a dark desktop sees no white flash
     assert opened["kwargs"]["hidden"] is True and "shown_on_load" in opened
+    # Shown once: a reload fires loaded again, and show() would pull the app over the manual
+    opened["shown_on_load"]()
+    opened["shown_on_load"]()
+    assert opened["shows"] == 1
     # main() returns only after shutting the server down, so the port is free again.
     assert not wait_for(f"http://127.0.0.1:{port}/api/build", timeout_s=3)
 
@@ -1352,3 +1359,51 @@ def test_a_saved_session_is_shown_selected_in_the_file_manager(tmp_path, monkeyp
     assert bridge.Bridge().reveal(str(tmp_path), "coc.zip") is True
     assert bridge.Bridge().reveal(str(archive), "coc.zip") is True, "the zip itself was chosen"
     assert len(started) == 2 and all(str(archive) in " ".join(c) for c in started)
+
+
+@pytest.mark.parametrize("n_min, n_max, field", [(1.0, 8.0, "echo_n_min"),
+                                                  (3.0, 2.0, "echo_n_max")])
+def test_an_echo_index_range_that_cannot_place_an_echo_is_refused(n_min, n_max, field):
+    """An echo arrives 2 n delay / (n - 1) after the main pulse: both indices above 1, and
+    the range ascending."""
+    with pytest.raises(ValidationError) as refused:
+        main.SignalRequest(**measurement(), echo_n_min=n_min, echo_n_max=n_max)
+    assert [e["loc"] for e in refused.value.errors()] == [(field,)]
+
+
+@pytest.mark.parametrize("echo_times, has_echo, verdict, clearance", [
+    ([], True, "Thin sample", "ok"),
+    ([1.5e-12], True, "Found the first echo at 1.50 ps", "ok"),
+    ([], False, "No echo found", "warn"),
+])
+def test_the_main_pulse_step_says_what_the_model_does_with_the_echoes(echo_times, has_echo,
+                                                                       verdict, clearance):
+    """Three verdicts, and the hidden-echo warning only when nothing was found while an echo
+    at n_max would arrive inside the extent."""
+    pulse = {"ref_fwhm": 0.8e-12, "sam_fwhm": 0.8e-12, "delay": 0.2e-12, "peak": 0.0,
+             "extent": (-1.6e-12, 1.6e-12)}
+    echoes = SimpleNamespace(echo_times=np.array(echo_times), has_echo=has_echo)
+    out = {r.id: r for r in readings.pulse_readings(pulse, echoes, n_max=8.0)}
+    assert out["pulse.echo"].value.startswith(verdict)
+    assert out["pulse.clearance"].state == clearance
+
+
+def test_the_main_pulse_step_measures_the_width_and_sets_the_extent():
+    """The width measured on the reference, the extent the peak +- that many widths, and the
+    same factor reaches the echo analysis."""
+    measured = main.pulse(main.SignalRequest(**measurement()))
+    plot = measured["plot"]
+    lo, hi = plot["extent_ps"]
+    assert hi - lo == pytest.approx(4 * plot["width_ps"])
+    assert lo < 0 < hi, "the time axis starts at the sample's peak"
+    assert {r["id"] for r in measured["readings"]} == {"pulse.width", "pulse.echo",
+                                                       "pulse.broadening", "pulse.clearance"}
+    json.dumps(measured, allow_nan=False)
+
+    request = main.SignalRequest(**measurement(), main_pulse_half_width=3)
+    lo, hi = main.pulse(request)["plot"]["extent_ps"]
+    assert hi - lo == pytest.approx(6 * plot["width_ps"])
+    debug = main._signal_stage(request).echoes.debug
+    time = main._signal_stage(request).interpolated.time
+    width = time[debug.sam_right_idx] - time[debug.sam_left_idx]
+    assert width == pytest.approx(6 * debug.pulse_width, abs=2 * (time[1] - time[0]))

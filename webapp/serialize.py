@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import numpy as np
 from scipy.interpolate import CubicSpline
+from scipy.signal import hilbert
 
 from phoeniks.types import THzData
 from phoeniks.utils.signal import find_time_delay
@@ -203,3 +204,39 @@ def quasi_space_payload(debug, points: int = 3000) -> dict:
     return {"time_ps": _series(time[tops] * 1e12), "amplitude": _series(spectrum[tops]),
             "search_ps": [debug.search[0] * 1e12, debug.search[1] * 1e12],
             "peak_ps": None if debug.peak is None else debug.peak * 1e12}
+
+
+def pulse_payload(data: THzData, pulse: dict, echoes) -> dict:
+    """The main pulse step's plot: the sample with the reference moved onto it by the
+    cross-correlation delay, both Hilbert envelopes |E|, and the first echo when the echo
+    analysis found one.
+
+    Time runs from the sample's peak. The data spans +- 20 reference widths so the extent can
+    grow inside it, the view +- 10, set from the measured width so it stays while the extent
+    moves.
+    """
+    interpolated = data.interpolated
+    time = interpolated.time
+    ref, sam = interpolated.ref_time_signal, interpolated.sam_time_signal
+    fwhm, peak, delay = pulse["ref_fwhm"], pulse["peak"], pulse["delay"]
+    view = (time >= peak - 20 * fwhm) & (time <= peak + 20 * fwhm)
+    shown = time[view]
+    moved = np.interp(shown - delay, time, ref, left=0.0, right=0.0)
+    ref_env = np.interp(shown - delay, time, np.abs(hilbert(ref)), left=np.nan, right=np.nan)
+    lo, hi = pulse["extent"]
+    return {
+        "time_ps": _series((shown - peak) * PS),
+        "sample": _series(sam[view]),
+        "reference": _series(moved),
+        "sample_envelope": _series(np.abs(hilbert(sam))[view]),
+        "reference_envelope": _series(ref_env),
+        "extent_ps": [float((lo - peak) * PS), float((hi - peak) * PS)],
+        "view_ps": float(10 * fwhm * PS),
+        "peak_ps": float(peak * PS),
+        "delay_ps": float(delay * PS),
+        "width_ps": float(fwhm * PS),
+        "sam_fwhm_ps": float(pulse["sam_fwhm"] * PS),
+        "half_width": float(pulse["half_width"]),
+        "first_echo_ps": (float((echoes.echo_times[0] - peak) * PS)
+                          if len(echoes.echo_times) else None),
+    }

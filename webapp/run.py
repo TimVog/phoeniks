@@ -115,6 +115,21 @@ def desktop_ground() -> str:
     return "#17181a" if style == "Dark" else "#fbfbfa"
 
 
+def once(action):
+    """action, run on the first call only. On macOS show() also brings the window to the
+    front, so a second call would pull the app over the manual."""
+    lock = threading.Lock()
+    done = []
+
+    def run_once(*_args, **_kwargs):
+        with lock:
+            if done:
+                return
+            done.append(True)
+        action()
+    return run_once
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run phoeniks.")
     parser.add_argument("--no-window", action="store_true",
@@ -164,7 +179,18 @@ def main() -> None:
         window = webview.create_window("phoeniks", url, width=1500, height=950,
                                        min_size=(1100, 700), js_api=Bridge(), hidden=True,
                                        background_color=desktop_ground())
-        window.events.loaded += window.show
+        # Shown once, when the page has loaded or after a few seconds if it never does.
+        # loaded fires again on every reload of the page.
+        show = once(window.show)
+        window.events.loaded += show
+        fallback = threading.Timer(5.0, show)
+        fallback.daemon = True
+        fallback.start()
+        if sys.platform == "darwin":
+            # Every window stands on its own, so the manual opens beside the app also while
+            # the app is in full screen
+            from AppKit import NSWindow
+            NSWindow.setAllowsAutomaticWindowTabbing_(False)
         webview.start()  # returns when the window is closed
     except KeyboardInterrupt:
         pass

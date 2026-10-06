@@ -1,15 +1,17 @@
 """What the page may ask the operating system for, and nothing else.
 
 An open dialog, a save dialog, a folder picker for the session folder, and the file manager
-showing a saved session. A manual window waits on there being a manual to open.
+showing a saved session, and the manual in a window of its own.
 """
 
 from __future__ import annotations
 
 import base64
+import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 class Bridge:
@@ -25,6 +27,40 @@ class Bridge:
     letting a full path back into it would undo the scrubbing `jobs.scrub` does on the other
     side.
     """
+
+    def __init__(self) -> None:
+        # The manual's window, so a second "?" navigates it rather than opening another one
+        self._manual = None
+
+    def open_manual(self, url: str, background: str = "#ffffff") -> bool:
+        """The manual in its own window at url, reused on later calls.
+
+        A second window, so it is read beside the form it explains. webview.windows says
+        whether the reader closed it, then a new one opens. A window still open comes to the
+        front, out of the Dock when minimised, so a "?" never answers behind the app. Text
+        can be selected, a reader follows a line with the cursor and copies terms.
+        background is the page's ground as
+        #rrggbb, so a dark desktop sees no white flash, and dropped when it cannot be read: a
+        window that flashes white is better than none.
+
+        Only addresses on this program's own server are opened. False sends the page to its
+        browser fallback.
+        """
+        import webview
+
+        if not local_url(url):
+            return False
+        if self._manual is not None and self._manual in webview.windows:
+            self._manual.load_url(url)
+            self._manual.restore()
+            self._manual.show()
+            return True
+        ground = hex_triplet(background)
+        options = {"width": 900, "height": 980, "text_select": True}
+        if ground is not None:
+            options["background_color"] = ground
+        self._manual = webview.create_window("phoeniks manual", url, **options)
+        return True
 
     def open_text(self) -> dict | None:
         """A file chosen in the OS dialog, as its name and its bytes in base64.
@@ -91,3 +127,18 @@ def reveal_command(path: Path, platform: str) -> list[str]:
     if platform.startswith("win"):
         return ["explorer", f"/select,{path}"]
     return ["xdg-open", str(path.parent)]
+
+
+def local_url(url: str) -> bool:
+    """Whether url is an absolute http address on this machine, where the app serves itself."""
+    if not isinstance(url, str):
+        return False
+    parts = urlsplit(url)
+    return parts.scheme in ("http", "https") and parts.hostname in ("127.0.0.1", "localhost")
+
+
+def hex_triplet(value: str) -> str | None:
+    """value if the window layer takes it as a background (#rgb or #rrggbb), else None."""
+    if not isinstance(value, str):
+        return None
+    return value if re.fullmatch(r"#(?:[0-9a-fA-F]{3}){1,2}", value) else None

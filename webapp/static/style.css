@@ -206,7 +206,11 @@ main.folded { grid-template-columns: 3.4rem minmax(0, 1fr); }
 
 /* On a heading the mark is the only interactive thing in it, so it may sit inline and inherit
    the heading's own quiet color rather than being given a box. */
-.readings h3 .manual, .canvas h2 .manual { margin-left: 0.35rem; text-transform: none; }
+.readings h3 .manual, .canvas h2 .manual, .tree h3 .manual {
+  margin-left: 0.35rem; text-transform: none; letter-spacing: 0;
+}
+/* A mark waits hidden until the manual says it has a destination */
+.manual[hidden] { display: none; }
 /* Four states and three of them are a verdict. Green for a check that passed, and plain gray
    for a reading nobody can put a level on: it used to be the other way round in emphasis, an
    `ok` reading drawn as a gray dot while the one that could not be judged wore a dashed ring,
@@ -779,7 +783,13 @@ label.slide-row { grid-template-columns: var(--form-cols) minmax(8rem, 1.4fr); }
                                  background: none; accent-color: var(--accent); }
 /* Shown only while a bound is still the echo analysis's suggestion. */
 .tag { margin-left: 0.35rem; padding: 0 0.35rem; border: 1px solid var(--line);
-       border-radius: 3px; color: var(--muted); font-size: 0.72rem; }
+       border-radius: 3px; color: var(--muted); font-size: 0.72rem; white-space: nowrap; }
+/* The main pulse row: every label is a four column form row and the slider a fifth, where the
+   name's column would shrink until its tag breaks. Here the name keeps its width. */
+.pulse-form label.slide-row {
+  grid-template-columns: minmax(8.5rem, max-content) 2rem 6rem 4.6rem minmax(8rem, 1fr);
+}
+.pulse-form label.slide-row .name { white-space: nowrap; }
 button.small { height: auto; width: auto; padding: 0.1rem 0.5rem; font-size: 0.78rem; }
 .note-row { grid-template-columns: 1fr; gap: 0.5rem; }
 .note-row .origin { display: inline; }
@@ -857,11 +867,20 @@ code {
    never buttons, every value in full. */
 .step-values { list-style: none; margin: 0.4rem 0 0; padding: 0; }
 .step-values .reading { cursor: default; }
+/* A value and its "?" on one line, as in the checks column */
+.step-values li { display: flex; align-items: baseline; }
+.step-values li > .reading { flex: 1 1 auto; min-width: 0; }
 
 /* The thickness tree. Fixed column widths, so a box never squeezes its name onto two lines,
    with wide gaps for the wires between them. A narrow window scrolls the tree sideways
    rather than folding it, a diagram folded is no longer the same diagram. */
 .tree-wrap { overflow-x: auto; margin-top: 0.4rem; }
+/* A styled scrollbar stays visible. macOS hides the overlay one until a scroll starts, and a
+   mouse wheel only scrolls sideways with shift held, so a clipped tree gave no hint. */
+.tree-wrap::-webkit-scrollbar { height: 0.6rem; }
+.tree-wrap::-webkit-scrollbar-track { background: var(--panel); border-radius: 0.3rem; }
+.tree-wrap::-webkit-scrollbar-thumb { background: var(--line); border-radius: 0.3rem; }
+.tree-wrap::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 .tree {
   position: relative; display: grid; align-items: center;
   grid-template-columns: 15rem 3rem 7.5rem 3.5rem 17rem 4rem 7rem 3rem 11rem;
@@ -935,3 +954,6 @@ code {
   gap: 0.8rem; }
 .small-plot { height: 17rem; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .small-plot.wide { height: 19rem; }
+
+/* Two panes, low enough that the plot and the slider above it fit on one screen */
+#pulse-plot { height: max(22rem, 44vh); }

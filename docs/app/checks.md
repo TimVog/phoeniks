@@ -1,0 +1,263 @@
+# Checks
+
+!!! danger "TODO: draft, to be rewritten"
+
+    Written as a first draft so the app's links have a destination. The wording is to be rewritten before publishing.
+
+Every check the app makes, grouped by the step that makes it. The thresholds are the app's,
+listed with each check. Some readings are values rather than verdicts: they appear in their
+step's pane instead of the checks column, and are marked as such below.
+
+Each check links to the field that most directly moves it. Most checks depend on several
+inputs at once, so that field is the first one to try.
+
+## Preprocessing { #checks-preprocess }
+
+### Sampling { #preprocess-sampling }
+
+A value, shown in the preprocessing pane.
+
+The time step of the measured traces, and the highest frequency it resolves, \(1/(2\,\delta t)\).
+When the traces are sampled finer than the
+[highest frequency kept](steps.md#preprocess) needs, they are low-pass filtered at that
+frequency and resampled. The reading then states both the measured and the new step, and
+carries a warning mark as a reminder that any signal above \(f_\text{max}\) is gone. Raise
+\(f_\text{max}\) if your emitter reaches beyond it.
+
+### Common time grid { #preprocess-grid }
+
+A value, shown in the preprocessing pane.
+
+Both traces on one grid: its number of points and its span. "already on one grid" means both
+files were sampled at exactly the same times, so nothing was changed. Otherwise both were
+interpolated onto one grid, and a trace that does not cover the whole span is filled with
+zeros where it has no data. Zero filling carries a warning: the traces cover different time
+spans, and the filled part is not a measurement.
+
+## Main pulse { #checks-pulse }
+
+### Pulse width { #pulse-width }
+
+A value, shown in the main-pulse pane. The FWHM of the reference pulse, measured as the full width at half
+maximum of the autocorrelation of its squared envelope. The sample's width, measured the same
+way, stands beside it.
+
+### Sample pulse broadening { #pulse-broadening }
+
+The sample's pulse width divided by the reference's. Warns at 1.5 and above. Two things
+broaden the sample pulse. Dispersion delays some frequencies more than others. Absorption that
+grows with frequency removes the high frequencies, and a narrower spectrum is a longer pulse.
+The extent, built from the reference's width, may then end before the sample pulse's tail
+does. Widen the extent in the
+[main pulse step](steps.md#pulse).
+
+### Echoes { #pulse-echo }
+
+A value, shown in the main-pulse pane: thin sample, the first echo found, or no echo found, and
+what the model accounts for in each case. The [main pulse step](steps.md#pulse) explains the
+three.
+
+### Room for the first echo { #pulse-clearance }
+
+The time between the end of the extent and the arrival of an echo at the highest index the
+echo search allows, \(2 n_\text{max}\,\Delta t / (n_\text{max} - 1)\) after the main pulse
+with \(\Delta t\) the delay between the pulses. Warns when that echo would arrive inside the
+extent and the echo search found none: an echo could then be hidden in the main pulse. Look at
+the envelope in the [main pulse step](steps.md#pulse) for a shoulder on the sample, narrow the
+extent, or lower \(n_\text{max}\) when the material's index is known to be lower.
+
+## Signal and echoes { #checks-signal }
+
+### Echoes found { #echo-count }
+
+How many of the [reflections searched](steps.md#signal) were found above the noise. None found
+is bad: without an echo there is nothing to time, and the window has no echo to place. Widen
+the index range, \(n_\text{min}\) and \(n_\text{max}\), if you expect echoes the search window
+misses. Thick or strongly absorbing samples can have echoes too weak to find, in which case
+the analysis continues without them.
+
+### Echo resolution { #echo-resolution }
+
+Shown instead of the echo count when the sample is too thin for its echoes to separate from
+the main pulse. The analysis detects that echoes are present but cannot place them in time,
+and assumes the number of reflections searched. Always a warning: everything that depends on
+echo timing, the [echo index](#echo-index) and the window suggestion, is weaker on such a
+sample, and the absorption tends to come out high ([absorption on an unresolved-echo
+sample](#alpha-thin)).
+
+### Echo separation { #echo-separation }
+
+The smallest spacing between two detected echoes, in ps and in pulse widths. The pulse width is
+the full width at half maximum of the reference pulse. Below 3 pulse widths it is a warning:
+neighbouring echoes overlap, and their times and heights become less reliable.
+
+### Index implied by echo timing { #echo-index }
+
+A value, shown in the signal pane.
+
+From the main pulse delay \(\Delta t = (n_g-1)\,d/c\) and the first echo's delay
+\(\tau = 2 n_g d/c\) after the main pulse, the thickness cancels and leaves
+
+\[
+n_g = \frac{\tau}{\tau - 2\Delta t} .
+\]
+
+Both delays belong to a pulse, so this is the group index \(n_g\), not the phase index \(n\)
+the extraction returns ([phase and group index](../theory/model.md#phase-and-group-index)). The
+echo is only searched where the index range puts it, so this index always lies inside
+\(n_\text{min}\) to \(n_\text{max}\). Without a resolved echo there is no index, and the
+reading says so.
+
+The [extraction step](#extract-bounds) compares this index with the optimizer's bounds.
+
+### Thickness and absorption from the first echo { #echo-estimate }
+
+A value, shown in the signal pane.
+
+The same two delays also give \(d = c\,\Delta t/(n_g - 1)\). The first echo's peak height
+against the main pulse's gives an attenuation. The echo has made one extra round trip
+through the sample and two internal reflections, each with the field reflection coefficient
+\(r = (n-1)/(n+1)\), using the echo index for \(n\). What it lost beyond \(r^2\) is taken
+as absorbed over the round trip \(2d\). The app shows
+
+\[
+\alpha_\text{echo} = -\frac{1}{2d}\,\ln\!\left(\frac{E_\text{echo}}{r^2\,E_\text{main}}\right),
+\]
+
+with \(E\) the peak field amplitudes. On field amplitudes this is the field attenuation
+coefficient. The field decays as \(e^{-\alpha z/2}\) with the power absorption coefficient
+\(\alpha = 4\pi f k/c\) of the extraction
+([optical constants](../theory/model.md#optical-constants)), so
+\(\alpha_\text{echo}\) corresponds to \(\alpha/2\), averaged over the pulse's spectrum.
+
+!!! warning "Open: possible factor of 2 in the label"
+
+    The app labels this value \(\alpha\), like the extraction's power absorption coefficient,
+    while the formula gives the field attenuation, half of it. Which of the two to show is
+    open.
+
+A rough estimate in either case, from one echo at one time. Dispersion and absorption also
+broaden the echo, which lowers its peak more than its energy, so a peak-height ratio
+overestimates the absorption. The [thickness step](#thickness-spread) compares the \(d\)
+from here with the other estimates of \(d\).
+
+## Window and band { #checks-window }
+
+### Main pulse inside the window { #window-main-pulse }
+
+The main pulse is taken to extend two pulse widths either side of its peak. This check measures
+how far a window edge cuts into that extent, in pulse widths: above 0.25 is a warning, above 1
+is bad. A clipped main pulse changes what is extracted rather than adding noise to it. Move the
+edge named in the reading, \(t_0\) or \(t_1\), outwards.
+
+### Echoes inside the window { #window-echoes }
+
+How many of the detected echoes lie between \(t_0\) and \(t_1\). Fewer than all is a warning:
+the extraction's model includes the echoes the window keeps, and an echo half inside or just
+outside leaves a ripple in \(n\) and \(\alpha\). Move \(t_1\) past the last echo, or before an
+echo you want to exclude entirely. With no resolved echo there is nothing to place, and the
+reading carries no verdict.
+
+### Room for the roll-off { #window-rolloff }
+
+The window's tapers reach \(t_r\) beyond \(t_0\) and \(t_1\), and the reference's window is the
+same shape moved earlier by the main pulse delay. Both have to fit inside the recorded trace.
+The reading gives the margin before the start of the trace, for the reference's window, and
+after its end. Under 2 ps is a warning, a negative margin is bad, and the window cannot be
+applied. Shorten the roll-off \(t_r\), or move the edge away from the end of the trace.
+
+### Usable band { #band-extent }
+
+Checked after the extraction, shown with its results.
+
+The frequency range the extraction covers, detected from where the sample amplitude stands
+clear of the noise and the group delay is smooth, and starting no lower than the
+[low frequency floor](steps.md#window). Narrower than 0.5 THz is bad: too little is left to read
+a dispersion or a thickness from. A very narrow band usually means the sample absorbs most of
+the signal, or the window clips the main pulse. The floor \(f_0\) is the field that moves
+the lower edge.
+
+## Thickness { #checks-thickness }
+
+### Thickness from the spectrum { #thickness-spectrum }
+
+A value, shown in the thickness tree as the quasi-space seed.
+
+The thickness [quasi-space](steps.md#thickness-seed) found when you entered the step. "no
+Fabry-Perot peak found" is a warning: the etalon fringes were too weak to stand out, which
+happens on strongly absorbing samples, on samples whose index is close to the surrounding
+medium, and on thin ones whose fringe period is wider than the band. Enter a thickness instead, or widen the band with the low frequency floor.
+
+### Estimates of the thickness { #thickness-spread }
+
+How far apart the thickness estimates at hand sit, relative to the thickness in force: the
+echo estimate, quasi-space, and the entered value while it is the seed. From 2 % it is a
+warning, from 5 % bad.
+
+A large spread says the estimates disagree. Which one is right takes a closer look: a caliper
+and an optical method measure different things, and a rough surface, a wedge or a misplaced
+caliper spot all give honest differences. Look at the cost panes of the local algorithms and at
+the echo estimate before trusting any single value.
+
+## Extraction { #checks-extract }
+
+### Echo index within the bounds { #extract-bounds }
+
+Checked when you enter the extraction step, before anything is fitted.
+
+Whether the [index implied by the echo timing](#echo-index) lies between the optimizer bounds
+\(n_\text{min}\) and \(n_\text{max}\). Outside is bad. The echo gives the group index, which
+lies above the phase index under normal dispersion, so an echo index just above
+\(n_\text{max}\) alone does not prove the bounds wrong. Well outside them, it does. Bounds that exclude the true index force
+the fit into a wrong pair of \(n\) and thickness that can fit the data just as well
+([thickness and index](../theory/model.md#thickness-degeneracy)), and that would only show after
+the extraction. Widen the bounds to include the echo's index.
+
+### Optimizer converged { #optimize-converged }
+
+The number of frequencies in the band at which the solver did not converge. Those
+frequencies are left as gaps in \(n\) and \(\alpha\). The scipy solvers report convergence
+themselves, the default [Gauss-Newton solver](../theory/model.md#gauss-newton) counts a
+frequency as solved when its error is below \(10^{-10}\). A solution held at a bound is no gap,
+it is the value on the bound, see [Index on a bound](#optimize-rail). Any gap is a warning, gaps
+over 10 % of the
+band are bad. Gaps cluster at the band edges, where the signal is weakest, and near frequencies
+where the transfer function is distorted, for example by an echo cut by the window.
+
+### Index on a bound { #optimize-rail }
+
+The share of the band where \(n\) sits on \(n_\text{min}\) or \(n_\text{max}\), within 0.001. From
+1 % it is a warning, from 10 % bad. At those frequencies the optimizer ran into the edge of the
+search range, and the index shown is the bound itself. Widen the bounds, and check the
+thickness: a thickness that is far off pushes \(n\) towards a bound.
+
+### Absorption on an unresolved-echo sample { #alpha-thin }
+
+Shown when the echo analysis found echoes it could not separate from the main pulse, which
+marks a thin sample. Always a warning, with no field to change.
+
+On a thin sample the absorption is small against the thickness, \(\alpha d \ll 1\), so the
+whole absorption is a small change in amplitude. Any amplitude loss the model does not
+contain is then read as absorption and divided by a small \(d\): scattering, a wedge, the
+beam displaced by the sample, a reference that drifted between the two measurements. Most of
+these lose signal rather than add it, so the absorption comes out too high
+rather than scattered around the true value[^withayachumnankul2008b][^withayachumnankul2014].
+The index is affected much less, since it comes from the phase.
+
+!!! note "To be confirmed"
+
+    The reasoning above is the thin-sample argument. The check fires on a sample whose echoes
+    overlap the main pulse, which is how the app recognises a thin sample.
+
+### Absorption below zero { #alpha-negative }
+
+The share of the band where \(\alpha < 0\). From 5 % it is a warning, from 25 % bad. A little
+negative absorption on a transparent sample is noise around zero. A lot of it means the sample
+transmits more than the model allows at that index: a wrong thickness, a reference measured
+under different conditions than the sample, or a sample that does not match a flat slab. The
+thickness is the first thing to check.
+
+## References { #references }
+
+[^withayachumnankul2008b]: W. Withayachumnankul, B. M. Fischer, D. Abbott, "Material thickness optimization for transmission-mode terahertz time-domain spectroscopy", *Opt. Express* **16**(10), 7382 (2008). [doi:10.1364/OE.16.007382](https://doi.org/10.1364/OE.16.007382)
+[^withayachumnankul2014]: W. Withayachumnankul, J. F. O'Hara, W. Cao, I. Al-Naib, W. Zhang, "Limitation in thin-film sensing with transmission-mode terahertz time-domain spectroscopy", *Opt. Express* **22**(1), 972 (2014). [doi:10.1364/OE.22.000972](https://doi.org/10.1364/OE.22.000972)

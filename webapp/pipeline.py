@@ -41,7 +41,7 @@ from phoeniks.thickness.quasi_space import qs_scheller
 from phoeniks.thickness.total_variation import tv_dorney, tv_goumarre, tv_pathbuilder
 from phoeniks.types import ThicknessResult, THzData
 from phoeniks.utils.analytical import get_initial_refractive_index
-from phoeniks.utils.signal import find_time_delay
+from phoeniks.utils.signal import find_time_delay, measure_pulse_width
 
 
 def preprocess_stage(t_ref: np.ndarray,
@@ -53,8 +53,8 @@ def preprocess_stage(t_ref: np.ndarray,
 
     Each trace keeps its own time axis, one file per measurement as an oscilloscope saves
     them, and interpolate() puts both on one grid. Data sampled finer than max_frequency
-    needs is low-pass filtered and resampled. Nothing is cut: the screen has no field for
-    it yet, and cut_time() without bounds returns the traces whole.
+    needs is low-pass filtered and resampled. cut_time() without bounds keeps the traces
+    whole.
     """
     data = phoeniks.load(t_ref, ref, t_sam, sam)
     data = phoeniks.cut_time(data)
@@ -67,7 +67,8 @@ def echo_stage(data: THzData, cfg: ExtractionConfig) -> THzData:
     data = phoeniks.analyze_echoes(data,
                                    n_min=cfg.echo.n_min,
                                    n_max=cfg.echo.n_max,
-                                   max_echoes=cfg.echo.max_echoes)
+                                   max_echoes=cfg.echo.max_echoes,
+                                   main_pulse_half_width=cfg.echo.main_pulse_half_width)
     data.config = cfg
     return data
 
@@ -80,6 +81,27 @@ def signal_stage(t_ref: np.ndarray,
                  max_frequency: float = 30e12) -> THzData:
     """Everything up to and including the echo analysis, for a caller holding raw traces."""
     return echo_stage(preprocess_stage(t_ref, ref, t_sam, sam, max_frequency), cfg)
+
+
+def main_pulse(data: THzData, cfg: ExtractionConfig) -> dict:
+    """The main pulse as the echo analysis will see it, from the preprocessed traces.
+
+    The reference's FWHM is measured as analyze_echoes measures it, the sample's the same
+    way for comparison, and the reference is placed onto the sample by the cross-correlation
+    delay. The extent is the sample peak +- cfg.echo.main_pulse_half_width * the reference's
+    width.
+    """
+    interpolated = data.interpolated
+    time = interpolated.time
+    ref, sam = interpolated.ref_time_signal, interpolated.sam_time_signal
+    ref_fwhm = measure_pulse_width(time, ref)
+    sam_fwhm = measure_pulse_width(time, sam)
+    delay = find_time_delay(time, ref, sam)[0]
+    half = cfg.echo.main_pulse_half_width
+    peak = float(time[np.argmax(np.abs(sam))])
+    return {"ref_fwhm": float(ref_fwhm), "sam_fwhm": float(sam_fwhm), "delay": float(delay),
+            "width": float(ref_fwhm), "half_width": float(half), "peak": peak,
+            "extent": (peak - half * ref_fwhm, peak + half * ref_fwhm)}
 
 
 def extraction_stage(data: THzData,
@@ -182,9 +204,8 @@ def estimate_thickness(data: THzData, cfg: ExtractionConfig, method: str) -> tup
 
 
 # The local thickness algorithms, in the order the screen lists them, each seeded with d_guess.
-# Search range and band follow the polymer study, so a run here matches its numbers. R is the
-# search range a result has to stay inside: one within 5 % of its edge, or further from the
-# seed, counts as failed, as in the study. The TV ones have no search range of their own,
+# Search range and band are fixed. R is the search range a result has to stay inside: one
+# within 5 % of its edge, or further from the seed, counts as failed. The TV ones have no search range of their own,
 # their n range bounds them, so R only judges where they ended.
 LOCAL_BAND = (0.2e12, 2.0e12)
 LOCAL = {
@@ -291,7 +312,8 @@ def config_from(params: dict) -> ExtractionConfig:
     return ExtractionConfig(
         echo=EchoConfig(n_min=params.get("echo_n_min", 1.3),
                         n_max=params.get("echo_n_max", 8.0),
-                        max_echoes=params.get("max_echoes", 5)),
+                        max_echoes=params.get("max_echoes", 5),
+                        main_pulse_half_width=params.get("main_pulse_half_width", 2.0)),
         window=window,
         bandwidth=BandwidthConfig(freq_low_floor=None if floor_thz is None else floor_thz * 1e12),
         optimize=OptimizeConfig(n_bounds=(params.get("n_min", 1.3), params.get("n_max", 8.0))),

@@ -18,6 +18,7 @@ from pipeline import (
     config_from,
     estimate_thickness,
     extraction_stage,
+    main_pulse,
     pulse_index,
     refine_thickness,
     signal_stage,
@@ -32,6 +33,20 @@ def preprocess_result(data, params: dict) -> dict:
         "plot": serialize.trace_payload(data),
         "readings": readings_module.as_dicts(
             readings_module.preprocess_readings(data, max_frequency(params))),
+        "elapsed_ms": round(1e3 * (timer.perf_counter() - started), 1),
+    }
+
+
+def pulse_result(data, params: dict, echoes) -> dict:
+    """The main pulse step: the pulse's width and extent on the preprocessed traces, the
+    reference laid over the sample, the readings on it, and what the echo analysis found
+    with this extent."""
+    started = timer.perf_counter()
+    pulse = main_pulse(data, config_from(params))
+    return {
+        "plot": serialize.pulse_payload(data, pulse, echoes),
+        "readings": readings_module.as_dicts(
+            readings_module.pulse_readings(pulse, echoes, params.get("echo_n_max", 8.0))),
         "elapsed_ms": round(1e3 * (timer.perf_counter() - started), 1),
     }
 

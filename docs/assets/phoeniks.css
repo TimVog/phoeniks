@@ -1,0 +1,166 @@
+/* The manual wears the app's colours, the tokens of webapp/static/style.css under material's
+   variable names, since it opens beside the app and a different grey reads as a different
+   program. Both blocks are scoped to material's scheme attribute: material sets these variables
+   on body, where a value on :root would be shadowed. */
+
+[data-md-color-scheme="default"] {
+  --md-default-bg-color: #fbfbfa;
+  --md-default-fg-color: #1b1b1a;
+  --md-default-fg-color--light: #6b6b66;
+  --md-default-fg-color--lighter: #9a9a94;
+  --md-primary-fg-color: #ffffff;
+  --md-primary-bg-color: #1b1b1a;
+  --md-primary-bg-color--light: #6b6b66;
+  --md-accent-fg-color: #2f5d8c;
+  --md-typeset-a-color: #2f5d8c;
+  --md-code-bg-color: #edece9;
+  --phoeniks-line: #dcdcd6;
+  --phoeniks-panel: #ffffff;
+  --phoeniks-good: #2f6b46;
+  --phoeniks-warn: #9a5b12;
+  --phoeniks-bad: #963232;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: #17181a;
+  --md-default-fg-color: #e8e8e5;
+  --md-default-fg-color--light: #9a9a94;
+  --md-default-fg-color--lighter: #6b6b66;
+  --md-primary-fg-color: #1f2124;
+  --md-primary-bg-color: #e8e8e5;
+  --md-primary-bg-color--light: #9a9a94;
+  --md-accent-fg-color: #7fb0e0;
+  --md-typeset-a-color: #7fb0e0;
+  --md-code-bg-color: #2a2c30;
+  --phoeniks-line: #33363a;
+  --phoeniks-panel: #1f2124;
+  --phoeniks-good: #7fc39a;
+  --phoeniks-warn: #d9a45c;
+  --phoeniks-bad: #e08585;
+}
+
+/* The header as the app's masthead: the panel ground, the name, the build beside it in the
+   muted ink, and a line below */
+.md-header,
+.md-header--shadow {
+  box-shadow: 0 1px 0 var(--phoeniks-line);
+}
+
+.md-header__topic:first-child .md-ellipsis::after {
+  content: var(--phoeniks-build);
+  margin-left: 0.9rem;
+  font-size: 0.8em;
+  font-weight: 400;
+  color: var(--md-default-fg-color--light);
+}
+
+/* The check marks in the app's colours */
+.mark-ok { color: var(--phoeniks-good); }
+.mark-warn { color: var(--phoeniks-warn); }
+.mark-bad { color: var(--phoeniks-bad); }
+.mark-none { color: var(--md-default-fg-color--light); }
+
+/* The app's face, so a term here and a label there read as one vocabulary */
+body,
+.md-typeset {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* An SVG equation takes the colour of the text around it, so it follows the theme. Wide
+   displayed math scrolls on its own instead of widening the page. */
+.md-typeset mjx-container svg {
+  color: currentColor;
+}
+
+.md-typeset mjx-container[display="true"] {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.2rem 0;
+}
+
+/* Landing on an anchor from the app makes it glow slowly, so the eye finds it after the window
+   comes to the front. Two breaths, starting at full glow and ending at none. Slow enough to
+   read beside it. */
+.md-typeset :target {
+  animation: phoeniks-landed 2.5s ease-in-out -1.25s 2;
+  border-radius: 0.2rem;
+  scroll-margin-top: 2.4rem;
+}
+
+@keyframes phoeniks-landed {
+  0%,
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    background: color-mix(in srgb, var(--md-accent-fg-color) 22%, transparent);
+    box-shadow: 0 0 0.9rem 0.2rem color-mix(in srgb, var(--md-accent-fg-color) 40%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-typeset :target {
+    animation: none;
+    background: color-mix(in srgb, var(--md-accent-fg-color) 18%, transparent);
+  }
+}
+
+/* Room under the last section, so every heading can scroll to the top of the window and a
+   target near the end of a page lands where the eye looks first */
+.md-content__inner::after {
+  content: "";
+  display: block;
+  height: 60vh;
+}
+
+.md-typeset table:not([class]) {
+  background: var(--phoeniks-panel);
+}
+
+.md-typeset table:not([class]) td,
+.md-typeset table:not([class]) th {
+  border-color: var(--phoeniks-line);
+}
+
+/* Citations as [1] on the line, numbered in order of first use, each a link to its entry under
+   References at the end of the page, and the entries numbered the same way */
+.md-typeset sup:has(> .footnote-ref) {
+  vertical-align: baseline;
+  font-size: inherit;
+}
+
+.md-typeset .footnote-ref::before {
+  content: "[";
+}
+
+.md-typeset .footnote-ref::after {
+  content: "]";
+}
+
+.md-typeset .footnote {
+  font-size: inherit;
+  color: inherit;
+}
+
+.md-typeset .footnote > hr {
+  display: none;
+}
+
+.md-typeset .footnote > ol {
+  list-style: none;
+  counter-reset: reference;
+  margin-left: 0;
+}
+
+.md-typeset .footnote > ol > li {
+  counter-increment: reference;
+  position: relative;
+  margin-left: 2.4em;
+}
+
+.md-typeset .footnote > ol > li::before {
+  content: "[" counter(reference) "]";
+  position: absolute;
+  left: -2.4em;
+}

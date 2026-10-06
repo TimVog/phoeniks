@@ -96,6 +96,84 @@ def _pct(x: float) -> str:
     return f"{100 * x:.1f} %"
 
 
+# The sample's main pulse this much wider than the reference's has broadened, and the extent,
+# measured on the reference, may stop short of its tail.
+BROADENING_WARN = 1.5
+
+
+def pulse_readings(pulse: dict, echoes, n_max: float) -> list[Reading]:
+    """The main pulse: its width, how much the sample broadened it, what the echo analysis
+    made of the echoes with this extent, and whether an echo at the highest index the echo
+    search allows would still arrive after it.
+
+    pulse is what pipeline.main_pulse returns, echoes the echo analysis's result, n_max the
+    echo search's highest index. The earliest echo arrives 2 n delay / (n - 1) after the main
+    pulse, so n_max sets it.
+    """
+    ref_fwhm, sam_fwhm = pulse["ref_fwhm"], pulse["sam_fwhm"]
+    out = [Reading(
+        id="pulse.width", kind="value",
+        label="Pulse width",
+        value=f"{ref_fwhm * 1e12:.3f} ps FWHM on the reference, sample {sam_fwhm * 1e12:.3f} ps",
+        state="ok", worse="",
+    )]
+
+    found = len(echoes.echo_times)
+    thin = echoes.has_echo and found == 0
+    if thin:
+        verdict = ("Thin sample: the echoes overlap with the main pulse. The model accounts "
+                   "for them.")
+    elif found:
+        after = (echoes.echo_times[0] - pulse["peak"]) * 1e12
+        verdict = (f"Found the first echo at {after:.2f} ps after the main pulse. The model "
+                   "will account for the found echoes.")
+    else:
+        verdict = "No echo found. The model will not account for any echoes."
+    out.append(Reading(
+        id="pulse.echo", kind="value",
+        label="Echoes",
+        value=verdict,
+        state="ok", worse="",
+    ))
+
+    ratio = sam_fwhm / ref_fwhm
+    out.append(Reading(
+        id="pulse.broadening",
+        label="Sample pulse broadening",
+        value=f"sample {ratio:.2f} x the reference's width",
+        short=f"{ratio:.2f} x",
+        state="warn" if ratio >= BROADENING_WARN else "ok",
+        worse="a wider sample pulse", field="main_pulse_half_width",
+    ))
+
+    hi = pulse["extent"][1]
+    delay = pulse["delay"]
+    if delay > 0 and n_max > 1:
+        echo = pulse["peak"] + 2 * n_max * delay / (n_max - 1)
+        gap = echo - hi
+        if gap > 0:
+            value = f"an echo at n = {n_max:g} would arrive {gap * 1e12:.2f} ps after the main pulse ends"
+            state = "ok"
+        else:
+            value = f"an echo at n = {n_max:g} would arrive {-gap * 1e12:.2f} ps inside the main pulse"
+            # Only a search that came back empty leaves the question open: a thin sample and
+            # a found echo are both accounted for.
+            if thin or found:
+                state = "ok"
+            else:
+                value += ", and no echo was found: one could be hidden in the main pulse"
+                state = "warn"
+        out.append(Reading(
+            id="pulse.clearance",
+            label="Room for the first echo",
+            value=value,
+            short=f"{gap * 1e12:.2f} ps",
+            state=state,
+            worse="a wider extent or a higher n_max", field="main_pulse_half_width",
+        ))
+    return out
+
+
 def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
     """What putting both traces on one grid did to them: the sampling and the grid.
 

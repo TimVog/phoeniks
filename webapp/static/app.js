@@ -16,7 +16,7 @@ const $ = (id) => document.getElementById(id);
 // they drift: these names are the stylesheet's, not new ones.
 const MARKS = { ok: "●", warn: "▲", bad: "■", unknown: "–" };
 const STATE_CLASS = { ok: "", warn: "warn", bad: "error", unknown: "absent" };
-const STEPS = ["load", "preprocess", "signal", "window", "thickness", "extract", "save"];
+const STEPS = ["load", "preprocess", "pulse", "signal", "window", "thickness", "extract", "save"];
 const SLOTS = ["reference", "sample"];
 // Picoseconds per unit, for stating an axis the way the plots show it.
 const PS_PER = { fs: 1e-3, ps: 1, ns: 1e3, s: 1e12 };
@@ -80,6 +80,7 @@ function form() {
     echo_n_max: number("echo_n_max"),
     max_echoes: number("max_echoes"),
     max_frequency_thz: number("max_frequency_thz"),
+    main_pulse_half_width: number("main_pulse_half_width"),
     n_min: number("n_min"),
     n_max: number("n_max"),
     t_rolloff_ps: number("t_rolloff_ps"),
@@ -247,9 +248,11 @@ function drawTime() {
   // Preprocessing is about the spectrum, and the extraction and the save about the result,
   // n and alpha, so the traces step aside there. They were shown on loading and come back
   // with the echo search.
-  $("time-plot").hidden = current === "preprocess" || current === "thickness"
+  $("time-plot").hidden = current === "preprocess" || current === "pulse"
+    || current === "thickness"
     || at >= STEPS.indexOf("extract");
   drawRawSpectrum();
+  drawPulse();
   drawSpectrum();
   drawThicknessPlots();
   if (lastEchoPayload && at >= STEPS.indexOf("signal")) {
@@ -590,6 +593,7 @@ function redrawForTheme() {
   if (!$("spectrum-plot").hidden) spectrumPlot(lastSpectrum);
   drawThicknessPlots();
   drawRawSpectrum();
+  drawPulse();
 }
 
 /* Light or dark, and which of them is on screen.
@@ -629,7 +633,7 @@ function toggleTheme() {
 // holds every check that has run, in step order, one short value each with the rest on hover,
 // and a line between the steps. Values go to their step's own pane. Every row is a button: one
 // that names a field goes there, focuses it and pulses it, the others go to their step.
-const readings = { load: [], preprocess: [], signal: [], window: [], thickness: [], extract: [],
+const readings = { load: [], preprocess: [], pulse: [], signal: [], window: [], thickness: [], extract: [],
                    save: [] };
 const STEP_OF_FIELD = {};
 
@@ -676,6 +680,8 @@ function drawChecks() {
       row.addEventListener("click", () => (r.field ? goToField(r.field, r.state) : goTo(step)));
       const item = document.createElement("li");
       item.append(row);
+      const help = manualButton(`check.${r.id}`);
+      if (help) item.append(help);
       list.append(item);
       if (step === current) newest = item;
     }
@@ -699,7 +705,11 @@ function drawValues() {
     for (const r of readings[box.dataset.values] || []) {
       if (r.kind !== "value") continue;
       const item = document.createElement("li");
-      item.append(readingRow(r, false, false));
+      const row = readingRow(r, false, false);
+      const help = manualButton(`check.${r.id}`);
+      // Right after the label, where the question is about
+      if (help) row.querySelector(".what2 > span").append(help);
+      item.append(row);
       box.append(item);
     }
   }
@@ -710,7 +720,8 @@ function drawValues() {
 // ring itself alternates instead and ends on the focus colour, so it is one mark
 // changing rather than two competing.
 function goToField(field, state) {
-  const step = STEP_OF_FIELD[field];
+  const panel = $(field) && $(field).closest("[data-panel]");
+  const step = panel ? panel.dataset.panel : STEP_OF_FIELD[field];
   if (step) goTo(step);
   const el = $(field);
   if (!el) return;
@@ -730,6 +741,7 @@ let current = "load";
 const done = new Set();
 const ENTER = {
   preprocess: () => runPreprocess(),
+  pulse: () => runPulse(),
   signal: () => runSignal(),
   window: () => runWindow(),
   thickness: () => runThickness(),
@@ -756,6 +768,7 @@ function clearAfter(step) {
     done.delete(s);
     readings[s] = [];
   }
+  if (later.includes("pulse")) lastPulse = null;
   if (later.includes("signal")) lastEchoPayload = null;
   if (later.includes("window")) lastWindowLine = null;
   if (later.includes("thickness")) forgetComputed();
@@ -1250,8 +1263,10 @@ function detailText(detail) {
     const label = document.getElementById(id)?.closest?.("label")?.querySelector?.(".name");
     const name = label ? label.textContent : String(id).replaceAll("_", " ");
     const msg = String(e.msg || "");
-    return msg.startsWith("Input should be ") ? `${name} must be ${msg.slice(16)}`
-      : `${name}: ${msg.toLowerCase()}`;
+    if (msg.startsWith("Input should be ")) return `${name} must be ${msg.slice(16)}`;
+    // A check of the app's own arrives as "Value error, <what is wrong>"
+    if (msg.startsWith("Value error, ")) return `${name} ${msg.slice(13)}`;
+    return `${name}: ${msg.toLowerCase()}`;
   }).join(", ");
 }
 
@@ -1320,6 +1335,110 @@ function runPreprocess() {
     for (const r of out.readings) say(`preprocessing, ${r.label.toLowerCase()}: ${r.value}`);
     say(`preprocessing computed in ${out.elapsed_ms} ms`);
   });
+}
+
+/* The main pulse step. The width is measured on the reference, the extent is the sample peak
+ * +- this many widths. Moving the extent redraws the shading at once, the checks follow from
+ * the server when it settles. */
+let lastPulse = null;
+
+function runPulse() {
+  return attempt(async () => {
+    readings.pulse = [];
+    const out = await call("POST", "/api/pulse", form());
+    readings.pulse = out.readings;
+    lastPulse = out.plot;
+    showPulseOrigin();
+    for (const r of out.readings) say(`main pulse, ${r.label.toLowerCase()}: ${r.value}`);
+    say(`main pulse computed in ${out.elapsed_ms} ms`);
+  });
+}
+
+function showPulseOrigin() {
+  const off = Number($("main_pulse_half_width").value) !== 2;
+  $("half-width-tag").hidden = off;
+  $("pulse-auto").disabled = !off;
+}
+
+function pulseChanged(from) {
+  if (from === "slide") $("main_pulse_half_width").value = Number($("half_width_slide").value).toFixed(1);
+  else $("half_width_slide").value = $("main_pulse_half_width").value;
+  const half = Number($("main_pulse_half_width").value);
+  if (lastPulse && half > 0) {
+    lastPulse.half_width = half;
+    lastPulse.extent_ps = [-half * lastPulse.width_ps, half * lastPulse.width_ps];
+    drawPulse();
+  }
+  showPulseOrigin();
+  if (pulseFieldsValid()) changed("pulse");
+}
+
+// The main pulse step's fields hold values the server can take: an extent above 0 and an
+// index range above 1 that ascends
+function pulseFieldsValid() {
+  const value = (id) => ($(id).value.trim() === "" ? NaN : Number($(id).value));
+  const half = value("main_pulse_half_width");
+  const lo = value("echo_n_min");
+  const hi = value("echo_n_max");
+  return half > 0 && lo > 1 && hi > lo;
+}
+
+function usePulseDefault() {
+  $("main_pulse_half_width").value = "2";
+  pulseChanged("field");
+}
+
+/* Two panes on a time axis that starts at the sample's peak: the sample with the reference
+ * laid over it by the cross-correlation delay, and both Hilbert envelopes |E| on a log scale,
+ * the extent shaded in both. The view is set once from the measured width and stays while the
+ * extent moves. */
+function drawPulse() {
+  const div = $("pulse-plot");
+  const show = current === "pulse" && lastPulse !== null;
+  div.hidden = !show;
+  if (!show) return;
+  const p = lastPulse;
+  const c = theme();
+  const [lo, hi] = p.extent_ps;
+  const shade = (yref) => ({ type: "rect", xref: "x", yref, x0: lo, x1: hi, y0: 0, y1: 1,
+                             fillcolor: tint(c.accent, 0.12), line: { width: 0 }, layer: "below" });
+  // Where the first echo can arrive, 2 n delay / (n - 1) after the peak, from n_max (earliest)
+  // to n_min (latest). Read from the fields, so it follows them while typing.
+  const shapes = [shade("y domain"), shade("y2 domain")];
+  const nLo = Number($("echo_n_min").value);
+  const nHi = Number($("echo_n_max").value);
+  if (p.delay_ps > 0 && nLo > 1 && nHi > nLo) {
+    const at = (n) => 2 * n * p.delay_ps / (n - 1);
+    for (const yref of ["y domain", "y2 domain"]) {
+      shapes.push({ type: "rect", xref: "x", yref, x0: at(nHi), x1: at(nLo), y0: 0, y1: 1,
+                    fillcolor: tint(c.muted, 0.06), layer: "below",
+                    line: { color: c.muted, width: 1, dash: "dash" } });
+    }
+  }
+  if (p.first_echo_ps !== null) {
+    shapes.push({ type: "line", xref: "x", yref: "paper", x0: p.first_echo_ps,
+                  x1: p.first_echo_ps, y0: 0, y1: 1, line: { color: c.accent, width: 1.5 } });
+  }
+  const ps = (name) => `%{x:.3f} ps<br>%{y:.3g}<extra>${name}</extra>`;
+  Plotly.react(div, [
+    { x: p.time_ps, y: p.reference, name: "reference, moved by the delay", mode: "lines",
+      line: { color: c.muted, width: 1 }, hovertemplate: ps("reference") },
+    { x: p.time_ps, y: p.sample, name: "sample", mode: "lines",
+      line: { color: c.ink, width: 1.2 }, hovertemplate: ps("sample") },
+    { x: p.time_ps, y: p.reference_envelope, yaxis: "y2", mode: "lines", showlegend: false,
+      line: { color: c.muted, width: 1 }, hovertemplate: ps("reference |E|") },
+    { x: p.time_ps, y: p.sample_envelope, yaxis: "y2", mode: "lines", showlegend: false,
+      line: { color: c.ink, width: 1.2 }, hovertemplate: ps("sample |E|") },
+  ], Object.assign(base(c, `pulse ${tracesRevision}`), {
+    margin: { l: 70, r: 20, t: 30, b: 50 }, hovermode: "closest",
+    legend: { orientation: "h", x: 0, y: 1.08, font: { color: c.muted } },
+    xaxis: axis(c, { anchor: "y2", range: [-p.view_ps, p.view_ps],
+                     title: { text: "Time from the sample peak (ps)" } }),
+    yaxis: axis(c, { domain: [0.55, 1], title: { text: "Amplitude (a.u.)" }, exponentformat: "power" }),
+    yaxis2: axis(c, { domain: [0, 0.45], type: "log", title: { text: "Envelope (a.u.)" },
+                      exponentformat: "power", anchor: "x" }),
+    shapes,
+  }), CONFIG);
 }
 
 function runSignal() {
@@ -1801,7 +1920,8 @@ function mountPlotResize() {
       else if (entry.target.offsetParent !== null) Plotly.Plots.resize(entry.target);
     }
   });
-  for (const id of ["time-plot", "raw-spectrum-plot", "spectrum-plot", "plot-quasi-space",
+  for (const id of ["time-plot", "raw-spectrum-plot", "pulse-plot", "spectrum-plot",
+                    "plot-quasi-space",
                     "plot-median", ...ALGORITHMS.map((name) => `plot-${name}`)]) {
     observer.observe($(id));
   }
@@ -1853,6 +1973,90 @@ function mountGrip() {
   window.addEventListener("resize", () => apply(document.querySelector(".console").offsetHeight));
 }
 
+/* The manual. The page holds topic names, the server says once at load which page and anchor
+ * each one is and whether the manual is built. A "?" is drawn only where a topic has a
+ * destination, so none offers an explanation it cannot open. */
+let manualTopics = {};
+let manualBuilt = false;
+let manualNote = "";
+
+async function loadManual() {
+  try {
+    const reply = await call("GET", "/api/manual");
+    manualBuilt = reply.built === true;
+    manualNote = reply.note || "";
+    manualTopics = reply.topics || {};
+  } catch {
+    manualBuilt = false;
+    manualTopics = {};
+  }
+  if (!manualBuilt && manualNote) say(manualNote);
+  for (const mark of document.querySelectorAll("[data-manual]")) {
+    mark.hidden = !manualUrl(mark.dataset.manual);
+  }
+  drawChecks();
+}
+
+function manualUrl(topic) {
+  if (!topic || !manualBuilt) return null;
+  return manualTopics[topic] || null;
+}
+
+// The "?" for a topic, or null when the manual has nothing behind it. Its own target beside
+// the row: clicking a check goes to the field that moves it, the "?" explains it.
+function manualButton(topic) {
+  if (!manualUrl(topic)) return null;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "manual";
+  button.dataset.manual = topic;
+  button.title = "what this means";
+  button.setAttribute("aria-label", "explain this in the manual");
+  button.textContent = "?";
+  return button;
+}
+
+// The page's ground as #rrggbb, the only spelling the window layer takes for a background
+function hexGround() {
+  const parts = (getComputedStyle(document.body).backgroundColor || "").match(/[\d.]+/g);
+  if (!parts || parts.length < 3 || Number(parts[3] ?? 1) === 0) return "#ffffff";
+  return "#" + parts.slice(0, 3)
+    .map((v) => Math.min(255, Math.max(0, Math.round(Number(v)))).toString(16).padStart(2, "0"))
+    .join("");
+}
+
+// A native window loads only absolute addresses, so the topic's path is resolved against the
+// page's own address first. The theme goes along, so the manual wears the one in force here:
+// light or dark when pinned, auto while following the desktop.
+function manualHref(url) {
+  try {
+    const href = new URL(url, window.location.href);
+    href.searchParams.set("theme", document.documentElement.dataset.theme || "auto");
+    return href.href;
+  } catch {
+    return url;
+  }
+}
+
+async function openManual(topic) {
+  const url = manualUrl(topic);
+  if (!url) {
+    if (manualNote) say(manualNote);
+    return;
+  }
+  const href = manualHref(url);
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.open_manual) {
+    try {
+      if (await api.open_manual(href, hexGround())) return;
+    } catch (error) {
+      say(`manual window: ${error.message || error}`);
+    }
+  }
+  // In a browser, one named tab that every later "?" reuses
+  window.open(href, "phoeniks-manual");
+}
+
 // What produced this, in the masthead and as the first line of the log. A log is pasted into
 // a bug report, so the build travels with it, and it is written again after a clear so a
 // copied log is never anonymous.
@@ -1881,6 +2085,15 @@ function mount() {
   });
 
   mountLoad();
+  // A decimal comma becomes a point as it is typed, so 1,3 reads as 1.3 wherever the
+  // keyboard puts a comma. Capturing, so the field holds the point before its own listener runs.
+  document.addEventListener("input", (event) => {
+    const el = event.target;
+    if (!el.matches || !el.matches("input[inputmode]") || !el.value.includes(",")) return;
+    const caret = el.selectionStart;
+    el.value = el.value.replaceAll(",", ".");
+    el.setSelectionRange(caret, caret);
+  }, true);
   // Each field belongs to one step.
   $("max_frequency_thz").addEventListener("input", () => {
     tracesRevision += 1;
@@ -1895,9 +2108,19 @@ function mount() {
       changed("extract");
     });
   }
-  for (const id of ["echo_n_min", "echo_n_max", "max_echoes"]) {
-    $(id).addEventListener("input", () => changed("signal"));
+  // The index range moves the echo band at once, the verdict follows from the server. A
+  // value on its way, 1 before 1.4, waits; one left behind invalid goes to the server, which
+  // says what is wrong with it.
+  for (const id of ["echo_n_min", "echo_n_max"]) {
+    $(id).addEventListener("input", () => {
+      drawPulse();
+      if (pulseFieldsValid()) changed("pulse");
+    });
+    $(id).addEventListener("change", () => {
+      if (!pulseFieldsValid()) changed("pulse");
+    });
   }
+  $("max_echoes").addEventListener("input", () => changed("signal"));
   for (const id of ["t_rolloff_ps", "freq_low_floor_thz"]) {
     $(id).addEventListener("input", () => changed("window"));
   }
@@ -1937,6 +2160,12 @@ function mount() {
   for (const id of ["window_start_ps", "window_end_ps"]) {
     $(id).addEventListener("input", () => windowChanged("field"));
   }
+  $("main_pulse_half_width").addEventListener("input", () => pulseChanged("field"));
+  $("main_pulse_half_width").addEventListener("change", () => {
+    if (!pulseFieldsValid()) changed("pulse");
+  });
+  $("half_width_slide").addEventListener("input", () => pulseChanged("slide"));
+  $("pulse-auto").addEventListener("click", usePulseDefault);
   for (const id of ["window_start_slide", "window_end_slide"]) {
     $(id).addEventListener("input", () => windowChanged("slide"));
   }
@@ -1995,8 +2224,17 @@ function mount() {
       redrawForTheme();
     });
   }
+  // Delegated, the marks on checks are drawn after this runs. Stopped here so the row's own
+  // jump to a field does not fire as well.
+  document.addEventListener("click", (event) => {
+    const mark = event.target.closest && event.target.closest("[data-manual]");
+    if (!mark) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openManual(mark.dataset.manual);
+  });
   goTo("load");
-  stamp().then(loadExamples);
+  stamp().then(loadManual).then(loadExamples);
 }
 
 if (typeof document !== "undefined" && document.getElementById("log")) mount();
