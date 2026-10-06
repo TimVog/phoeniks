@@ -109,8 +109,8 @@ def _extract_first_echo(
         return {"has_echo": False, "reason": "Noise floor effectively zero (masked region?)"}
 
     # TODO(echo-detection session): sub-sample (parabolic) refinement of max_time.
-    # Currently grid-quantized to dt=33 fs; on a high-index sample this contributes ~30-50 fs to
-    # the residual offset between τ_echo and Sellmeier prediction (after the
+    # Currently grid-quantized to dt=33 fs; on a high-index sample this contributes ~30-50 fs
+    # to the residual offset between τ_echo and Sellmeier prediction (after the
     # sam_peak_time envelope-peak fix already brought it inside ~0.4%).
     max_idx = np.argmax(envelope_window)
     max_amplitude = envelope_window[max_idx]
@@ -347,7 +347,7 @@ def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, pat
         Patience in FWHM units. Use 0 for single-pulse (ref), >=2 for sam with echoes.
     max_extent_pulse_widths : float
         Hard cap on main-pulse extent as a multiple of pulse_width. Prevents the
-        slope walk from engulfing nearby FP echoes (the high-index case, 1st FP at ~10·pulse_width).
+        slope walk from engulfing nearby FP echoes (high-index sample, 1st FP at ~10·pulse_width).
 
     Returns
     -------
@@ -393,6 +393,7 @@ def analyze_echoes(
     n_min: float = 1.3,
     n_max: float = 8.0,
     max_echoes: int = 5,
+    main_pulse_half_width: float = 2.0,
 ) -> THzData:
     """Detect echoes in sam trace, extract optical constants and provide window suggestions.
 
@@ -406,6 +407,9 @@ def analyze_echoes(
         Maximum refractive index determining min. search window to look for echoes
     max_echoes: int
         For how many echoes it is searched for
+    main_pulse_half_width: float
+        The main pulse extent is the sample peak +- main_pulse_half_width * FWHM of the
+        reference pulse. Must be positive. Default 2.0
 
     Returns
     -------
@@ -414,6 +418,8 @@ def analyze_echoes(
     """
     if data.interpolated is None:
         raise ValueError("Data must have 'interpolated' populated. Run interpolate() first.")
+    if main_pulse_half_width <= 0:
+        raise ValueError(f"'main_pulse_half_width' must be positive, got {main_pulse_half_width}.")
     time = data.interpolated.time
     ref = data.interpolated.ref_time_signal
     sam = data.interpolated.sam_time_signal
@@ -455,11 +461,12 @@ def analyze_echoes(
 
     _, _, sam_slope, sam_slope_threshold, sam_slope_noise_floor = _estimate_signal_extent(time, sam, pulse_width)
     sam_envelope = np.abs(hilbert(sam))
-    # Main-pulse extent = +-2·FWHM of the reference pulse, centered on the sample main peak. The
-    # reference pulse is echo-free, so this brackets the transmitted pulse without the sample slope
-    # walk risking engulfing a nearby echo (the high-index case), and without over-masking a resolvable echo
-    # on a thin sample. The slope arrays above are kept for diagnostics only.
-    main_pulse_half = 2.0 * pulse_width
+    # Main-pulse extent = +- main_pulse_half_width * FWHM of the reference pulse (default 2),
+    # centered on the sample main peak. The reference pulse is echo-free, so this brackets the
+    # transmitted pulse without the sample slope walk risking engulfing a nearby echo (high-index
+    # samples), and without over-masking a resolvable echo on a thin sample. The slope arrays
+    # above are kept for diagnostics only.
+    main_pulse_half = main_pulse_half_width * pulse_width
     sam_left_idx = int(np.searchsorted(time, sam_peak_time - main_pulse_half))
     sam_right_idx = int(min(len(time) - 1, np.searchsorted(time, sam_peak_time + main_pulse_half)))
     sam_extent_left = time[sam_left_idx]
@@ -487,10 +494,11 @@ def analyze_echoes(
     # Thin = the echo cannot be resolved from the main pulse. The echo (a pulse replica) arrives at
     # the round-trip group delay 2·n·d/c = delta_time·2n/(n-1). Evaluate at the expected index
     # n_avg = (n_min+n_max)/2 and compare to the
-    # main-pulse resolution (~2·FWHM), which matches the main-pulse extent used for the window below.
+    # main-pulse resolution, main_pulse_half_width * FWHM, the main-pulse extent used for the window
+    # below.
     n_avg = 0.5 * (n_min + n_max)
     echo_sep = 2 * abs(delta_time) * n_avg / (n_avg - 1)
-    resolution_factor = 2.0
+    resolution_factor = main_pulse_half_width
     if echo_sep < resolution_factor * pulse_width:
         logger.info(
             f"Thin sample detected: echo separation "

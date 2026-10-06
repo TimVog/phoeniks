@@ -69,7 +69,8 @@ def extract(
     data = analyze_echoes(data,
                           n_min=cfg.echo.n_min,
                           n_max=cfg.echo.n_max,
-                          max_echoes=cfg.echo.max_echoes)
+                          max_echoes=cfg.echo.max_echoes,
+                          main_pulse_half_width=cfg.echo.main_pulse_half_width)
     data = _run_window(data, cfg)
     data = calculate_fft(data)
 

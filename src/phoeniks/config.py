@@ -4,10 +4,11 @@ from dataclasses import asdict, dataclass, field
 _TUPLE_KEYS = {"n_bounds", "k_bounds", "freq_range"}  # the fields stored as tuples. Keep in sync with every tuple-typed field below
 
 @dataclass
-class EchoConfig: # -> analyze_echoes(n_min, n_max, max_echoes)
+class EchoConfig: # -> analyze_echoes(n_min, n_max, max_echoes, main_pulse_half_width)
     n_min: float = 1.3 # A-priori physics: plausible n range for the echo time-search
     n_max: float = 8.0 # Wide search range. Distinct from optimize.n_bounds, which is tight
     max_echoes: int = 5 # How many FP reflections to include in the window
+    main_pulse_half_width: float = 2.0 # Main pulse extent: sample peak +- this * reference FWHM
 
 @dataclass
 class WindowConfig: # -> window(auto_detect, window_start, window_end, t_rolloff)
