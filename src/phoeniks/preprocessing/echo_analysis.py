@@ -69,6 +69,55 @@ def _main_pulse_misfit(params, ref_spectrum, freq, sam, main_pulse_mask):
     return np.sum(diff**2)
 
 
+def _absorption_at_peak(sam, main_pulse_mask, dt, variance, echo_amplitude, n, d):
+    """Power absorption coefficient at the main pulse's spectral peak, from the echo and the
+    broadening the reference fit found.
+
+    The fit models the sample's effect on the pulse over one pass d as a Gaussian in frequency,
+    exp(-2 pi^2 f^2 v) on the field, which is an absorption growing as f^2:
+    alpha(f) = 4 pi^2 f^2 v / d in power. The echo has travelled 2d further, so it is compared
+    with the main pulse broadened by 2v: what it lost beyond r^2 and that broadening is a part
+    flat in frequency. Without broadening this is the plain ratio of echo to main pulse.
+
+    Parameters
+    ----------
+    sam: np.ndarray
+        Sample trace in (V)
+    main_pulse_mask: np.ndarray
+        Array of (bool) marking the main pulse
+    dt: float
+        Time step in (s)
+    variance: float
+        Variance of the fitted Gaussian in (s^2)
+    echo_amplitude: float
+        Envelope peak of the first echo in the residual in (V)
+    n: float
+        Index from the echo timing
+    d: float
+        Thickness from the echo timing in (m)
+
+    Returns
+    -------
+    tuple[float, float]
+        Power absorption coefficient in (1/m) and the frequency it holds for in (Hz), the main
+        pulse's spectral peak rounded to 0.1 THz
+    """
+    main = np.where(main_pulse_mask, sam, 0.0)
+    n_padded = 2 * len(sam)
+    freq = np.fft.rfftfreq(n_padded, dt)
+    spectrum = np.fft.rfft(main, n_padded)
+    peak_frequency = freq[1 + np.argmax(np.abs(spectrum[1:]))]
+    peak_frequency = max(round(peak_frequency / 1e11), 1) * 1e11
+
+    broadened = np.fft.irfft(spectrum * np.exp(-2 * (np.pi * freq) ** 2 * 2 * variance), n_padded)
+    broadened_peak = np.max(np.abs(hilbert(broadened[:len(sam)])))
+    r_squared = ((n - 1) / (n + 1)) ** 2
+    ratio = echo_amplitude / (r_squared * broadened_peak)
+    alpha_flat = -np.log(ratio) / d if 0 < ratio < 1 else 0.0
+    alpha_broadening = 4 * np.pi**2 * peak_frequency**2 * variance / d
+    return alpha_flat + alpha_broadening, peak_frequency
+
+
 def _extract_first_echo(
     envelope_window: np.ndarray,
     time_window: np.ndarray,
@@ -720,7 +769,15 @@ def analyze_echoes(
             f"Relative to main pulse:\t{100 * echo_result['echo_amplitude'] / sam_peak_amplitude:.1f}%"
         )
         logger.info(f"Total echoes found: {all_echoes['n_echoes']}")
+        # The alpha the amplitude check used assumes one alpha for all frequencies. Reported
+        # is the one at the spectral peak, with the broadening accounted for.
+        alpha, alpha_frequency = _absorption_at_peak(
+            sam, main_pulse_mask, dt, opt_result.x[2] * 1e-24,
+            echo_result["echo_amplitude"], echo_result["n"], echo_result["d"])
+        echo_result["alpha"] = alpha
+        logger.info(f"Absorption at {alpha_frequency / 1e12:.1f} THz:\t{alpha / 100:.2f} 1/cm")
     else:
+        alpha_frequency = None
         all_echoes = {"echo_times": np.array([]), "echo_amplitudes": np.array([]), "n_echoes": 0,
                       "rejected_peaks": []}
         logger.info(f"No echo detected: {echo_result['reason']}")
@@ -770,6 +827,7 @@ def analyze_echoes(
                                      n=echo_result.get("n"),
                                      d=echo_result.get("d"),
                                      alpha=echo_result.get("alpha"),
+                                     alpha_frequency=alpha_frequency,
                                      debug=debug)
     data = THzData(raw=data.raw,
                    cut=data.cut,

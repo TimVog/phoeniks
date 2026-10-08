@@ -226,8 +226,10 @@ class EchoAnalysisResult:
     d : float | None
         Estimated thickness in (m) from physical constraints due to echo position and amplitude
     alpha : float | None
-        Estimated power absorption coefficient in (1/m) from the echo amplitude, assuming one
-        alpha for all frequencies
+        Estimated power absorption coefficient in (1/m) at alpha_frequency, from the echo
+        amplitude and the broadening of the main pulse against the reference
+    alpha_frequency : float | None
+        Frequency alpha holds for in (Hz): the main pulse's spectral peak, rounded to 0.1 THz
     debug : EchoAnalysisDebug | None
         Intermediate data for diagnostic plotting. None for thin samples where
         echoes overlap with the main pulse and no search is performed.
@@ -241,6 +243,7 @@ class EchoAnalysisResult:
     n: float | None
     d: float | None
     alpha: float | None
+    alpha_frequency: float | None = None
     debug: EchoAnalysisDebug | None = None
 
 
