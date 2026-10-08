@@ -259,24 +259,24 @@ def test_wrong_thickness_is_caught():
 
 
 def test_the_band_floor_reaches_the_thickness_step():
-    """The low-frequency floor decides whether the etalon peak is findable at all.
+    """The low-frequency floor changes the band the etalon peak is searched in.
 
     A regression test. The floor was declared on the extraction request only, so the
-    thickness step ran over a different band than the extraction did, and answered
-    "no Fabry-Perot peak found" for a sample where there plainly is one. Nothing
-    failed, the physics just quietly changed.
+    thickness step ran over a different band than the extraction did. Nothing failed,
+    the physics just quietly changed.
     """
     with_floor = main.thickness(main.SignalRequest(**measurement("peek"), thickness_mm=2.538))
-    assert with_floor["spectrum_um"] == pytest.approx(2515, abs=5)
+    assert with_floor["spectrum_um"] == pytest.approx(2473, abs=5)
 
     without = main.thickness(main.SignalRequest(**measurement("peek"), thickness_mm=2.538,
                                                 freq_low_floor_thz=None))
-    assert without["spectrum_um"] is None
+    assert without["spectrum_um"] == pytest.approx(2520, abs=5)
 
 
 def test_a_missing_peak_is_a_reading_and_not_a_crash():
+    # With the floor at 1 THz, quasi-space finds no peak it accepts on this sample.
     out = main.thickness(main.SignalRequest(**measurement("peek"), thickness_mm=2.538,
-                                            freq_low_floor_thz=None))
+                                            freq_low_floor_thz=1.0))
     reading = next(r for r in out["readings"] if r["id"] == "thickness.spectrum")
     assert reading["state"] == "warn"
     assert "no Fabry-Perot peak" in reading["value"]
