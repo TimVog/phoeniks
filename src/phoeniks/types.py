@@ -161,6 +161,9 @@ class EchoAnalysisDebug:
         Fitted time shift aligning reference to sample main pulse (s)
     optimal_scale : float | None
         Fitted amplitude scale factor for reference-to-sample alignment (unitless)
+    optimal_broadening : float | None
+        FWHM of the fitted Gaussian the reference is convolved with to match the sample's main
+        pulse (s)
     main_pulse_mask : np.ndarray | None
         Boolean mask excluding the main pulse region during echo search
     expected_spacing : float | None
@@ -192,6 +195,7 @@ class EchoAnalysisDebug:
     search_end_full: float | None = None
     optimal_time_shift: float | None = None
     optimal_scale: float | None = None
+    optimal_broadening: float | None = None
     main_pulse_mask: np.ndarray | None = None
     expected_spacing: float | None = None
     rejected_peaks: list | None = None
@@ -222,7 +226,8 @@ class EchoAnalysisResult:
     d : float | None
         Estimated thickness in (m) from physical constraints due to echo position and amplitude
     alpha : float | None
-        Estimated alpha in (1/m) from physical constraints due to echo position and amplitude
+        Estimated power absorption coefficient in (1/m) from the echo amplitude, assuming one
+        alpha for all frequencies
     debug : EchoAnalysisDebug | None
         Intermediate data for diagnostic plotting. None for thin samples where
         echoes overlap with the main pulse and no search is performed.

@@ -3,9 +3,8 @@ import logging
 import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.constants import c
-from scipy.interpolate import CubicSpline
 from scipy.optimize import minimize
-from scipy.signal import hilbert
+from scipy.signal import find_peaks, hilbert
 
 from ..types import EchoAnalysisDebug, EchoAnalysisResult, THzData
 from ..utils.signal import find_time_delay, measure_pulse_width
@@ -13,45 +12,61 @@ from ..utils.signal import find_time_delay, measure_pulse_width
 logger = logging.getLogger(__name__)
 
 
-def _residual_time_amplitude_scaled(
-    params, cs_ref, sam, time, main_pulse_mask, ref_time_min, ref_time_max
-):
-    """Calculate residual when subtracting sam trace of a time shifted and amplitude scaled ref trace.
-    Time in picoseconds, scale unitless.
+def _broadened_reference(params, ref_spectrum, freq, n_time):
+    """The reference shifted, scaled and convolved with a Gaussian, on the time grid.
+
+    The Gaussian stands for the low-pass the sample applies to the pulse: an absorption that
+    grows with frequency broadens the transmitted pulse, and for an absorption growing as f^2
+    the amplitude transmission is exactly a Gaussian in frequency. The same broadening applies
+    to every satellite the reference carries, so they cancel along with the main pulse.
 
     Parameters
     ----------
-    params: tuple[float, float]
-        Parameters which will be optimized (time shift and scale of amplitude of ref)
-    cs_ref:
-        Cubic spline function of ref trace
+    params: tuple[float, float, float]
+        Time shift in (ps), amplitude scale (unitless) and variance of the Gaussian in (ps^2).
+        The shifted reference is ref(t + time_shift)
+    ref_spectrum: np.ndarray
+        rfft of the reference, zero-padded to twice its length so a shift does not wrap around
+    freq: np.ndarray
+        Frequencies of ref_spectrum in (Hz)
+    n_time: int
+        Length of the time grid
+
+    Returns
+    -------
+    np.ndarray
+        The model of the transmitted reference in (V)
+    """
+    time_shift_ps, scale, variance_ps2 = params
+    kernel = np.exp(-2 * (np.pi * freq) ** 2 * variance_ps2 * 1e-24)
+    shift = np.exp(2j * np.pi * freq * time_shift_ps * 1e-12)
+    n_padded = 2 * (len(ref_spectrum) - 1)
+    return np.fft.irfft(ref_spectrum * scale * kernel * shift, n_padded)[:n_time]
+
+
+def _main_pulse_misfit(params, ref_spectrum, freq, sam, main_pulse_mask):
+    """Squared difference between the sample and the broadened reference within the main pulse.
+
+    Parameters
+    ----------
+    params: tuple[float, float, float]
+        See _broadened_reference
+    ref_spectrum, freq:
+        See _broadened_reference
     sam: np.ndarray
-        Array containing the interpolated sam trace in (V)
-    time: np.ndarray
-        Array containing the interpolated general time in (s)
+        Sample trace in (V)
     main_pulse_mask: np.ndarray
         Array of (bool) marking the main pulse (including wings), the only region the fit compares.
         The reference is a copy of the transmitted main pulse there, while elsewhere the sample
         holds echoes that a fit would try to cancel
-    ref_time_min: float
-        Minimum time of ref in (s)
-    ref_time_max: float
-        Maximum time of ref in (s)
 
     Returns
     -------
-        float (Calculated error for given time and scale parameter)
+    float
     """
-    time_shift_ps, scale = params
-    time_shift = time_shift_ps * 1e-12  # Convert back to seconds
-
-    shifted_time = time + time_shift
-    ref_shifted = cs_ref(shifted_time)
-    outside_range = (shifted_time < ref_time_min) | (shifted_time > ref_time_max)
-    ref_shifted[outside_range] = np.nan
-    diff = sam - scale * ref_shifted
-    diff[~main_pulse_mask] = np.nan
-    return np.nansum(diff**2)
+    model = _broadened_reference(params, ref_spectrum, freq, len(sam))
+    diff = sam[main_pulse_mask] - model[main_pulse_mask]
+    return np.sum(diff**2)
 
 
 def _extract_first_echo(
@@ -99,7 +114,7 @@ def _extract_first_echo(
             - echo_amplitude: float (V)
             - n: float (refractive index)
             - d: float (thickness in m)
-            - alpha: float (absorption coefficient in 1/m)
+            - alpha: float (power absorption coefficient in 1/m)
             - r_squared: float (Fresnel reflection coefficient squared)
             - expected_echo_spacing: float (s)
             - expected_next_echo_amplitude: float (V)
@@ -115,7 +130,12 @@ def _extract_first_echo(
     # Currently grid-quantized to dt=33 fs; on a high-index sample this contributes ~30-50 fs
     # to the residual offset between τ_echo and Sellmeier prediction (after the
     # sam_peak_time envelope-peak fix already brought it inside ~0.4%).
-    max_idx = np.argmax(envelope_window)
+    # The strongest local maximum inside the window: a value on the window's first or last
+    # point is the flank of something outside it, not an echo within it.
+    peaks, _ = find_peaks(envelope_window)
+    if len(peaks) == 0:
+        return {"has_echo": False, "reason": "No peak inside the first-echo window"}
+    max_idx = peaks[np.argmax(envelope_window[peaks])]
     max_amplitude = envelope_window[max_idx]
     max_time = time_window[max_idx]
     snr = max_amplitude / noise_floor
@@ -148,7 +168,9 @@ def _extract_first_echo(
     if n <= 1:
         return {"has_echo": False, "reason": f"Derived n={n:.2f} <= 1 (unphysical)"}
 
-    # Estimate alpha from echo amplitude
+    # Field attenuation coefficient from the echo amplitude: the echo travels 2d further than the
+    # main pulse, so echo / main = r^2 * exp(-2 * alpha_field * d). The power absorption
+    # coefficient the library reports elsewhere is 2 * alpha_field.
     expected_echo_fresnel = sam_peak_amplitude * r_squared
     actual_ratio = max_amplitude / expected_echo_fresnel
     if 0 < actual_ratio < 1:
@@ -176,7 +198,7 @@ def _extract_first_echo(
     expected_next_echo_amplitude = max_amplitude * r_squared * np.exp(-2 * alpha * d)
 
     logger.info(f"Valid echo detected at {EngFormatter('s')(max_time)}")
-    logger.info(f"Derived n={n:.3f}, d={d * 1e6:.1f} µm, alpha={alpha / 100:.1f} 1/cm")
+    logger.info(f"Derived n={n:.3f}, d={d * 1e6:.1f} µm, alpha={2 * alpha / 100:.1f} 1/cm")
     logger.debug(f"Expected echo spacing:\t{EngFormatter('s')(expected_echo_spacing)}")
 
     return {
@@ -186,7 +208,7 @@ def _extract_first_echo(
         "echo_amplitude": max_amplitude,
         "n": n,
         "d": d,
-        "alpha": alpha,
+        "alpha": 2 * alpha,
         "r_squared": r_squared,
         "expected_echo_spacing": expected_echo_spacing,
         "expected_next_echo_amplitude": expected_next_echo_amplitude,
@@ -471,8 +493,6 @@ def analyze_echoes(
     pulse_width = measure_pulse_width(time, ref)
     logger.info(f"Measured pulse width:\t{EngFormatter('s')(pulse_width)}.")
 
-    sam_peak_idx = np.argmax(np.abs(sam))
-    sam_peak_amplitude = np.abs(sam[sam_peak_idx])
     delta_time, ref_peak_time, sam_peak_time = find_time_delay(time, ref, sam)
     # Override sam_peak_time with Hilbert-envelope peak (sub-sample, parabolic).
     # find_time_delay returns argmax(|signal|) which sits at the strongest signed
@@ -490,6 +510,8 @@ def analyze_echoes(
         sam_peak_time = float(time[_i] + delta * dt_grid)
     else:
         sam_peak_time = float(time[_i])
+    # Peak amplitudes as envelope peaks, like the echo amplitudes they are compared with
+    sam_peak_amplitude = float(sam_envelope_full[_i])
     logger.info(f"Delta time between ref peak and sam peak is: {EngFormatter('s')(delta_time)}.")
     if delta_time < 0:
         raise ValueError(
@@ -586,37 +608,38 @@ def analyze_echoes(
         f"Masked region:\t\t{EngFormatter('s')(sam_extent_left)} to "
         f"{EngFormatter('s')(sam_extent_right)}"
     )
-    # We have to scale the time axis from picosecond to second,
-    # otherwise the optimizer cannot search for proper solutions.
-    # Sign convention: ref_shifted(t) = cs_ref(t + time_shift), so to align ref
-    # with sam features (which arrive +delta_time later) we need time_shift ≈ -delta_time.
-    initial_guess_scaled = np.array([-delta_time * 1e12, 0.5])
+    # Fit the reference to the sample's main pulse: shift, scale and the variance of a Gaussian
+    # broadening, in picoseconds so the optimizer sees numbers of order one.
+    # Sign convention: the model is ref(t + time_shift), so to align ref with sam features
+    # (which arrive +delta_time later) we need time_shift ≈ -delta_time. The variance starts
+    # from the broadening the pulse widths imply, widths adding in quadrature.
+    ref_spectrum = np.fft.rfft(ref, 2 * len(ref))
+    freq = np.fft.rfftfreq(2 * len(ref), dt)
+    sam_width = measure_pulse_width(time, sam)
+    variance_start = max(0.0, sam_width**2 - pulse_width**2) / (8 * np.log(2)) * 1e24
+    initial_guess_scaled = np.array([-delta_time * 1e12, 0.5, variance_start])
     bounds_scaled = [
         (-(delta_time + pulse_width) * 1e12, -(delta_time - pulse_width) * 1e12),
         (0.0, 1.0),
+        (0.0, None),
     ]
-    cs_ref = CubicSpline(time, ref)
     opt_result = minimize(
-        _residual_time_amplitude_scaled,
+        _main_pulse_misfit,
         initial_guess_scaled,
-        args=(cs_ref, sam, time, main_pulse_mask, time.min(), time.max()),
+        args=(ref_spectrum, freq, sam, main_pulse_mask),
         method="L-BFGS-B",
         bounds=bounds_scaled,
     )
 
     optimal_time_shift = opt_result.x[0] * 1e-12  # Convert back to seconds
     optimal_scale = opt_result.x[1]
+    optimal_broadening = 2 * np.sqrt(2 * np.log(2) * opt_result.x[2]) * 1e-12  # FWHM in (s)
     logger.info(f"Optimal time shift:\t\t{EngFormatter('s')(optimal_time_shift)}.")
     logger.info(f"Optimal scale:\t\t{optimal_scale:.3f}.")
+    logger.info(f"Optimal broadening:\t\t{EngFormatter('s')(optimal_broadening)} FWHM.")
 
-    # Apply to found shifts and scales onto new ref trace
-    ref_shifted = cs_ref(time + optimal_time_shift)
-    outside_range = (time + optimal_time_shift < time.min()) | (
-        time + optimal_time_shift > time.max()
-    )
-    ref_shifted[outside_range] = np.nan
     # Create noise suppressed sam trace, where echoes should be more clear and artifacts suppressed
-    residual = sam - optimal_scale * ref_shifted
+    residual = sam - _broadened_reference(opt_result.x, ref_spectrum, freq, len(sam))
     # We can know from physical constraints and reasonable ranges of refractive index,
     # in which time window echoes should appear
     # First echo window (single echo)
@@ -641,7 +664,7 @@ def analyze_echoes(
     envelope_hilbert = envelope_full[search_mask]
 
     logger.info(f"Sample main pulse amplitude: {sam_peak_amplitude:.4f}")
-    ref_peak_amplitude = np.max(np.abs(ref))
+    ref_peak_amplitude = np.max(np.abs(hilbert(ref)))
     first_echo_mask = (time_search >= search_start) & (time_search <= search_end_first)
 
     # One noise floor for the first echo and the ones after it, measured before the main pulse.
@@ -731,6 +754,7 @@ def analyze_echoes(
         search_end_full=search_end_full,
         optimal_time_shift=optimal_time_shift,
         optimal_scale=optimal_scale,
+        optimal_broadening=optimal_broadening,
         main_pulse_mask=main_pulse_mask,
         expected_spacing=echo_result.get("expected_echo_spacing"),
         rejected_peaks=all_echoes["rejected_peaks"],
