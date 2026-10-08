@@ -133,7 +133,7 @@ class SignalRequest(BaseModel):
 class ExtractRequest(SignalRequest):
     """The earlier steps' knobs plus the last step's own."""
     # Where the thickness in force came from, for the result file. None outside the screen.
-    thickness_origin: Literal["entered", "sample file header", "spectrum"] | None = None
+    thickness_origin: Literal["entered", "sample file header", "spectrum", "echo"] | None = None
 
 
 class ResultFileRequest(BaseModel):

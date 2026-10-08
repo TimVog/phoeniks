@@ -187,18 +187,40 @@ dashed.
 
 ### Seed { #thickness-seed }
 
-The starting value, one of two:
+The starting value, one of three:
 
 - **Quasi-space** (default). Computed when you enter the step, in well under a second. It
-  needs no starting value: it finds the Fabry-Perot period in the transfer function and the
+  needs no starting value: it finds the Fabry-Pérot period in the transfer function and the
   group delay, and solves both for \(d\)
   ([quasi-space](../theory/model.md#quasi-space)). It fails when the fringes are too weak, on
   strongly absorbing samples or samples close to the index of air, and on thin samples whose
   fringe period is wider than the band.
+- **Echo timing**. Offered when the echo analysis timed an echo, and chosen for you when
+  quasi-space finds no peak. Choosing quasi-space again afterwards sticks. The delay of the main pulse
+  and the delay of the first echo give two equations, solved for \(n\) and \(d\). It works
+  where quasi-space is weakest: a thin sample with a high index and strong echoes leaves only a
+  few fringes in the band, but its echoes stand apart in time.
 - **Entered**. A value you measured, for example with a caliper, in mm.
 
 While quasi-space seeds, the plots below the tree start with its spectrum, the search range
 shaded and the detected peak marked.
+
+#### The gates { #quasi-space-gates }
+
+Quasi-space takes the strongest peak of its spectrum as the Fabry-Pérot period, and accepts it
+only through three gates:
+
+1. **Above the floor.** The peak stands at least twice the median of the spectrum.
+2. **Inside the search range.** The search range follows from the echo index range of the
+   main-pulse step. A peak within 2 % of either end implies an index at the bound, which
+   usually means the true peak lies outside.
+3. **Clear of competitors.** The peak stands at least 3 times above any other peak further than
+   ±15 % from it. Peaks closer than that are its own sidelobes and do not count.
+
+The third gate fails when the spectrum offers two comparable answers. That happens with weak
+fringes, and on samples whose band holds only a few fringes: the peak is then wide and breaks
+into several of similar height. With "no peak passed the gates", seed from the echo timing or
+enter a value.
 
 "also in the median" lets the quasi-space value vote in the [median](#thickness-median) as
 well, whichever value seeds. Quasi-space is a global method, so its value is an independent
@@ -223,7 +245,7 @@ each box shows its answer as it lands.
 | tv_dorney | total variation of \(n\) and \(k\) over 0.2 to 2.0 THz ([total variation](../theory/model.md#total-variation)) | ± 40 % |
 | tv_goumarre | total variation of \(n\) and \(k\), with \(n\) and \(k\) from Goumarre's non-iterative extraction (infinite echo series, optically thick sample, moderate index), over 0.2 to 2.0 THz | ± 40 % |
 | tv_pathbuilder | total variation, with \(n\) and \(k\) from the model with every echo in the window | ± 20 % |
-| qs_scheller | the Fabry-Perot peak left in the quasi-space of \(n\), over 0.2 to 2.0 THz ([qs_scheller](../theory/model.md#qs-scheller)) | ± 20 % |
+| qs_scheller | the Fabry-Pérot peak left in the quasi-space of \(n\), over 0.2 to 2.0 THz ([qs_scheller](../theory/model.md#qs-scheller)) | ± 20 % |
 
 oe, tv_pathbuilder and qs_scheller search the seed ± \(R\). tv_dorney and tv_goumarre are
 bounded by the index range instead, and \(R\) only judges where they ended. A result within
@@ -259,7 +281,7 @@ quasi-space vote when it is ticked. The median ignores one algorithm caught in a
 where a mean would be pulled towards it. With one value it is that value ("single value").
 
 The median guards against one algorithm going astray, and only that. All local algorithms
-start from the same seed and read the same Fabry-Perot fringes, so a seed far off, index
+start from the same seed and read the same Fabry-Pérot fringes, so a seed far off, index
 bounds that exclude the true index, or a sample without fringe contrast mislead them together,
 and the median with them.
 

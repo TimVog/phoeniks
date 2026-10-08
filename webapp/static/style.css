@@ -944,7 +944,7 @@ code {
 /* The thickness plots, one row per layer, each row under a dividing line */
 .layer-plots { display: flex; flex-direction: column; }
 /* An explicit display beats the browser's [hidden], so the plots stayed on every later step */
-.layer-plots[hidden] { display: none; }
+.layer-plots[hidden], .node[hidden] { display: none; }
 .layer-row { border-top: 1px solid var(--line); padding: 0.6rem 0 0.8rem; }
 .layer-row h3 {
   margin: 0 0 0.4rem; font-size: 0.78rem; font-weight: 400; color: var(--muted);

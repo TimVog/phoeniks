@@ -184,7 +184,7 @@ the lower edge.
 A value, shown in the thickness tree as the quasi-space seed.
 
 The thickness [quasi-space](steps.md#thickness-seed) found when you entered the step. "no
-Fabry-Perot peak found" is a warning: the etalon fringes were too weak to stand out, which
+Fabry-Pérot peak found" is a warning: the etalon fringes were too weak to stand out, which
 happens on strongly absorbing samples, on samples whose index is close to the surrounding
 medium, and on thin ones whose fringe period is wider than the band. Enter a thickness instead, or widen the band with the low frequency floor.
 

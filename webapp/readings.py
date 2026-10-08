@@ -542,7 +542,7 @@ def thickness_readings(estimates: dict[str, float | None], live_m: float | None,
         out.append(Reading(
             id="thickness.spectrum", kind="value",
             label="Thickness from the spectrum",
-            value="no Fabry-Perot peak found",
+            value="no Fabry-Pérot peak found",
             state="warn",
             worse="weaker etalon fringes, from absorption or from too thin a sample",
             field="freq_low_floor_thz",

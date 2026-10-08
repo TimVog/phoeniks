@@ -48,6 +48,7 @@ TOPICS: dict[str, str] = {
     "tree.seed": "app/steps.html#thickness-seed",
     "tree.local": "app/steps.html#thickness-local",
     "tree.median": "app/steps.html#thickness-median",
+    "tree.gates": "app/steps.html#quasi-space-gates",
 
     # The readings, "check." plus the reading id
     "check.preprocess.sampling": "app/checks.html#preprocess-sampling",

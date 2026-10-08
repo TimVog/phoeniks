@@ -110,6 +110,7 @@ def extraction_result(traces: tuple, params: dict, data=None, report=None,
     origin = params.get("thickness_origin")
     method = params.get("thickness_chain") or (
         params.get("thickness_method", "quasi_space") if origin == "spectrum"
+        else "analyze_echoes" if origin == "echo"
         else "provided by user")
     data = extraction_stage(data, params["thickness_mm"] * 1e-3, cfg, report=report,
                             thickness_method=method, on_frequency=on_frequency,
@@ -148,7 +149,7 @@ def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("a
     # names the algorithm. Only a provided value needs its source beside it, entered or read
     # from the sample file's header: an algorithm already says where its value came from.
     origin = params.get("thickness_origin") or "entered"
-    extra = ({"thickness_source": origin} if origin != "spectrum" else {}) | header
+    extra = ({"thickness_source": origin} if origin not in ("spectrum", "echo") else {}) | header
     extra |= {
         "max_frequency": f"{params.get('max_frequency_thz', 30.0)!r} THz",
         "echo_n_range": f"{params.get('echo_n_min', 1.3)!r} to {params.get('echo_n_max', 8.0)!r}",
@@ -196,24 +197,24 @@ def thickness_result(traces: tuple, params: dict, data=None) -> dict:
     # The entered value, from the person or the file header, whichever route is in force.
     # Nothing entered is a valid state: the thickness then has to come from the data.
     # A caller that sends only thickness_mm with the typed route means that value.
+    source = params.get("thickness_source")
     entered = params.get("entered_mm")
-    if entered is None and params.get("thickness_source") != "spectrum":
+    typed = source not in ("spectrum", "echo")
+    if entered is None and typed:
         entered = params.get("thickness_mm")
     entered = None if entered is None else entered * 1e-3
+    echo = data.echoes.d
     # The entered value is compared only while it is the seed in force
-    typed = params.get("thickness_source") != "spectrum"
-    estimates = {"entered": entered if typed else None, "echo": data.echoes.d,
-                 "spectrum": spectrum}
-    live = spectrum if (params.get("thickness_source") == "spectrum" and spectrum) else entered
+    estimates = {"entered": entered if typed else None, "echo": echo, "spectrum": spectrum}
+    seed = {"spectrum": spectrum, "echo": echo}.get(source, entered)
     # Only the scale the spread between the estimates is measured against. The thickness the
     # extraction uses is never filled in here: nothing in force means it refuses to run.
-    if live is None:
-        live = spectrum or data.echoes.d
+    live = seed or entered or spectrum or echo
 
-    # The index qs_scheller would place its window with, from the seed in force
-    seed = spectrum if params.get("thickness_source") == "spectrum" else entered
+    # The index qs_scheller would place its window with is taken at the seed in force
     return {
         "spectrum_um": None if spectrum is None else spectrum * 1e6,
+        "echo_um": None if echo is None else echo * 1e6,
         "pulse_index": None if not seed else pulse_index(data, cfg, seed),
         "quasi_space": None if debug is None else serialize.quasi_space_payload(debug),
         "method": method,
@@ -227,7 +228,8 @@ def refine_result(traces: tuple, params: dict, data=None, report=None) -> dict:
     """The thickness step's second layer: the chosen local algorithms from the seed in force,
     and the median of those that returned a value, quasi-space's among them when asked.
 
-    The seed is the quasi-space value the step computed on entry, or the entered one.
+    The seed is the quasi-space value the step computed on entry, the echo analysis's, or the
+    entered one.
     qs_scheller places its window with the typed index, or the one the pulse delay implies
     at the seed. report(done, total, entry) is called after each algorithm.
     """
@@ -235,11 +237,17 @@ def refine_result(traces: tuple, params: dict, data=None, report=None) -> dict:
     if data is None:
         data = signal_stage(*traces, cfg, max_frequency(params))
     data.config = cfg
-    from_spectrum = params.get("thickness_source") == "spectrum"
-    seed_mm = params.get("spectrum_mm") if from_spectrum else params.get("entered_mm")
-    if not seed_mm:
-        raise ValueError("no seed: quasi-space found no value, enter a thickness instead")
-    seed = seed_mm * 1e-3
+    source = params.get("thickness_source")
+    if source == "echo":
+        seed = data.echoes.d
+        if not seed:
+            raise ValueError("no seed: the echo analysis found no echo to time, "
+                             "take another seed")
+    else:
+        seed_mm = params.get("spectrum_mm") if source == "spectrum" else params.get("entered_mm")
+        if not seed_mm:
+            raise ValueError("no seed: quasi-space found no value, enter a thickness instead")
+        seed = seed_mm * 1e-3
     typed = params.get("n_guess")
     n_guess = typed if typed else pulse_index(data, cfg, seed)
     algorithms = [name for name in LOCAL if name in params.get("thickness_algorithms", [])]
@@ -263,8 +271,8 @@ def refine_result(traces: tuple, params: dict, data=None, report=None) -> dict:
                            report=each, votes=votes)
     found = [v["name"] for v in out["values"] if v["d_m"] is not None]
     # The seed is named only when a local algorithm started from it
-    seeded = "" if not algorithms \
-        else f", seeded by {'quasi_space' if from_spectrum else 'entered value'}"
+    seeded = "" if not algorithms else ", seeded by " + {
+        "spectrum": "quasi_space", "echo": "analyze_echoes"}.get(source, "entered value")
     chain = (f"median of {', '.join(found)}{seeded}" if len(found) > 1
              else f"{found[0]}{seeded}" if found else None)
     return out | {"seed_m": seed, "n_guess": n_guess,

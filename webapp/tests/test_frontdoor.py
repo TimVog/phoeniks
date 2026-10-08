@@ -273,13 +273,21 @@ def test_the_band_floor_reaches_the_thickness_step():
     assert without["spectrum_um"] == pytest.approx(2520, abs=5)
 
 
+def test_the_echo_timing_seeds_the_tree():
+    """The echo analysis's thickness is a seed of its own, and the index qs_scheller is
+    started with is taken at it: on COC 1 + c dt / d gives back the echo-derived index."""
+    out = main.thickness(main.SignalRequest(**measurement("coc"), thickness_source="echo"))
+    assert out["echo_um"] == pytest.approx(1511, abs=5)
+    assert out["pulse_index"] == pytest.approx(1.529, abs=0.005)
+
+
 def test_a_missing_peak_is_a_reading_and_not_a_crash():
     # With the floor at 1 THz, quasi-space finds no peak it accepts on this sample.
     out = main.thickness(main.SignalRequest(**measurement("peek"), thickness_mm=2.538,
                                             freq_low_floor_thz=1.0))
     reading = next(r for r in out["readings"] if r["id"] == "thickness.spectrum")
     assert reading["state"] == "warn"
-    assert "no Fabry-Perot peak" in reading["value"]
+    assert "no Fabry-Pérot peak" in reading["value"]
     json.dumps(out)  # nan must never reach the browser as a bare literal
 
 

@@ -266,6 +266,10 @@
                 <span class="node-value" id="seed-qs"></span>
                 <span class="node-sub"><label for="qs-median">also in the median</label>
                   <input type="checkbox" id="qs-median"></span></div>
+              <div class="node" id="node-echo" hidden><input type="radio" id="thickness_from_echo"
+                  name="thickness_source" value="echo">
+                <label for="thickness_from_echo">Echo timing</label>
+                <span class="node-value" id="seed-echo"></span></div>
               <div class="node" id="node-entered"><input type="radio" id="thickness_typed"
                   name="thickness_source" value="typed">
                 <label for="thickness_typed">Entered</label>
@@ -380,7 +384,7 @@
         <!-- The thickness step's plots, one row per layer of the tree, divided by a line -->
         <div class="layer-plots" id="thickness-plots" hidden>
           <section class="layer-row" id="row-seed">
-            <h3>seed: quasi-space</h3>
+            <h3>seed: quasi-space<button type="button" class="manual" data-manual="tree.gates" title="what this means" aria-label="explain this in the manual" hidden>?</button></h3>
             <div class="small-plot wide" id="plot-quasi-space"></div>
           </section>
           <section class="layer-row" id="row-algs">

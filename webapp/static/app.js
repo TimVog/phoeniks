@@ -72,6 +72,7 @@ function form() {
     thickness_mm: thicknessInForce(),
     thickness_origin: thicknessInForce() === null ? null
       : refineOn() || source() === "spectrum" ? "spectrum"
+      : source() === "echo" ? "echo"
       : enteredFromHeader ? "sample file header" : "entered",
     entered_mm: enteredMm(),
     spectrum_mm: computedMm,
@@ -908,6 +909,10 @@ function adopt(role, preview, fromFile) {
 let enteredFromHeader = false;
 let headerMm = null;
 let computedMm = null;
+// The thickness the echo analysis derived from the echo timing, null without a timed echo
+let echoMm = null;
+// Whether the echo timing already took over the seed from a quasi-space that found nothing
+let echoTookOver = false;
 
 // A thickness as a person reads it: mm, or µm below 1 mm, to 1 µm. What is sent and saved
 // stays unrounded.
@@ -927,9 +932,10 @@ function enteredMm() {
   return enteredFromHeader ? headerMm : Number(text);
 }
 
-// The seed: what quasi-space found, or the entered value
+// The seed: what quasi-space found, what the echo timing gave, or the entered value
 function seedMm() {
-  return source() === "spectrum" ? computedMm : enteredMm();
+  const from = source();
+  return from === "spectrum" ? computedMm : from === "echo" ? echoMm : enteredMm();
 }
 
 // The seed passed through, or the median of the local algorithms once they ran
@@ -1485,19 +1491,34 @@ function runWindow() {
 }
 
 // Entering the step runs quasi-space, under a second, and compares the estimates. The local
-// algorithms take seconds each, they run from the footer.
+// algorithms take seconds each, they run from the footer. Typing a thickness sends one request
+// per pause, and only the newest answer is shown: an older one arriving late would show the
+// index of a value no longer in the field.
+let thicknessAsked = 0;
+
 function runThickness() {
+  const asked = ++thicknessAsked;
   return attempt(async () => {
     readings.thickness = [];
     const out = await call("POST", "/api/thickness", { ...form(), compute_spectrum: true });
+    if (asked !== thicknessAsked) return;
     readings.thickness = out.readings;
     computedMm = out.spectrum_um === null ? null : out.spectrum_um / 1e3;
+    echoMm = out.echo_um === null ? null : out.echo_um / 1e3;
     pulseIndex = out.pulse_index;
     lastQs = out.quasi_space;
     qsTried = true;
     sayThickness(computedMm === null
-      ? `quasi-space: no Fabry-Perot peak found (${out.method})`
+      ? `quasi-space: no Fabry-Pérot peak found (${out.method})`
       : `quasi-space: ${length(computedMm)}`);
+    // Quasi-space seeds unless it found nothing: the echo timing takes over then, once per
+    // set of inputs, so choosing quasi-space again afterwards sticks
+    if (computedMm === null && echoMm !== null && source() === "spectrum" && !echoTookOver) {
+      echoTookOver = true;
+      $("thickness_from_echo").checked = true;
+      say(`seed: echo timing, ${length(echoMm)}, as quasi-space found no peak`);
+      treeChanged();
+    }
     drawTree();
   });
 }
@@ -1512,6 +1533,8 @@ let treeLive = [];
 
 function forgetComputed() {
   computedMm = null;
+  echoMm = null;
+  echoTookOver = false;
   qsTried = false;
   pulseIndex = null;
   lastQs = null;
@@ -1534,11 +1557,16 @@ function treeChanged() {
 function drawTree(plots = true) {
   if (!$("seed-qs")) return;
   const refine = refineOn();
-  const fromQs = source() === "spectrum";
+  // The echo seed is offered only when the echo analysis timed an echo
+  $("node-echo").hidden = echoMm === null;
+  if (echoMm === null && $("thickness_from_echo").checked) $("thickness_from_data").checked = true;
+  const from = source();
   $("seed-qs").textContent = computedMm !== null ? length(computedMm)
     : qsTried ? "no peak found" : "";
-  $("node-qs").classList.toggle("on", fromQs);
-  $("node-entered").classList.toggle("on", !fromQs);
+  $("seed-echo").textContent = echoMm === null ? "" : length(echoMm);
+  $("node-qs").classList.toggle("on", from === "spectrum");
+  $("node-echo").classList.toggle("on", from === "echo");
+  $("node-entered").classList.toggle("on", from === "typed");
   const values = treeResult ? treeResult.values : treeLive;
   for (const name of ALGORITHMS) {
     const ticked = $(`alg-${name}`).checked;
@@ -1594,7 +1622,7 @@ function drawWires() {
     return `M${a.x},${a.y} C${a.x + bend},${a.y} ${b.x - bend},${b.y} ${b.x},${b.y}`;
   };
   const refine = refineOn();
-  const fromQs = source() === "spectrum";
+  const from = source();
   const route = at("node-route");
   const bypass = at("port-bypass");
   const into = at("port-refine");
@@ -1603,8 +1631,11 @@ function drawWires() {
   const values = treeResult ? treeResult.values : treeLive;
   const paths = [];
   const wire = (d, on) => paths.push(`<path class="wire ${on ? "on" : "off"}" d="${d}"/>`);
-  for (const [id, chosen] of [["node-qs", fromQs], ["node-entered", !fromQs]]) {
+  for (const [id, value] of [["node-qs", "spectrum"], ["node-echo", "echo"],
+                             ["node-entered", "typed"]]) {
+    if ($(id).hidden) continue;
     const seed = at(id);
+    const chosen = from === value;
     wire(curve({ x: seed.right, y: seed.mid }, { x: route.left, y: route.mid }), chosen);
   }
   for (const name of ALGORITHMS) {
@@ -1666,6 +1697,8 @@ async function computeThickness() {
     $("foot-where").textContent = `step ${STEPS.indexOf(current) + 1} of ${STEPS.length}`;
     if (job.status === "done") {
       treeResult = job.result;
+      // The index qs_scheller actually ran with, so the field's hint matches the run
+      if (treeResult.n_guess_origin === "pulse delay") pulseIndex = treeResult.n_guess;
       const used = thicknessInForce();
       say(used === null ? "thickness: no local algorithm returned a value"
         : `thickness ${length(used)}, ${treeResult.chain}`);

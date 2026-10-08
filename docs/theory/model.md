@@ -72,7 +72,7 @@ For a stack of several layers phoeniks builds the same expression as a sum over 
 product of \(t\), \(r\) and \(P\) per path, see
 [Counting paths through a stack](path-enumeration.md).
 
-## Fabry-Perot echoes { #fabry-perot }
+## Fabry-Pérot echoes { #fabry-perot }
 
 Part of the pulse is reflected twice inside the slab and leaves it one round trip later. Each
 round trip adds the factor \(r_{10}^2 P^2\), so the echoes form a geometric series
@@ -146,7 +146,7 @@ k \approx \frac{c}{\omega d}\,
 
 with \(\varphi\) the unwrapped phase of \(H_\text{meas}\). Every frequency starts from this
 approximation, so no frequency depends on another. The approximation leaves out only the echoes,
-which add a ripple at the Fabry-Perot period of size about \(r^2\,c/(\omega d)\) in \(n\), with
+which add a ripple at the Fabry-Pérot period of size about \(r^2\,c/(\omega d)\) in \(n\), with
 \(r = (n-1)/(n+1)\) the amplitude reflection coefficient of a face. That is about 0.003 for a
 1.5 mm polymer and 0.05 for 0.5 mm sapphire at 0.5 THz, well inside the region from which the
 solver reaches the root. Only for a thin sample of high index does the ripple grow to the size
@@ -289,18 +289,18 @@ The time trace holds two independent observables:
 - the round trip of an echo, \(\tau = 2\, n_g d / c\).
 
 They are linearly independent in \(n_g\) and \(d\), so together they fix both. In the spectrum the
-same information sits in the Fabry-Perot fringes. With a wrong \(d\) the model puts the fringes
+same information sits in the Fabry-Pérot fringes. With a wrong \(d\) the model puts the fringes
 at the wrong place, and the extracted \(n(f)\) and \(k(f)\) inherit an oscillation at the fringe
 period whose amplitude grows with \(|\delta d / d|\). The right thickness is the one that leaves
 the smoothest material. This is the idea of Duvillaret et al. [^duvillaret1999], and every
-thickness method below uses it in some form. Each needs Fabry-Perot contrast in the data.
+thickness method below uses it in some form. Each needs Fabry-Pérot contrast in the data.
 
 A bound on \(n\) that excludes the true index pushes the solution into the wrong pair of
 \(n\) and \(d\). Bounds that are too narrow are a common cause of a wrong thickness.
 
 ## Thickness methods at a glance { #thickness-methods }
 
-All thickness methods in phoeniks read the Fabry-Perot fringes, following the joint
+All thickness methods in phoeniks read the Fabry-Pérot fringes, following the joint
 determination of index and thickness by Duvillaret et al. [^duvillaret1999]. They differ in
 whether they need a starting value and in what they assume about the material. Mukherjee et al.
 review the numerical methods for thickness determination [^mukherjee2021].
@@ -380,7 +380,7 @@ the steps between neighbouring frequencies, over both \(n\) and \(k\),
 \mathrm{TV}(d) = \sum_j \left( |n_{j+1} - n_j| + |k_{j+1} - k_j| \right) .
 \]
 
-A wrong thickness adds the Fabry-Perot oscillation to \(n\) and \(k\) and raises
+A wrong thickness adds the Fabry-Pérot oscillation to \(n\) and \(k\) and raises
 \(\mathrm{TV}\). The minimum over \(d\) is the thickness. phoeniks has three variants, all local
 searches from a starting value, which differ in how \(n\) and \(k\) are extracted at each trial:
 
@@ -393,7 +393,7 @@ searches from a starting value, which differ in how \(n\) and \(k\) are extracte
   written as a function of \(n\), and a single-variable root solve matches the unwrapped phase.
   Their model is the infinite echo series with real Fresnel coefficients, which assumes an
   optically thick sample with temporally separated reflections and a moderate index.
-- **tv_pathbuilder** uses the full Fabry-Perot transfer function and the same per-frequency fit as
+- **tv_pathbuilder** uses the full Fabry-Pérot transfer function and the same per-frequency fit as
   the final extraction, the approach of Pupeza et al. [^pupeza2007].
 
 ## Offset exponential { #offset-exponential }
@@ -420,7 +420,7 @@ just outside the measured range.
 
 This method of Scheller, Jansen and Koch [^scheller2009] combines quasi-space with a trial
 thickness. At each trial \(d\) it extracts \(n(f)\), removes a linear trend and transforms the rest
-into quasi-space. A wrong thickness leaves a residual Fabry-Perot oscillation in \(n(f)\), which
+into quasi-space. A wrong thickness leaves a residual Fabry-Pérot oscillation in \(n(f)\), which
 shows up as a peak near
 
 \[
@@ -454,7 +454,7 @@ minimum or a maximum would select exactly the outlier.
 
 The median protects against one method falling into a wrong basin. It does not protect against a
 failure the methods share: they start from the same seed, use the same bounds on the index and
-read the same Fabry-Perot fringes. A bad seed, bounds that exclude the true index, or a sample
+read the same Fabry-Pérot fringes. A bad seed, bounds that exclude the true index, or a sample
 without fringe contrast mislead all of them together, and their agreement then means little.
 
 With one value the median is that value. With none, the thickness step has no result and the

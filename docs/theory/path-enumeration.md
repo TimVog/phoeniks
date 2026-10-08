@@ -112,7 +112,7 @@ a_j = \sum_{k=1}^{\min(j,\,N)} (-1)^{k+1} \binom{N+k}{2k}\, a_{j-k},
 `count_paths` is nothing more than this recurrence plus a running total.
 
 Two checks fall out of it. For one layer the sequence is \(1,1,1,\dots\), one path per echo
-level, which is the familiar Fabry-Perot series. For two layers it is
+level, which is the familiar Fabry-Pérot series. For two layers it is
 \(3, 8, 21, 55, 144, \dots\), every second Fibonacci number, and the Fibonacci connection
 above is not a coincidence: this is the classical result for light bouncing between two
 glass plates.
