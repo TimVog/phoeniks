@@ -210,7 +210,7 @@ def test_the_echo_step_states_its_rough_estimates():
     by_id = {r["id"]: r for r in main.signal(main.SignalRequest(**measurement()))["readings"]}
     assert "n = 1.5" in by_id["echo.index"]["value"]
     assert "d = 1.5" in by_id["echo.estimate"]["value"]
-    assert "cm⁻¹" in by_id["echo.estimate"]["value"]
+    assert "cm⁻¹ at 0.5 THz" in by_id["echo.estimate"]["value"]
 
 
 def test_entering_the_thickness_step_runs_no_method():

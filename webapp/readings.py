@@ -280,10 +280,12 @@ def signal_readings(data: THzData) -> list[Reading]:
         # The first echo's delay and height against the main pulse give d and alpha too.
         # A rough estimate, which the thickness step compares the other estimates against.
         if echoes.d is not None and echoes.alpha is not None:
+            at = ("" if echoes.alpha_frequency is None
+                  else f" at {echoes.alpha_frequency / 1e12:.1f} THz")
             out.append(Reading(
                 id="echo.estimate", kind="value",
                 label="Thickness and absorption from the first echo",
-                value=f"d = {length(echoes.d)}, α = {echoes.alpha / 100:.2f} cm⁻¹",  # noqa: RUF001
+                value=f"d = {length(echoes.d)}, α = {echoes.alpha / 100:.2f} cm⁻¹{at}",  # noqa: RUF001
                 state="ok",
                 worse="",
             ))

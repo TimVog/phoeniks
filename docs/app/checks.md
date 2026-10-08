@@ -114,25 +114,32 @@ The [extraction step](#extract-bounds) compares this index with the optimizer's 
 
 A value, shown in the signal pane.
 
-The same two delays also give \(d = c\,\Delta t/(n_g - 1)\). The first echo's peak height
-against the main pulse's gives an attenuation. The echo has made one extra round trip
-through the sample and two internal reflections, each with the field reflection coefficient
-\(r = (n-1)/(n+1)\), using the echo index for \(n\). What it lost beyond \(r^2\) is taken
-as absorbed over the round trip \(2d\). On field amplitudes that is the field attenuation, and
-the field decays with half the power absorption coefficient \(\alpha = 4\pi f k/c\) of the
-extraction ([optical constants](../theory/model.md#optical-constants)). The app shows that
-\(\alpha\), twice the field attenuation:
+The same two delays also give \(d = c\,\Delta t/(n_g - 1)\). The absorption comes from two
+parts, given at the main pulse's spectral peak \(f_p\), rounded to 0.1 THz.
+
+The echo analysis fits the reference to the sample's main pulse with a Gaussian broadening of
+variance \(v\) (see the [signal step](steps.md#signal)). On the field that is a factor
+\(e^{-2\pi^2 f^2 v}\) per pass, an absorption growing as \(f^2\):
+\(\alpha(f) = 4\pi^2 f^2 v / d\) in power.
+
+The first echo has made one extra round trip and two internal reflections, each with the field
+reflection coefficient \(r = (n-1)/(n+1)\), using the echo index for \(n\). It is compared
+with the main pulse broadened by the extra path, variance \(2v\). What it lost beyond \(r^2\)
+and that broadening is absorption flat in frequency:
 
 \[
-\alpha_\text{echo} = -\frac{1}{d}\,\ln\!\left(\frac{E_\text{echo}}{r^2\,E_\text{main}}\right),
+\alpha(f_p) = -\frac{1}{d}\,\ln\!\left(\frac{E_\text{echo}}{r^2\,E_\text{main,2v}}\right)
+  + \frac{4\pi^2 f_p^2\, v}{d},
 \]
 
-with \(E\) the envelope peaks, averaged in effect over the pulse's spectrum.
+with \(E\) the envelope peaks. Without broadening it is the plain ratio of echo to main pulse.
+\(\alpha\) is the power absorption coefficient of the extraction,
+\(\alpha = 4\pi f k/c\) ([optical constants](../theory/model.md#optical-constants)).
 
-A rough estimate, from one echo at one time. Dispersion and absorption also
-broaden the echo, which lowers its peak more than its energy, so a peak-height ratio
-overestimates the absorption. The [thickness step](#thickness-spread) compares the \(d\)
-from here with the other estimates of \(d\).
+A rough estimate, from one echo at one time. On a sample with little absorption and a low
+index the first term is dominated by the uncertainty of \(r^2\): \(r\) needs the phase index,
+the echo timing gives the group index. The [thickness step](#thickness-spread) compares the
+\(d\) from here with the other estimates of \(d\).
 
 ## Window and band { #checks-window }
 
