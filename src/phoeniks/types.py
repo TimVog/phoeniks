@@ -167,6 +167,12 @@ class EchoAnalysisDebug:
         Expected time between subsequent echoes, derived from first echo (s)
     rejected_peaks : list | None
         Information about echo candidates that failed validation checks
+    noise_floor : float | None
+        Median Hilbert envelope of the residual where no signal is expected, the SNR reference
+        for every echo (V)
+    noise_range : tuple[float, float] | None
+        Start and end of the stretch before the main pulse the noise floor was measured on (s).
+        None when that stretch was too short and the whole trace was used instead.
     """
     sam_envelope: np.ndarray
     sam_slope: np.ndarray
@@ -189,6 +195,8 @@ class EchoAnalysisDebug:
     main_pulse_mask: np.ndarray | None = None
     expected_spacing: float | None = None
     rejected_peaks: list | None = None
+    noise_floor: float | None = None
+    noise_range: tuple[float, float] | None = None
 
 
 @dataclass

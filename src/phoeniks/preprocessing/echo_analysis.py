@@ -30,7 +30,9 @@ def _residual_time_amplitude_scaled(
     time: np.ndarray
         Array containing the interpolated general time in (s)
     main_pulse_mask: np.ndarray
-        Array of (bool) to mask main pulse (including wings) in ref and sam, to not bias optimization
+        Array of (bool) marking the main pulse (including wings), the only region the fit compares.
+        The reference is a copy of the transmitted main pulse there, while elsewhere the sample
+        holds echoes that a fit would try to cancel
     ref_time_min: float
         Minimum time of ref in (s)
     ref_time_max: float
@@ -48,7 +50,7 @@ def _residual_time_amplitude_scaled(
     outside_range = (shifted_time < ref_time_min) | (shifted_time > ref_time_max)
     ref_shifted[outside_range] = np.nan
     diff = sam - scale * ref_shifted
-    diff[main_pulse_mask] = np.nan
+    diff[~main_pulse_mask] = np.nan
     return np.nansum(diff**2)
 
 
@@ -59,6 +61,7 @@ def _extract_first_echo(
     sam_peak_amplitude: float,
     delta_time: float,
     ref_peak_amplitude: float,
+    noise_floor: float,
     snr_threshold: float = 5.0,
     consistency_tolerance: float = 0.5,
 ) -> dict:
@@ -78,6 +81,8 @@ def _extract_first_echo(
         Time difference between the main pulse in ref and sam in (s)
     ref_peak_amplitude: float
         Amplitude of the main pulse in ref in (V)
+    noise_floor: float
+        Median Hilbert envelope of the residual where no signal is expected in (V)
     snr_threshold: float
         Minimum SNR for echo detection
     consistency_tolerance: float
@@ -103,8 +108,6 @@ def _extract_first_echo(
     if len(envelope_window) == 0:
         return {"has_echo": False, "reason": "Window outside time range"}
 
-    # Find peak in search window
-    noise_floor = np.median(envelope_window)
     if noise_floor < 1e-15:
         return {"has_echo": False, "reason": "Noise floor effectively zero (masked region?)"}
 
@@ -197,6 +200,7 @@ def _find_all_echoes(
     first_echo_amplitude: float,
     expected_spacing: float,
     pulse_width: float,
+    noise_floor: float,
     snr_threshold: float = 3.0,
     max_echoes: int = 5,
 ) -> dict:
@@ -217,6 +221,8 @@ def _find_all_echoes(
         Time difference between subsequent echoes in sam in (s)
     pulse_width: float
         Width of the pulse in ref (assuming for all pulses and echoes same pulse width) in (s)
+    noise_floor: float
+        Median Hilbert envelope of the residual where no signal is expected in (V)
     snr_threshold: float
         Minimum SNR for echo detection
     max_echoes: int
@@ -236,8 +242,6 @@ def _find_all_echoes(
         f"Echo 1: {EngFormatter('s')(first_echo_time)}, amplitude {first_echo_amplitude:.4f}"
     )
     rejected_peaks = []
-
-    noise_floor = np.median(envelope)
     current_amplitude = first_echo_amplitude
 
     for i in range(2, max_echoes + 1):
@@ -299,6 +303,46 @@ def _find_all_echoes(
         "n_echoes": len(echoes_t),
         "rejected_peaks": rejected_peaks,
     }
+
+
+def _residual_noise_floor(time, residual, main_pulse_start, pulse_width, edge_fraction=0.02,
+                          min_length_factor=10):
+    """Median Hilbert envelope of the residual before the main pulse, where only noise is expected.
+
+    The stretch runs from edge_fraction of the trace (the very edge can be tapered or distorted)
+    to the start of the main-pulse mask. The median within the echo search window would count the
+    echoes themselves as noise, which hides the echo train of a high-index sample.
+
+    Parameters
+    ----------
+    time: np.ndarray
+        Time axis in (s)
+    residual: np.ndarray
+        Sample minus shifted and scaled reference in (V), NaN where the shifted reference is undefined
+    main_pulse_start: float
+        Start of the main-pulse mask in (s)
+    pulse_width: float
+        FWHM of the reference pulse in (s)
+    edge_fraction: float
+        Share of the trace skipped at its start
+    min_length_factor: float
+        Shortest usable stretch in multiples of pulse_width
+
+    Returns
+    -------
+    tuple[float, float, float] | None
+        Noise floor in (V) and the start and end of the stretch in (s), or None when the stretch
+        is shorter than min_length_factor * pulse_width
+    """
+    start = time[int(edge_fraction * len(time))]
+    stretch = (time >= start) & (time < main_pulse_start) & np.isfinite(residual)
+    if not np.any(stretch):
+        return None
+    stretch_time = time[stretch]
+    if stretch_time[-1] - stretch_time[0] < min_length_factor * pulse_width:
+        return None
+    noise_floor = float(np.median(np.abs(hilbert(residual[stretch]))))
+    return noise_floor, float(stretch_time[0]), float(stretch_time[-1])
 
 
 def _slope_walk(slope, peak_idx, direction, slope_threshold, patience):
@@ -573,8 +617,6 @@ def analyze_echoes(
     ref_shifted[outside_range] = np.nan
     # Create noise suppressed sam trace, where echoes should be more clear and artifacts suppressed
     residual = sam - optimal_scale * ref_shifted
-    residual_masked = residual.copy()
-    residual_masked[main_pulse_mask] = np.nan
     # We can know from physical constraints and reasonable ranges of refractive index,
     # in which time window echoes should appear
     # First echo window (single echo)
@@ -589,14 +631,42 @@ def analyze_echoes(
     # determine end of the search window
     search_end = min(search_end_full, time.max())
     search_mask = (time >= search_start) & (time <= search_end)
-    residual_search = np.nan_to_num(residual_masked[search_mask])
     time_search = time[search_mask]
 
-    envelope_hilbert = np.abs(hilbert(residual_search))
+    # Envelope over the whole residual, cut to the search window afterwards: an echo that begins
+    # before the window start keeps its true envelope peak. The main pulse is zeroed in the envelope only.
+    envelope_residual = np.abs(hilbert(np.nan_to_num(residual)))
+    envelope_full = envelope_residual.copy()
+    envelope_full[main_pulse_mask] = 0.0
+    envelope_hilbert = envelope_full[search_mask]
 
     logger.info(f"Sample main pulse amplitude: {sam_peak_amplitude:.4f}")
     ref_peak_amplitude = np.max(np.abs(ref))
     first_echo_mask = (time_search >= search_start) & (time_search <= search_end_first)
+
+    # One noise floor for the first echo and the ones after it, measured before the main pulse.
+    # Fallback for a trace that starts too close to the pulse: the median over the whole trace
+    # except the edges. Main pulse and echoes take a small share of it, so the median reads
+    # somewhat high, but far less than within the first-echo window full of echoes.
+    noise = _residual_noise_floor(time, residual, sam_extent_left, pulse_width)
+    if noise is not None:
+        noise_floor, noise_start, noise_end = noise
+        noise_range = (noise_start, noise_end)
+        logger.info(
+            f"Noise floor:\t\t{noise_floor:.4g} from {EngFormatter('s')(noise_start)} to "
+            f"{EngFormatter('s')(noise_end)}"
+        )
+    else:
+        edge = int(0.02 * len(time))
+        whole = np.isfinite(residual)
+        whole[:edge] = False
+        whole[len(time) - edge:] = False
+        noise_floor = float(np.median(envelope_residual[whole]))
+        noise_range = None
+        logger.info(
+            f"Noise floor:\t\t{noise_floor:.4g}, median over the whole trace: "
+            f"the trace before the main pulse is shorter than 10 pulse widths"
+        )
     echo_result = _extract_first_echo(
         envelope_hilbert[first_echo_mask],
         time_search[first_echo_mask],
@@ -604,6 +674,7 @@ def analyze_echoes(
         sam_peak_amplitude,
         delta_time,
         ref_peak_amplitude,
+        noise_floor,
         snr_threshold=5.0,
         consistency_tolerance=0.5,
     )
@@ -616,6 +687,7 @@ def analyze_echoes(
             echo_result["echo_amplitude"],
             echo_result["expected_echo_spacing"],
             pulse_width,
+            noise_floor,
             snr_threshold=3.0,
         )
         logger.info(
@@ -662,6 +734,8 @@ def analyze_echoes(
         main_pulse_mask=main_pulse_mask,
         expected_spacing=echo_result.get("expected_echo_spacing"),
         rejected_peaks=all_echoes["rejected_peaks"],
+        noise_floor=noise_floor,
+        noise_range=noise_range,
     )
     data_echoes = EchoAnalysisResult(has_echo=echo_result["has_echo"],
                                      n_echoes=n_echoes,
