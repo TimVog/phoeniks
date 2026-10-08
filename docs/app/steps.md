@@ -107,8 +107,9 @@ The checks for this step are [sample pulse broadening](checks.md#pulse-broadenin
 
 A slab of index \(n\) and thickness \(d\) delays the main pulse by
 \(\Delta t = (n-1)\,d/c\) against the reference, and each round trip inside it adds
-\(2nd/c\). The echo analysis subtracts a shifted and scaled copy of the reference from the
-sample trace, outside the main pulse, and searches the residual for those echoes.
+\(2nd/c\). The echo analysis fits a copy of the reference to the sample's main pulse, shifted,
+scaled and broadened by a Gaussian (the sample's absorption smooths the pulse), subtracts it
+from the whole sample trace and searches the residual for those echoes.
 
 | Field | Unit | Meaning |
 |-------|------|---------|

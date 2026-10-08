@@ -265,8 +265,9 @@ def test_the_band_floor_reaches_the_thickness_step():
     thickness step ran over a different band than the extraction did. Nothing failed,
     the physics just quietly changed.
     """
-    with_floor = main.thickness(main.SignalRequest(**measurement("peek"), thickness_mm=2.538))
-    assert with_floor["spectrum_um"] == pytest.approx(2473, abs=5)
+    raised = main.thickness(main.SignalRequest(**measurement("peek"), thickness_mm=2.538,
+                                               freq_low_floor_thz=0.5))
+    assert raised["spectrum_um"] == pytest.approx(2446, abs=5)
 
     without = main.thickness(main.SignalRequest(**measurement("peek"), thickness_mm=2.538,
                                                 freq_low_floor_thz=None))

@@ -118,25 +118,18 @@ The same two delays also give \(d = c\,\Delta t/(n_g - 1)\). The first echo's pe
 against the main pulse's gives an attenuation. The echo has made one extra round trip
 through the sample and two internal reflections, each with the field reflection coefficient
 \(r = (n-1)/(n+1)\), using the echo index for \(n\). What it lost beyond \(r^2\) is taken
-as absorbed over the round trip \(2d\). The app shows
+as absorbed over the round trip \(2d\). On field amplitudes that is the field attenuation, and
+the field decays with half the power absorption coefficient \(\alpha = 4\pi f k/c\) of the
+extraction ([optical constants](../theory/model.md#optical-constants)). The app shows that
+\(\alpha\), twice the field attenuation:
 
 \[
-\alpha_\text{echo} = -\frac{1}{2d}\,\ln\!\left(\frac{E_\text{echo}}{r^2\,E_\text{main}}\right),
+\alpha_\text{echo} = -\frac{1}{d}\,\ln\!\left(\frac{E_\text{echo}}{r^2\,E_\text{main}}\right),
 \]
 
-with \(E\) the peak field amplitudes. On field amplitudes this is the field attenuation
-coefficient. The field decays as \(e^{-\alpha z/2}\) with the power absorption coefficient
-\(\alpha = 4\pi f k/c\) of the extraction
-([optical constants](../theory/model.md#optical-constants)), so
-\(\alpha_\text{echo}\) corresponds to \(\alpha/2\), averaged over the pulse's spectrum.
+with \(E\) the envelope peaks, averaged in effect over the pulse's spectrum.
 
-!!! warning "Open: possible factor of 2 in the label"
-
-    The app labels this value \(\alpha\), like the extraction's power absorption coefficient,
-    while the formula gives the field attenuation, half of it. Which of the two to show is
-    open.
-
-A rough estimate in either case, from one echo at one time. Dispersion and absorption also
+A rough estimate, from one echo at one time. Dispersion and absorption also
 broaden the echo, which lowers its peak more than its energy, so a peak-height ratio
 overestimates the absorption. The [thickness step](#thickness-spread) compares the \(d\)
 from here with the other estimates of \(d\).
