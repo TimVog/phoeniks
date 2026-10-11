@@ -80,7 +80,7 @@ function form() {
     echo_n_min: number("echo_n_min"),
     echo_n_max: number("echo_n_max"),
     max_echoes: number("max_echoes"),
-    max_frequency_thz: number("max_frequency_thz"),
+    signal_max_thz: number("signal_max_thz"),
     main_pulse_half_width: number("main_pulse_half_width"),
     n_min: number("n_min"),
     n_max: number("n_max"),
@@ -388,10 +388,12 @@ function echoPlot(p, windowPs, rolloffPs, c) {
 }
 
 /* The preprocessing step's spectrum: each trace as loaded, in dB below the reference's
- * peak, and the highest frequency kept over it. Kept is green, what the low-pass takes away
- * before resampling is red, and data that ends below the line has nothing taken away. The
- * spectra are computed once per pair, the line moves here without asking the server. */
-function rawSpectrumPlot(p, fmax) {
+ * peak, with the highest frequency with signal over it. Below it is the signal, from it to
+ * twice it the band the noise level is read from, and what the low-pass takes away before
+ * resampling, above twice it, is red. The spectra are computed once per pair, the lines
+ * move here without asking the server. */
+function rawSpectrumPlot(p, fsignal) {
+  const fmax = 2 * fsignal;
   const c = theme();
   const roles = [["reference", c.ink, 1.1], ["sample", c.accent, 1.3]];
   const traces = roles.map(([role, color, width]) => ({
@@ -401,8 +403,9 @@ function rawSpectrumPlot(p, fmax) {
   }));
   const nyquist = Math.max(p.reference.nyquist_thz, p.sample.nyquist_thz);
   const shapes = [
-    band(0, Math.min(fmax, nyquist), tint(c.good, 0.14), "kept"),
-    marker(fmax, c.warn, "dash", "highest frequency kept"),
+    band(0, Math.min(fsignal, nyquist), tint(c.good, 0.14), "signal"),
+    band(fsignal, Math.min(fmax, nyquist), tint(c.muted, 0.10), "noise level read here"),
+    marker(fsignal, c.warn, "dash", "highest frequency with signal"),
   ];
   if (nyquist > fmax) shapes.push(band(fmax, nyquist, tint(c.bad, 0.14), "filtered out"));
   $("raw-spectrum-plot").hidden = false;
@@ -422,7 +425,7 @@ function rawSpectrumPlot(p, fmax) {
 function drawRawSpectrum() {
   const show = current === "preprocess" && lastRawSpectra !== null;
   $("raw-spectrum-plot").hidden = !show;
-  if (show) rawSpectrumPlot(lastRawSpectra, Number($("max_frequency_thz").value));
+  if (show) rawSpectrumPlot(lastRawSpectra, Number($("signal_max_thz").value));
 }
 
 /* n and alpha over the usable band. Drawn empty, axes and titles only, as soon as the
@@ -2128,7 +2131,7 @@ function mount() {
     el.setSelectionRange(caret, caret);
   }, true);
   // Each field belongs to one step.
-  $("max_frequency_thz").addEventListener("input", () => {
+  $("signal_max_thz").addEventListener("input", () => {
     tracesRevision += 1;
     drawRawSpectrum();
     changed("preprocess");

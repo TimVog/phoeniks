@@ -144,22 +144,19 @@
         <input type="file" id="file-input" hidden>
       </section>
 
-      <!-- Both traces onto one equidistant grid. Data sampled finer than the highest
-           frequency kept needs is low-pass filtered and resampled first. -->
+      <!-- Both traces onto one equidistant grid, resolving twice the highest frequency with
+           signal. Data sampled finer than that is low-pass filtered and resampled first. -->
       <section class="panel" data-panel="preprocess">
-        <p class="lede say">Both traces are put on one common time grid. Data sampled finer
-          than the highest frequency kept needs is low-pass filtered and resampled, which
-          makes processing in the following steps faster. If your data reaches less than
-          30 THz, keep the default: the data then stays as measured. phoeniks reads the noise
-          level from the upper half of the spectrum, so f<sub>max</sub> should be at least twice
-          the highest frequency with signal.</p>
+        <p class="lede say">Set f<sub>s</sub> to where the signal in the spectrum ends. Both
+          traces are put on one common time grid that resolves twice that frequency, and
+          phoeniks reads the noise level above f<sub>s</sub>.</p>
         <div class="split">
           <div>
             <fieldset>
               <legend>grid</legend>
-              <label><span class="name">highest frequency kept</span>
-                <span class="var">f<sub>max</sub></span>
-                <input id="max_frequency_thz" inputmode="decimal" value="30"><span class="unit">THz</span></label>
+              <label><span class="name">highest frequency with signal</span>
+                <span class="var">f<sub>s</sub></span>
+                <input id="signal_max_thz" inputmode="decimal" value="15"><span class="unit">THz</span></label>
             </fieldset>
           </div>
           <div><ul class="step-values" data-values="preprocess"></ul></div>

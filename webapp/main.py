@@ -93,7 +93,9 @@ class SignalRequest(BaseModel):
     # The main pulse extent: the sample peak +- this many pulse widths
     main_pulse_half_width: float = Field(default=2.0, gt=0)
     # Above this, preprocessing low-pass filters and resamples. Raised to keep a finer grid.
-    max_frequency_thz: float = Field(default=30.0, gt=0)
+    # The highest frequency with signal. The grid resolves twice that, so the noise floor is read
+    # from the band above it, which holds no signal.
+    signal_max_thz: float = Field(default=15.0, gt=0)
     n_min: float = 1.3
     n_max: float = 8.0
     window_start_ps: float | None = None
@@ -172,12 +174,12 @@ def _traces(request: SignalRequest) -> tuple:
 
 def _preprocess_stage(request: SignalRequest):
     return _cached_preprocess_stage(_key(request.reference), _key(request.sample),
-                                    request.max_frequency_thz)
+                                    2 * request.signal_max_thz)
 
 
 def _signal_stage(request: SignalRequest):
     return _cached_signal_stage(_key(request.reference), _key(request.sample),
-                                request.max_frequency_thz, request.echo_n_min,
+                                2 * request.signal_max_thz, request.echo_n_min,
                                 request.echo_n_max, request.max_echoes,
                                 request.main_pulse_half_width)
 

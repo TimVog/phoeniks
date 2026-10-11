@@ -126,6 +126,7 @@ def test_signal_stage_is_fast_and_sane():
     assert out["elapsed_ms"] < 500
     by_id = {r["id"]: r for r in out["readings"]}
     assert by_id["echo.count"]["state"] == "ok"
+    assert by_id["echo.count"]["value"] == "2 of 5 searched", "found against the field, not itself"
     assert by_id["echo.separation"]["state"] == "ok"
     json.dumps(out)  # the payload has to survive the trip
 
@@ -187,9 +188,10 @@ def test_uneven_steps_are_splined_onto_the_smallest_one():
 
 
 def test_a_lower_frequency_limit_resamples_and_says_so():
-    """The COC example is sampled at 33.3 fs, 15 THz. A 10 THz limit has to filter, resample
-    to 50 fs, and say so, and the echo analysis has to run on that grid, not a cached one."""
-    request = main.SignalRequest(**measurement(), max_frequency_thz=10.0)
+    """The COC example is sampled at 33.3 fs, 15 THz. Signal up to 5 THz means a 10 THz grid,
+    so it has to filter, resample to 50 fs, and say so, and the echo analysis has to run on
+    that grid, not a cached one."""
+    request = main.SignalRequest(**measurement(), signal_max_thz=5.0)
     out = main.preprocess(request)
     sampling = {r["id"]: r for r in out["readings"]}["preprocess.sampling"]
     assert sampling["state"] == "warn"
@@ -203,6 +205,7 @@ def test_the_frequency_limit_is_in_the_result_header():
     out = main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
                                            n_min=1.4, n_max=1.7))
     assert "# max_frequency = 30.0 THz\n" in out["csv"]
+    assert "# signal_max = 15.0 THz\n" in out["csv"]
 
 
 def test_the_echo_step_states_its_rough_estimates():
@@ -688,8 +691,8 @@ def child_pids(pid: int) -> list[str]:
 def test_a_missing_window_toolkit_is_reported_differently_once_frozen(monkeypatch, capsys):
     """The same missing import means two different things, so it says two things.
 
-    From a checkout it is a dependency nobody installed yet, and the way out is the
-    headless flag. In a packaged build the toolkit was supposed to be inside the
+    From a checkout it is a dependency nobody installed yet, and the same pages open in the
+    browser instead. In a packaged build the toolkit was supposed to be inside the
     executable, so a missing one is a broken package and worth a non-zero exit.
 
     Driven through sys.modules rather than a subprocess: with pywebview installed,
@@ -698,13 +701,22 @@ def test_a_missing_window_toolkit_is_reported_differently_once_frozen(monkeypatc
     import resources
     import run
 
-    monkeypatch.setitem(sys.modules, "webview", None)  # makes "import webview" raise
+    import threading
+    import webbrowser
 
-    monkeypatch.setattr(sys, "argv", ["run.py", "--port", str(run.free_port())])
+    monkeypatch.setitem(sys.modules, "webview", None)  # makes "import webview" raise
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", opened.append)
+    stopped = threading.Event()
+    stopped.set()  # as if Ctrl+C came right away, so the serving loop returns
+    monkeypatch.setattr(run, "stop_on_signal", lambda: stopped)
+
+    port = run.free_port()
+    monkeypatch.setattr(sys, "argv", ["run.py", "--port", str(port)])
     run.main()
     said = capsys.readouterr().out
     assert "pywebview is not installed" in said
-    assert "--no-window" in said
+    assert opened == [f"http://127.0.0.1:{port}"], "the browser takes over from the window"
 
     monkeypatch.setattr(resources, "is_frozen", lambda: True)
     monkeypatch.setattr(sys, "argv", ["run.py", "--port", str(run.free_port())])
@@ -809,7 +821,7 @@ def test_an_unresolved_echo_sample_gets_an_absorption_caveat():
 
     data.echoes.echo_times = np.array([])  # how the library reports "unresolved"
     caveat = next(r for r in reading_rules.extraction_readings(data) if r.id == "alpha.thin")
-    assert caveat.state == "warn"
+    assert caveat.state == "unknown", "a thin sample is fine to measure, so no verdict"
     assert caveat.field is None, "nothing the user can type makes a thin sample thick"
 
 

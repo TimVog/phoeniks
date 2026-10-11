@@ -141,15 +141,16 @@ check(drawn[drawn.length - 1].layout.shapes.length === 0,
 check(api.tint("#2f6b46", 0.14) === "rgba(47, 107, 70, 0.14)", "tint must give rgba");
 check(api.tint("#abc", 0.5) === "rgba(170, 187, 204, 0.5)", "tint must read short hex");
 
-// The spectra as loaded, with the highest frequency kept over them. COC reaches 15 THz, so a
-// 30 THz limit takes nothing away and a 10 THz one takes away what lies above it.
-api.rawSpectrumPlot(payloads.raw_spectra.plot, 30);
+// The spectra as loaded, with the highest frequency with signal over them. COC reaches 15 THz,
+// so signal up to 15 THz (a 30 THz grid) takes nothing away, and signal up to 5 THz (a 10 THz
+// grid) takes away what lies above 10 THz.
+api.rawSpectrumPlot(payloads.raw_spectra.plot, 15);
 checkTraces("spectra as loaded", 2);
 const names = function () {
   return drawn[drawn.length - 1].layout.shapes.map(function (s) { return s.name; });
 };
 check(names().indexOf("filtered out") < 0, "nothing is filtered out above the data's reach");
-api.rawSpectrumPlot(payloads.raw_spectra.plot, 10);
+api.rawSpectrumPlot(payloads.raw_spectra.plot, 5);
 const cut = drawn[drawn.length - 1].layout.shapes.filter(function (s) {
   return s.name === "filtered out";
 })[0];

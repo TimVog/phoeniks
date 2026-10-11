@@ -165,7 +165,7 @@ def pulse_readings(pulse: dict, echoes, n_max: float) -> list[Reading]:
                 state = "warn"
         out.append(Reading(
             id="pulse.clearance",
-            label="Room for the first echo",
+            label="Range for the first echo",
             value=value,
             short=f"{gap * 1e12:.2f} ps",
             state=state,
@@ -191,7 +191,7 @@ def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
             value=f"{measured * 1e15:.1f} fs measured, low-pass at {max_frequency / 1e12:g} THz "
                   f"and resampled to {dt * 1e15:.1f} fs",
             state="warn",
-            worse=f"signal expected above {max_frequency / 1e12:g} THz",
+            worse=f"signal expected above {max_frequency / 2e12:g} THz",
         )
     else:
         sampling = Reading(
@@ -234,13 +234,16 @@ def signal_readings(data: THzData) -> list[Reading]:
 
     resolved = len(echoes.echo_times)
     thin = echoes.has_echo and resolved == 0
+    # How many reflections the search looked for, the field of the signal step
+    config = getattr(data, "config", None)
+    searched = config.echo.max_echoes if config is not None else echoes.n_echoes
 
     if thin:
         out.append(Reading(
             id="echo.resolution",
             label="Echo resolution",
             value=f"unresolved, assuming {echoes.n_echoes} reflections",
-            state="warn",
+            state="unknown",
             worse="an echo separation further below the pulse width",
             field="echo_n_min",
         ))
@@ -248,8 +251,10 @@ def signal_readings(data: THzData) -> list[Reading]:
         out.append(Reading(
             id="echo.count",
             label="Echoes found",
-            value=f"{resolved} of {echoes.n_echoes} searched",
-            state="ok" if resolved >= 1 else "bad",
+            value=f"{resolved} of {searched} searched",
+            # No echo is a legitimate outcome (strong absorption, low dynamic range), so it
+            # carries no verdict
+            state="ok" if resolved >= 1 else "unknown",
             worse="fewer echoes clearing the noise floor",
             field="echo_n_min",
         ))
@@ -391,8 +396,8 @@ def extraction_readings(data: THzData) -> list[Reading]:
         out.append(Reading(
             id="alpha.thin",
             label="Absorption on an unresolved-echo sample",
-            value="expect an overestimate",
-            state="warn",
+            value="may come out too high",
+            state="unknown",
             worse="",
             field=None,
         ))
@@ -508,7 +513,7 @@ def window_readings(data: THzData,
         state = "warn"
     out.append(Reading(
         id="window.rolloff",
-        label="Room for the roll-off",
+        label="Range for the roll-off",
         value=f"{left * 1e12:.1f} ps before the trace, {right * 1e12:.1f} ps after",
         short=f"{binding * 1e12:.1f} ps to spare",
         state=state,

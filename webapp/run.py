@@ -163,9 +163,15 @@ def main() -> None:
                     "package was not assembled correctly.\n"
                     f"As a way out, run it with --no-window and open {url}."
                 ) from missing
-            say("pywebview is not installed, so there is no window to open.\n"
-                "Install it with 'pip install -r requirements.txt', or run with\n"
-                f"--no-window and open {url} yourself.")
+            # Without the window toolkit the same pages open in the browser
+            import webbrowser
+
+            say(f"pywebview is not installed, so phoeniks opens in your browser at {url}.\n"
+                "Install it with 'pip install -r requirements.txt' for a window of its own.\n"
+                "Press Ctrl+C to stop.")
+            webbrowser.open(url)
+            while thread.is_alive() and not stop.is_set():
+                stop.wait(0.5)
             return
 
         # The bridge is what the page may ask the operating system for. It exists

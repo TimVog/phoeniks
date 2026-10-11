@@ -52,8 +52,9 @@ def pulse_result(data, params: dict, echoes) -> dict:
 
 
 def max_frequency(params: dict) -> float:
-    """The highest frequency preprocessing keeps, in Hz."""
-    return params.get("max_frequency_thz", 30.0) * 1e12
+    """The highest frequency preprocessing keeps, in Hz: twice the highest frequency with
+    signal, so the upper half of the grid holds only noise."""
+    return 2 * params.get("signal_max_thz", 15.0) * 1e12
 
 
 def signal_result(traces: tuple, params: dict, data=None) -> dict:
@@ -151,7 +152,8 @@ def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("a
     origin = params.get("thickness_origin") or "entered"
     extra = ({"thickness_source": origin} if origin not in ("spectrum", "echo") else {}) | header
     extra |= {
-        "max_frequency": f"{params.get('max_frequency_thz', 30.0)!r} THz",
+        "max_frequency": f"{max_frequency(params) / 1e12!r} THz",
+        "signal_max": f"{params.get('signal_max_thz', 15.0)!r} THz",
         "echo_n_range": f"{params.get('echo_n_min', 1.3)!r} to {params.get('echo_n_max', 8.0)!r}",
         "max_echoes": str(params.get("max_echoes", 5)),
         # The flat region on the sample. The reference's window is the same one shifted by

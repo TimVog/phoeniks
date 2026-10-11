@@ -199,7 +199,9 @@ def estimate_thickness(data: THzData, cfg: ExtractionConfig, method: str) -> tup
     to ring. That is an answer and the screen shows it as one.
     """
     prepared = prepare_spectrum(data, cfg)
-    result = extract_thickness(prepared, method=method)
+    # The index range of the main-pulse step bounds the search, as it does for every step
+    result = extract_thickness(prepared, method=method, n_min=cfg.echo.n_min,
+                               n_max=cfg.echo.n_max)
     return float(result.thickness.value), result.thickness.method, result.thickness.debug
 
 
