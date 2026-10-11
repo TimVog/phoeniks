@@ -2,9 +2,9 @@
 
 !!! danger "TODO: draft, to be rewritten"
 
-    Written as a first draft so the app's links have a destination. The wording is to be rewritten before publishing.
+    Written as a first draft so the GUI's links have a destination. The wording is to be rewritten before publishing.
 
-Each section below belongs to one step in the app's left column. A step runs when you enter
+Each section below belongs to one step in the GUI's step column at the top left. A step runs when you enter
 it, and changing one of its fields clears every step after it.
 
 ## 1. Load traces { #load }
@@ -18,8 +18,7 @@ give the same trace.
 
 After reading, the slot shows the first rows and which column was taken as time and which as
 amplitude. The **time unit** comes from the file's header when it states one. When it does
-not, the field pulses until you choose fs, ps, ns or s. The unit is never guessed, because a
-wrong factor of a thousand gives a result that looks plausible and is wrong.
+not, the field pulses until you choose one.
 
 A sample file whose header states a thickness fills the entered thickness in the
 [thickness step](#thickness) with it.
@@ -32,19 +31,19 @@ The two traces keep their own time axes here. Putting them on one grid is the ne
 
 | Field | Unit | Meaning |
 |-------|------|---------|
-| highest frequency kept, \(f_\text{max}\) | THz | Data sampled finer than this frequency needs is low-pass filtered and resampled. Default 30 THz. |
+| highest frequency with signal, \(f_\text{s}\) | THz | Where the signal in the spectrum ends. The grid resolves up to \(2 f_\text{s}\). Default 15 THz. |
 
-A spectrometer's trace usually resolves far more bandwidth than the emitter delivers, so a
-coarser grid loses nothing and makes processing in the following steps faster. If your data
-reaches less than \(f_\text{max}\), keep the default: the data then stays as measured. Raise
-\(f_\text{max}\) when you expect signal above it.
+Set \(f_\text{s}\) to where the signal in the plot meets the noise floor. phoeniks puts both
+traces on a grid that resolves frequencies up to \(2 f_\text{s}\), and reads the noise level
+from the band between \(f_\text{s}\) and \(2 f_\text{s}\), which holds no signal. Time-domain
+data is often sampled much more finely than that, and a coarser grid loses nothing and makes
+processing in the following steps faster. Data sampled more coarsely stays as measured.
 
-phoeniks reads the noise level from the upper half of the spectrum on the common grid. So
-\(f_\text{max}\) should be at least twice the highest frequency with signal. Signal in that
-upper half raises the noise level and makes the usable band narrower. Moving \(f_\text{max}\)
-close to where the signal ends saves almost no time and spoils this noise estimate.
+The default of 15 THz suits photoconductive antennas and ZnTe or GaP. A source with signal
+beyond 15 THz needs a higher \(f_\text{s}\). Set below the true end of the signal, it lets signal
+into the noise band, and the noise level comes out too high and the usable band too narrow.
 
-The pane lists two values, the [sampling](checks.md#preprocess-sampling) and the
+The pane (a part of the GUI window) lists two values, the [sampling](checks.md#preprocess-sampling) and the
 [common grid](checks.md#preprocess-grid). The plot shows the amplitude spectra of both traces,
 so you can see where the signal ends and the noise floor begins.
 
@@ -58,23 +57,25 @@ so you can see where the signal ends and the noise floor begins.
 | lowest index to look for, \(n_\text{min}\) | | Sets the latest time the first echo can arrive. Default 1.3. |
 | highest index to look for, \(n_\text{max}\) | | Sets the earliest time the first echo can arrive. Default 8.0. |
 
-The pulse width is the full width at half maximum of the autocorrelation
-of the reference's squared envelope. The reference carries no echoes, so its pulse is the
-clean one. The pane lists it next to the sample's width, measured the same way. The sample's
-main pulse is placed at the sample's peak, and the echo analysis leaves the extent around it
-out when it fits the reference to the sample and when it searches for echoes. The same factor
-decides when echoes count as too close to the main pulse to be resolved.
+The pulse width is the full width at half maximum of the autocorrelation of the reference's
+squared envelope. The reference carries no echoes, so its pulse is the clean one. The pane
+lists it next to the sample's width, measured the same way. The echo analysis fits the
+reference to the sample inside the extent around the sample's peak, and leaves the extent out
+when it searches for echoes. The same factor decides when echoes count as too close to the
+main pulse to be resolved.
+
+![A THz pulse and its envelope](../assets/figures/pulse_envelope.svg#only-light)
+![A THz pulse and its envelope](../assets/figures/pulse_envelope_dark.svg#only-dark)
 
 The plot has two panes on a time axis that starts at the sample's peak. The top one shows the
 sample with the extent shaded and the reference laid over it, moved by the cross-correlation
 delay. The bottom one shows the Hilbert envelopes \(|E(t)|\) of both, the magnitude of the
-analytic signal, on a log scale, where a tail reaching past the extent stands out. The shading
-follows the slider as you move it, and the view stays where it is.
+analytic signal, on a log scale, where a tail reaching past the extent stands out.
 
-Dispersion and absorption broaden the sample's pulse. When its tail reaches past the extent,
-the echo search starts inside it and can take the tail for an echo. Then widen the extent.
-An extent wider than needed covers an early echo instead, which matters for thin or
-high-index samples whose first echo follows the main pulse closely.
+The shaded extent should cover the main pulse and nothing else. Widen it with the slider when
+dispersion has broadened the sample's main pulse, and narrow it when the shade covers an echo.
+When an echo sits so close that the two cannot be separated, phoeniks treats the sample as
+thin and accounts for the fused echoes on its own.
 
 A slab of index \(n\) delays the main pulse by \(\Delta t\) against the reference, and its
 first echo arrives \(2n\,\Delta t/(n-1)\) after the main pulse. The dashed band in the plot is
@@ -83,33 +84,41 @@ sets its start, the low one its end. A narrow index range around what you expect
 material narrows the band and keeps the echo search from picking up a spurious peak. A found
 echo is marked with a solid line.
 
+![The main pulse step on the COC example](../assets/figures/pulse_step.png#only-light)
+![The main pulse step on the COC example](../assets/figures/pulse_step_dark.png#only-dark)
+
 The pane states what the echo analysis made of the echoes with this extent:
 
-- **Thin sample.** The first echo would arrive inside the main pulse, so the echoes cannot be
-  told apart from it in time. The model then accounts for 5 echoes. The model adds echoes path
-  by path, so it needs a finite number, and 5 covers the common cases: without absorption, all
-  echoes after the fifth together carry well below 0.01 % of the transmitted pulse at
-  \(n = 1.5\), about 0.1 % at \(n = 3.4\) and about 1 % at \(n = 5\). Absorption makes these
-  smaller.
-- **Found the first echo.** The model accounts for the echoes found.
+- **Thin sample.** At the middle of the index range, \((n_\text{min} + n_\text{max})/2\), the
+  first echo would arrive inside the extent, so the echoes cannot be told apart from the main
+  pulse in time. The model then accounts for \(N\) echoes, the "reflections searched" of the
+  [signal step](#signal), 5 by default. The model adds echoes path by path, so it needs a finite
+  number, and 5 echoes come close to the infinite series. Each echo is weaker than the one
+  before by \(r^2\) in field amplitude, with \(r = (n-1)/(n+1)\). Without absorption, all
+  echoes after the fifth together reach about 1 % of the transmitted field amplitude at
+  \(n = 5\), about 0.1 % at \(n = 3.4\) and well below 0.01 % at \(n = 1.5\). Field amplitude is
+  the measure that counts here, because the transfer function compares fields. In power the
+  missing part is far smaller still, and absorption weakens the echoes further.
+- **Found the first echo.** When one or more echoes are found, the model accounts for them.
 - **No echo found.** The model does not account for any echoes. With strong absorption or a low
   dynamic range this is the right answer. When the dashed band reaches into the extent, an
   echo can also hide in the main pulse: look at the envelope for a shoulder on the sample that
   the reference does not have.
 
 The checks for this step are [sample pulse broadening](checks.md#pulse-broadening) and
-[room for the first echo](checks.md#pulse-clearance), and the pane lists the
+[range for the first echo](checks.md#pulse-clearance), and the pane lists the
 [pulse width](checks.md#pulse-width) and the [echoes](checks.md#pulse-echo).
 
 ## 4. Signal and echoes { #signal }
 
-**Where the sample's internal reflections sit in time.**
+**Where the sample's internal reflections sit in the time domain.**
 
 A slab of index \(n\) and thickness \(d\) delays the main pulse by
 \(\Delta t = (n-1)\,d/c\) against the reference, and each round trip inside it adds
 \(2nd/c\). The echo analysis fits a copy of the reference to the sample's main pulse, shifted,
-scaled and broadened by a Gaussian (the sample's absorption smooths the pulse), subtracts it
-from the whole sample trace and searches the residual for those echoes.
+scaled and broadened by a Gaussian (the sample's absorption acts like a low-pass filter and
+broadens the pulse), subtracts it from the whole sample trace and searches the residual for
+those echoes.
 
 | Field | Unit | Meaning |
 |-------|------|---------|
@@ -118,8 +127,12 @@ from the whole sample trace and searches the residual for those echoes.
 The search window follows from the main pulse delay and the index range set in the
 [main pulse step](#pulse).
 
-The plot has three panes: the residual on a log scale with the detected echoes numbered, the
-sample, and the reference shifted onto the sample by cross-correlation. The pane lists the
+![Echo search on a sample with two echoes](../assets/figures/echo_search.svg#only-light)
+![Echo search on a sample with two echoes](../assets/figures/echo_search_dark.svg#only-dark)
+
+The plot has three panes: the residual on a log scale, the sample with the detected echoes
+numbered, and the reference as measured. The reference's window is moved by the main pulse
+delay. The step lists the
 [index implied by the echo timing](checks.md#echo-index) and the
 [thickness and absorption from the first echo](checks.md#echo-estimate). Both are rough and
 serve as cross-checks later.
@@ -145,32 +158,25 @@ both traces are cut around the same physical event. The echo analysis suggests \
 start of the sample pulse and \(t_1\) just after the last detected echo. "back to the
 suggestion" restores it after you moved an edge.
 
-Echoes inside the window are part of the model in the extraction. An echo cut off by the
-window while the model still expects it puts ripples into \(n\) and \(\alpha\).
+The model in the extraction accounts for the echoes the echo analysis found. Moving the window
+does not change that number, so keep every found echo inside the window: an echo cut off by
+the window while the model still expects it puts ripples into \(n\) and \(\alpha\).
 
 After windowing, both traces are Fourier transformed and the usable band is detected: the
 range where the sample amplitude stands at least three times above the noise floor and the
-group delay of \(H\) is smooth. The noise floor is the largest reference amplitude in the upper
-half of the computed spectrum, from half the grid's highest frequency up to it. That highest
-frequency is the \(f_\text{max}\) of the [preprocessing step](#preprocess), or the trace's own
-Nyquist frequency when it is sampled more coarsely. How far the signal stands above that floor
-is the spectrometer's dynamic range[^naftaly2009]. \(f_0\) raises the band's lower edge when
+group delay of \(H\) is smooth. For the noise floor, phoeniks looks at the upper half of the
+computed spectrum, which holds no signal, and takes the largest reference amplitude found there.
+The top of the spectrum is \(2 f_\text{s}\) from the [preprocessing step](#preprocess), or the
+trace's own highest frequency when it is sampled more coarsely. How far the signal stands above
+that floor is the dynamic range of the measurement[^naftaly2009]. \(f_0\) raises the band's lower edge when
 the detection starts below it.
-
-!!! note "Keep \(f_\text{max}\) at least twice the highest frequency with signal"
-
-    The upper half of the spectrum holds only noise as long as the grid oversamples the signal
-    by a factor of two. With the default 30 THz that holds for photoconductive antennas and
-    ZnTe or GaP. A source with signal beyond 15 THz needs a higher \(f_\text{max}\), and a
-    lowered one needs care: at 5 THz for a source reaching 4 THz, the noise band from 2.5 to
-    5 THz contains signal, the floor comes out too high and the band too narrow.
 
 At the lowest frequencies the wavelength is comparable to the beam and the sample, and the
 transfer function there is rarely trustworthy.
 
 The checks for this step are [main pulse inside the window](checks.md#window-main-pulse),
 [echoes inside the window](checks.md#window-echoes) and
-[room for the roll-off](checks.md#window-rolloff).
+[range for the roll-off](checks.md#window-rolloff).
 
 ## 6. Thickness { #thickness }
 
@@ -206,9 +212,13 @@ The starting value, one of three:
 While quasi-space seeds, the plots below the tree start with its spectrum, the search range
 shaded and the detected peak marked.
 
+![Quasi-space spectrum of a COC sample](../assets/figures/quasi_space.svg#only-light)
+![Quasi-space spectrum of a COC sample](../assets/figures/quasi_space_dark.svg#only-dark)
+
 #### The gates { #quasi-space-gates }
 
-Quasi-space takes the strongest peak of its spectrum as the Fabry-Pérot period, and accepts it
+Quasi-space takes the strongest peak of its spectrum within the search range set by
+\(n_\text{min}\) and \(n_\text{max}\) as the Fabry-Pérot period, and accepts it
 only through three gates:
 
 1. **Above the floor.** The peak stands at least twice the median of the spectrum.
@@ -236,32 +246,37 @@ Two outputs:
 
 ### Local algorithms { #thickness-local }
 
-Each local algorithm searches near the seed for the thickness at which the extracted optical
-constants look most physical. They run in parallel when you press "compute thickness", and
-each box shows its answer as it lands.
+Quasi-space needs no seed and is fast, but it pins the thickness to a single peak, and its
+formula assumes low to moderate dispersion. The local algorithms extract \(n\) and \(k\) over
+the whole band at every trial thickness and fit those full curves, which gives a more precise
+thickness. That is why the default lets quasi-space seed the local algorithms.
 
-| Algorithm | What it minimizes | Range \(R\) |
+Each local algorithm searches near the seed for the thickness at which the extracted \(n\) and
+\(k\) look most physical. They run in parallel when you press "compute thickness", and each box
+shows its answer as it lands.
+
+| Algorithm | What it minimizes | Span \(s\) |
 |-----------|-------------------|-------------|
 | oe | misfit of an offset exponential, a curve without inflection points, to \(n\) and \(k\) ([offset exponential](../theory/model.md#offset-exponential)) | ± 20 % |
 | tv_dorney | total variation of \(n\) and \(k\) over 0.2 to 2.0 THz ([total variation](../theory/model.md#total-variation)) | ± 40 % |
 | tv_goumarre | total variation of \(n\) and \(k\), with \(n\) and \(k\) from Goumarre's non-iterative extraction (infinite echo series, optically thick sample, moderate index), over 0.2 to 2.0 THz | ± 40 % |
-| tv_pathbuilder | total variation, with \(n\) and \(k\) from the model with every echo in the window | ± 20 % |
-| qs_scheller | the Fabry-Pérot peak left in the quasi-space of \(n\), over 0.2 to 2.0 THz ([qs_scheller](../theory/model.md#qs-scheller)) | ± 20 % |
+| tv_pathbuilder | total variation, with \(n\) and \(k\) from the model with the found echoes | ± 20 % |
+| qs_scheller | the Fabry-Pérot peak left in the quasi-space of \(n\), over 0.2 to 2.0 THz within the detected band ([qs_scheller](../theory/model.md#qs-scheller)) | ± 20 % |
 
-oe, tv_pathbuilder and qs_scheller search the seed ± \(R\). tv_dorney and tv_goumarre are
-bounded by the index range instead, and \(R\) only judges where they ended. A result within
-5 % of the edge of its range, \(|d/d_\text{seed} - 1| \ge 0.95\,R\), counts as failed, and so
-does one that raised or returned no minimum. A search that runs into its wall has not found a
-minimum, and its value says nothing about the thickness.
+oe, tv_pathbuilder and qs_scheller search the seed ± \(s\). For oe and tv_pathbuilder the range
+is cut further to the thicknesses the index range allows. tv_dorney and tv_goumarre search
+without bounds, the index range only limits where they start, and \(s\) judges where they
+ended. A result within 5 % of the edge of its span, \(|d/d_\text{seed} - 1| \ge 0.95\,s\), counts
+as failed, and so does one that raised an error or returned no minimum. A search that runs into
+its wall has not found a minimum, and its value says nothing about the thickness.
 
-tv_dorney, tv_goumarre and qs_scheller always work on 0.2 to 2.0 THz, whatever the detected
-band. Which method suits which sample is summed up under
+tv_dorney and tv_goumarre always work on 0.2 to 2.0 THz, whatever the detected band. Which method suits which sample is summed up under
 [thickness methods](../theory/model.md#thickness-methods).
 
-!!! warning "Open: fixed band for three local algorithms"
+!!! warning "Open: fixed band for two local algorithms"
 
     The fringe period is \(c/(2 n_g d)\). Below about 55 µm at \(n_g \approx 1.5\) it exceeds the
-    1.8 THz the fixed band spans, so these three see less than one fringe and cannot find a
+    1.8 THz the fixed band spans, so these two see less than one fringe and cannot find a
     minimum. Using the detected band, or a warning when fewer than about two fringe periods
     fit, is open.
 
@@ -270,21 +285,21 @@ band. Which method suits which sample is summed up under
 \(\Delta t\), which is good to the few percent the window needs. A value typed into the field
 replaces it.
 
-Below the tree, each algorithm has a pane with every thickness it tried against its cost,
-joined from left to right, its answer marked. A clear minimum with the answer at its bottom is
-what a good run looks like. A flat curve, or an answer on the edge, means that algorithm could
-not tell thicknesses apart on this sample.
+Below the tree, each algorithm has a pane that plots the cost of every thickness it tried. A
+good run shows a clear minimum with the answer at its bottom. A flat curve, or an answer on the
+edge, means that algorithm could not tell thicknesses apart on this sample.
 
 ### Median and the thickness used { #thickness-median }
 
 The thickness used is the median of the values returned, over the ticked algorithms and the
 quasi-space vote when it is ticked. The median ignores one algorithm caught in a wrong basin,
-where a mean would be pulled towards it. With one value it is that value ("single value").
+where a mean would be pulled towards it. With only one value coming in, the box reads "single
+value" and passes that number on.
 
 The median guards against one algorithm going astray, and only that. All local algorithms
-start from the same seed and read the same Fabry-Pérot fringes, so a seed far off, index
-bounds that exclude the true index, or a sample without fringe contrast mislead them together,
-and the median with them.
+start from the same seed and rely on the echoes to separate \(n\) from \(d\), so a seed far off,
+index bounds that exclude the true index, or a sample without fringe contrast mislead them
+together, and the median with them.
 
 The median plot shows each answer as a point, the seed dashed and the median solid. The
 [spread of the estimates](checks.md#thickness-spread) compares the thicknesses at hand, and the
@@ -301,10 +316,9 @@ result file's header records how the thickness came about in `thickness_method`,
 | highest index allowed, \(n_\text{max}\) | | Upper bound of the solver. Default 8.0. |
 
 At each frequency in the band the solver finds the complex index \(\tilde n = n - ik\) whose
-model transfer function, with every echo inside the window, matches the measured one
+model transfer function, with the echoes the echo analysis found, matches the measured one
 ([frequency by frequency](../theory/model.md#frequency-by-frequency)). The default solver is
-[Gauss-Newton](../theory/model.md#gauss-newton), which needs about two iterations per
-frequency.
+[Gauss-Newton](../theory/model.md#gauss-newton).
 
 Each frequency starts from the single-pass approximation without echoes, which lies within the
 echo ripple of the answer, so no frequency depends on another
@@ -327,7 +341,7 @@ the run, the checks are the [usable band](checks.md#band-extent),
 | Field | Meaning |
 |-------|---------|
 | folder | Where the zip goes. "change" opens a folder dialog, or type a path. |
-| session name | The zip's name. Default "sample". |
+| session name | The zip's name. Filled in with the sample file's name, "sample" when there is none. |
 | columns | Frequency and \(n\) always, the absorption coefficient \(\alpha\) by default, the extinction coefficient \(k\) on request. |
 | frequency grid | Adapted (default) or full. |
 
@@ -340,7 +354,8 @@ The zip holds:
 ```
 
 `raw/` keeps both files byte for byte. `results.csv` carries every setting in its header,
-including the thickness, how it was found, and the sha256 of both inputs, so a run names the
+including the thickness, how it was found, and a fingerprint of both input files (their
+sha256 checksum, which changes when a single byte of the file changes), so a run names the
 files it came from and the zip holds them. A later save of the same traces into the same zip
 adds `run-002` beside the first. A zip holding other traces refuses the save.
 

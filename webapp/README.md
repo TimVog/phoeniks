@@ -154,3 +154,15 @@ figures, and both it and the browser are renderers over the same dataclasses.
 
 Read `static/vendor/README.md` before debugging a plot that does not appear. The
 Plotly bundle here is the basic one, and growing it is a deliberate step.
+
+## The manual
+
+The in-app manual is built from the docs/ folder with mkdocs, run from the repository root
+with the documentation extras installed:
+
+```bash
+mkdocs build
+```
+
+It writes the site into webapp/static/manual, where the GUI serves it. Until it is built, the
+GUI draws no "?" marks.

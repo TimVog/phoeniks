@@ -39,13 +39,13 @@ theme:
 
 nav:
   - Home: index.md
-  - Using the app:
+  - Using the GUI:
       - Starting and finding your way: app/index.md
       - The steps: app/steps.md
       - Checks: app/checks.md
   - Theory:
       - The model behind the numbers: theory/model.md
-      - Counting paths through a stack: theory/path-enumeration.md
+      - "PathBuilder: modeling the transfer function": theory/path-enumeration.md
 
 # A manual of a few pages is read by its headings, so it carries no plugins
 plugins: []

@@ -2,7 +2,7 @@
 
 Refractive index and thickness extraction for THz time-domain spectroscopy.
 
-phoeniks takes a reference and a sample waveform, builds the transfer function of the
+phoeniks takes a reference trace and a sample trace, builds the transfer function of the
 sample geometry, and solves for the complex refractive index frequency by frequency. It
 also estimates the sample thickness when that is unknown, which is usually the dominant
 error source in a THz-TDS measurement.
@@ -21,6 +21,13 @@ pip install -e ".[dev,docs]"
 
 ## Where to start
 
-- **Theory** collects the derivations behind the parts of the library that are not obvious
-  from the code. It is written for someone who wants to check the physics or the
-  bookkeeping, not just call the functions.
+- **[Using the GUI](app/index.md)** walks through the graphical user interface step by step:
+  loading the traces, finding the main pulse and the echoes, choosing the window and the band,
+  estimating the thickness, extracting \(n\) and \(\alpha\), and saving the result. The
+  [checks](app/checks.md) page explains every check the GUI reports.
+- **[The model behind the numbers](theory/model.md)** derives the physics the extraction rests on:
+  the transfer function of a slab with its echoes, the refractive index and the absorption
+  coefficient, the phase and the group index, how the solver finds \(n\) and \(k\) at each
+  frequency, and how the thickness methods work.
+- **[PathBuilder: modeling the transfer function](theory/path-enumeration.md)** explains how
+  phoeniks enumerates the paths light takes through a stack of layers, and how many there are.

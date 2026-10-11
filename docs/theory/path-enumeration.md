@@ -1,147 +1,146 @@
-# Counting paths through a stack
+# PathBuilder: modeling the transfer function
 
-!!! danger "TODO: this whole page is a placeholder and needs rewriting"
+!!! danger "TODO: draft, to be rewritten"
 
-    The wording throughout is scaffolding, kept only so the page renders and the numbers
-    can be checked against the code. The page is to be rewritten from scratch along its
-    own line of argument. Do not publish in this state.
+    Rewritten from the placeholder after the first review. The wording is to be checked before
+    publishing.
 
-`PathBuilder` writes the transfer function of a layered sample as a sum over ray paths.
-Each path is one sequence of Fresnel transmissions, reflections and propagations from the
-entry ambient to the exit ambient, and each contributes one product of factors. Truncating
-the sum at some number of internal reflections is what makes the model finite.
+## The transfer function as a sum over paths
 
-That raises a bookkeeping question which turns out to be more interesting than it looks:
-**how many paths are there?**
+For a single slab the transfer function has a closed form, the
+[Fabry-Pérot series](model.md#fabry-perot). For a stack of several layers, for example a liquid
+in a cuvette, phoeniks builds it with `PathBuilder`, which writes \(H(f)\) as a sum over the
+paths a ray can take through the stack.
 
-The answer matters in practice. It is the cost model for the builder and it sets the size
-of the symbolic expression that gets differentiated for the Gauss-Newton solver. There are
-also two reasonable ways to count, they do not agree, and the difference between them is
-worth understanding before trusting either.
+The layers are numbered from the entry side. Layer 0 is the ambient in front of the stack, layers
+1 to \(N\) are the stack itself, and layer \(N+1\) is the ambient behind it. Each path is a
+product of three kinds of factors:
 
-## The path tree
+- \(t_{ab}\), the Fresnel transmission of the field from layer \(a\) into layer \(b\),
+- \(r_{ab}\), the Fresnel reflection of the field in layer \(a\) at its interface with layer \(b\),
+- \(P_j\), the propagation factor for one pass through layer \(j\),
+  \(P_j = \exp(-i\,\tilde n_j\,\omega d_j / c)\).
 
-Paths are built by levels. Level 0 is the direct path, straight through every layer:
+The [transfer function](model.md#transfer-function) section gives the formulas for \(t\), \(r\)
+and \(P\). The model transfer function is the sum of all path products, divided by the
+propagation through the same distance of ambient that the reference took.
 
-```
-t01  P1  t12  P2  t23  P3  t34
-```
+![The direct path and a path with two echoes through a three-layer stack](../assets/figures/path_examples.svg#only-light)
+![The direct path and a path with two echoes through a three-layer stack](../assets/figures/path_examples_dark.svg#only-dark)
 
-Level 1 paths are made by splicing one echo into the direct path. An echo is written as a
-pair of layer indices `(a, b)`: the ray leaves the forward march at layer `a`, travels out
-to layer `b`, reflects, comes back, reflects again, and rejoins. For a three-layer stack
-there are six such echo types, `(1,1) (2,2) (3,3) (1,2) (2,3) (1,3)`. Level 2 paths are
-made by splicing a second echo into a level 1 path, and so on.
+## Levels of paths
 
-Reflections always come in pairs. A ray that turns back has to turn again to carry on
-towards the exit, so one excursion costs one reflection on the way out and one on the way
-back, however far it reaches and however many interfaces it transmits through in between.
-A path with an odd number of reflections is heading the wrong way when it runs out, and
-never leaves through the far side at all.
+The direct path, level 0, crosses every layer once. For a three-layer stack it is
 
-So `max_echoes` counts pairs, not reflections. A path at level `E` carries `2E` of them.
-A ray that stays in the stack longer and bounces four or six times is not excluded by
-this, it simply sits at level 2 or 3.
+\[
+t_{01}\, P_1\, t_{12}\, P_2\, t_{23}\, P_3\, t_{34} .
+\]
 
-## The first count, and why it overcounts
+A level 1 path contains one echo. An echo is written as a pair of layer indices \((a, b)\): the
+ray, on its way forward through layer \(a\), runs on to the far side of layer \(b\), is reflected
+there, travels back to the entry face of layer \(a\), is reflected again and then continues
+forward. A three-layer stack has six echoes of this kind: \((1,1)\), \((2,2)\), \((3,3)\),
+\((1,2)\), \((2,3)\) and \((1,3)\). A level 2 path contains two echoes, and so on.
 
-The natural way to count is to count the ways of building. With \(m\) echo types there are
-\(m\) choices at every level, so
+Reflections always come in pairs. A ray that turns back has to turn again to reach the exit, so
+every echo costs two reflections, however far it reaches. A path with an odd number of
+reflections leaves the stack on the entry side and never reaches the detector.
+
+So `max_echoes` counts pairs of reflections. A path at level \(E\) carries \(2E\) reflections, and a
+ray that bounces four or six times sits at level 2 or 3.
+
+The figure above shows the path with the echoes \((1,1)\) and \((3,3)\) on the right. Written out,
+it is
+
+\[
+t_{01}\, P_1\, r_{12}\, P_1\, r_{10}\, P_1\, t_{12}\, P_2\, t_{23}\, P_3\, r_{34}\, P_3\, r_{32}\,
+P_3\, t_{34} .
+\]
+
+## Counting by build order
+
+`PathBuilder` builds the paths level by level: every path of level \(k\) gives new paths of level
+\(k+1\), one for each echo that can be inserted. With \(m\) echo types there are \(m\) choices
+at every level, so the number of build orders is
 
 \[
 n_\text{orders}(N, E) = \sum_{k=0}^{E} m^k,
 \qquad m = \binom{N+1}{2} = \frac{N(N+1)}{2}
 \]
 
-for a stack of \(N\) layers and at most \(E\) echoes. This is exactly right as a count of
-**insertion orders**, and it is a useful number: it is the cost of building the tree.
+for a stack of \(N\) layers and at most \(E\) echoes. This is the work of building the tree.
 
-It is not the number of paths. Splicing echoes into disjoint parts of the stack commutes.
-Take a three-layer stack, insert the echo `(1,1)` and then the echo `(3,3)`:
+It is not the number of distinct paths. Inserting the echo \((1,1)\) and then \((3,3)\) gives the
+same ray as inserting \((3,3)\) first and \((1,1)\) second:
 
-```
-t01 P1  r12 P1 r10 P1  t12 P2 t23 P3  r34 P3 r32 P3  t34
-        └── echo (1,1) ──┘            └── echo (3,3) ──┘
-```
+![Two build orders lead to the same path](../assets/figures/path_orders.svg#only-light)
+![Two build orders lead to the same path](../assets/figures/path_orders_dark.svg#only-dark)
 
-Now insert them the other way round, `(3,3)` first and then `(1,1)`:
+The ray itself carries no memory of the order in which the two echoes were added, so the build
+order count includes it twice, and at higher levels many times over. `PathBuilder` keeps each
+distinct path once.
 
-```
-t01 P1  r12 P1 r10 P1  t12 P2 t23 P3  r34 P3 r32 P3  t34
-```
+!!! note "This effect appears from two layers on"
+    A single slab has only one echo type, \((1,1)\), so no two echoes can be swapped and the two
+    counts agree exactly. The difference only appears for stacks of two or more layers.
 
-The same list. Two build orders, one ray. The ray does not know in which order a program
-discovered it. So the formula counts that trajectory twice, and at higher levels many
-times over.
+## Counting distinct paths
 
-!!! note "This only shows up from two layers on"
-    A single slab has one echo type, so nothing can commute and the two counts agree
-    exactly. That is why the effect is invisible for the standard single-sample geometry
-    and appears only for multilayer stacks such as a cuvette.
-
-## The count that is actually wanted
-
-Counting trajectories rather than build orders gives a different and much better behaved
-number, and the route to it is ordinary bookkeeping rather than anything exotic.
-
-Ask, for a ray sitting in layer \(j\), in how many ways it can still reach the exit. It has
-two options at the interface ahead of it: transmit, which moves it to the neighbouring
-layer, or reflect, which turns it round and spends one reflection. Write that question down
-once for a ray travelling forwards and once for a ray travelling backwards, and the two
-sets of answers refer to each other. Eliminating the backward ones leaves a single relation
-that links three neighbouring layers:
+The number of distinct paths follows from a simple question: in how many ways can a ray sitting
+in layer \(j\) still reach the exit? At the interface ahead of it the ray either transmits into
+the neighboring layer or reflects and turns round, which uses up one reflection. Writing this
+down once for a ray travelling forward and once for a ray travelling backward gives two sets of
+answers that refer to each other. Eliminating the backward ones leaves a single relation between
+three neighboring layers,
 
 \[
-F_{j+1} = (2-u)\,F_j - F_{j-1}
+F_{j+1} = (2-u)\,F_j - F_{j-1},
 \]
 
-where \(u\) is a bookkeeping marker that counts one reflection pair each time it appears.
+where \(u\) marks one reflection pair each time it appears.
 
-That shape, each term a fixed multiple of the previous one minus the one before it, is the
-same one that generates the Fibonacci numbers, where the multiple happens to be 1. Here the
-multiple is \(2-u\) instead, and sequences of this family are known as
-[Chebyshev polynomials](https://en.wikipedia.org/wiki/Chebyshev_polynomials). Such a
-relation has a standard solution whose coefficients can be read off, and doing so gives
-the number of paths \(a_j\) with exactly \(j\) reflection pairs:
+Each term is a fixed multiple of the previous one minus the one before it. The same shape
+generates the Fibonacci numbers, where the multiple is 1. Here the multiple is \(2-u\), and
+sequences of this family are known as
+[Chebyshev polynomials](https://en.wikipedia.org/wiki/Chebyshev_polynomials). Solving the
+relation gives the number of paths \(a_j\) with exactly \(j\) reflection pairs:
 
 \[
 a_j = \sum_{k=1}^{\min(j,\,N)} (-1)^{k+1} \binom{N+k}{2k}\, a_{j-k},
-\qquad a_0 = 1
+\qquad a_0 = 1 .
 \]
 
-`count_paths` is nothing more than this recurrence plus a running total.
+`count_paths` evaluates this recurrence and adds up the levels.
 
-Two checks fall out of it. For one layer the sequence is \(1,1,1,\dots\), one path per echo
-level, which is the familiar Fabry-Pérot series. For two layers it is
-\(3, 8, 21, 55, 144, \dots\), every second Fibonacci number, and the Fibonacci connection
-above is not a coincidence: this is the classical result for light bouncing between two
-glass plates.
+Two checks follow from it. For one layer the sequence is \(1, 1, 1, \dots\), one path per echo
+level, which is the familiar Fabry-Pérot series. For two layers it is \(3, 8, 21, 55, 144, \dots\),
+every second Fibonacci number, the classical result for light bouncing between two glass plates.
 
-## The two counts side by side
+## Why the difference matters
 
-Three layers, no amplitude cutoff:
+The number of paths sets how long `PathBuilder` takes and how large the symbolic transfer
+function becomes, which phoeniks differentiates for the Gauss-Newton solver. Counting each
+distinct path once keeps both small. For three layers, without the amplitude and time cutoffs:
 
-| max echoes | insertion orders | distinct paths | ratio |
-|---|---|---|---|
-| 1 | 7 | 7 | 1.00 |
-| 2 | 43 | 38 | 1.13 |
-| 3 | 259 | 195 | 1.33 |
-| 4 | 1555 | 988 | 1.57 |
-| 5 | 9331 | 4992 | 1.87 |
+| max echoes | build orders | distinct paths |
+|---|---|---|
+| 1 | 7 | 7 |
+| 2 | 43 | 38 |
+| 3 | 259 | 195 |
+| 4 | 1555 | 988 |
+| 5 | 9331 | 4992 |
 
-The gap is not a fixed overhead, it grows. Both counts are geometric in the number of
-echoes, but with different bases. The first grows with base \(m = N(N+1)/2\), the second
-with
+At five echoes the build order count is almost twice the number of distinct paths, and the gap
+keeps widening with every further echo: the build orders grow by a factor of \(m = N(N+1)/2\)
+per level, the distinct paths only by
 
 \[
-\lambda_N = \frac{1}{4\sin^2\!\big(\pi/(4N+2)\big)}
+\lambda_N = \frac{1}{4\sin^2\!\big(\pi/(4N+2)\big)} ,
 \]
 
-which is smaller: 2.618 against 3 for two layers, 5.049 against 6 for three, 8.291 against
-10 for four. The ratio between the two counts therefore multiplies by \(m/\lambda_N\) with
-every extra echo level, without bound.
+which is 2.618 against 3 for two layers, 5.049 against 6 for three and 8.291 against 10 for four.
 
-## Using it
+## From the library
 
 ```python
 from phoeniks.extraction.path_builder import count_paths
@@ -149,6 +148,5 @@ from phoeniks.extraction.path_builder import count_paths
 count_paths(n_layers=3, max_echoes=5)   # 4992
 ```
 
-With both cutoffs disabled this is exactly how many paths `PathBuilder` will emit, which
-makes it a useful assertion in tests and a sensible ceiling to draw on a diagnostic plot.
-In real use the amplitude and time cutoffs prune the tree well below it.
+With both cutoffs disabled this is exactly how many paths `PathBuilder` emits. In real use the
+amplitude and time cutoffs prune the tree well below it.

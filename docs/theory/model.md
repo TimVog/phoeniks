@@ -2,10 +2,10 @@
 
 !!! danger "TODO: draft, to be rewritten"
 
-    Written as a first draft so the app's links have a destination. The wording is to be rewritten before publishing.
+    Written as a first draft so the GUI's links have a destination. The wording is to be rewritten before publishing.
 
 This page collects the physics phoeniks uses, one short section per idea, so that a link from
-the app lands on the part you asked about. Each section stands on its own.
+the GUI lands on the part you asked about. Each section stands on its own.
 
 ## Sign convention { #sign-convention }
 
@@ -38,8 +38,10 @@ with the extracted \(n\), or with bounds set on \(n\).
 
 ## Transfer function { #transfer-function }
 
-THz-TDS measures two waveforms, a reference \(E_\text{ref}(t)\) through air and a sample
-\(E_\text{sam}(t)\) through the sample. Their spectra give the measured transfer function
+THz-TDS measures two traces, a reference \(E_\text{ref}(t)\) through air and a sample
+\(E_\text{sam}(t)\) through the sample. After windowing, a Fourier transform of each trace gives
+its spectrum, \(S_\text{ref}(\omega)\) and \(S_\text{sam}(\omega)\), and their ratio is the
+measured transfer function
 
 \[
 H_\text{meas}(\omega) = \frac{S_\text{sam}(\omega)}{S_\text{ref}(\omega)} .
@@ -70,7 +72,7 @@ H_\text{model}(\omega) = t_{01}\, t_{10}\,
 
 For a stack of several layers phoeniks builds the same expression as a sum over ray paths, one
 product of \(t\), \(r\) and \(P\) per path, see
-[Counting paths through a stack](path-enumeration.md).
+[PathBuilder: modeling the transfer function](path-enumeration.md).
 
 ## Fabry-Pérot echoes { #fabry-perot }
 
@@ -82,8 +84,8 @@ round trip adds the factor \(r_{10}^2 P^2\), so the echoes form a geometric seri
 \]
 
 which tends to \(1/(1 - r_{10}^2 P^2)\) for \(M \to \infty\). For a single slab phoeniks keeps
-the number of echoes the echo analysis found in the trace, so \(M\) is finite and follows the
-measurement.
+the number of echoes the echo analysis found in the trace, or the number of reflections searched
+when the echoes overlap the main pulse, so \(M\) is finite and follows the measurement.
 
 In the time domain each echo arrives a round trip \(2 n_g d / c\) after the one before it. In the
 spectrum the echoes interfere and make \(|H|\) and the phase of \(H\) oscillate with the fringe
@@ -93,7 +95,7 @@ period, the free spectral range
 \mathrm{FSR} = \frac{c}{2 n_g d} .
 \]
 
-These oscillations are what every thickness method on this page measures, and three different
+These oscillations are what every thickness method described below measures, and three different
 things limit them:
 
 - **The index** sets the strength of an echo. Each one is weaker than the one before by
@@ -105,7 +107,10 @@ things limit them:
   since the least is absorbed, but its fringe period grows as \(1/d\) until only one or none fits
   in the measured band.
 
-## Optical constants { #optical-constants }
+![|H| of a lossless slab at two thicknesses](../assets/figures/thickness_fringes.svg#only-light)
+![|H| of a lossless slab at two thicknesses](../assets/figures/thickness_fringes_dark.svg#only-dark)
+
+## Refractive index and absorption { #optical-constants }
 
 phoeniks reports, at each frequency \(f = \omega / 2\pi\):
 
@@ -135,8 +140,10 @@ E(n, k) = \Delta\rho^2 + \Delta\varphi^2, \qquad
 with the phase difference wrapped into \([-\pi, \pi]\). \(n\) and \(k\) are kept inside their
 bounds. The solver is described in [the next section](#gauss-newton).
 
-**Start values.** The first guess comes from the single-pass approximation without echoes
-(Withayachumnankul et al., Eqs. 9 and 10 [^withayachumnankul2005]):
+**Start values.** The first guess comes from the single-pass approximation without echoes. The
+index follows from the phase as in Duvillaret et al. (Eq. 11 [^duvillaret1996]), the extinction
+coefficient from the amplitude with the Fresnel losses of both faces as in Withayachumnankul et
+al. (Eq. 9 [^withayachumnankul2005]):
 
 \[
 n \approx 1 - \frac{c}{\omega d}\,\varphi(\omega), \qquad
@@ -216,8 +223,13 @@ matrix is a multiple of the identity,
 J^\mathsf{T} J = (a^2 + b^2)\, \mathbb{1} = |L'|^2\, \mathbb{1},
 \]
 
-so the Gauss-Newton step \(-\left(J^\mathsf{T}J\right)^{-1} J^\mathsf{T}\mathbf{r}\) needs no
-matrix inversion and equals the complex division above. Multiplying by a complex number is a
+so the Gauss-Newton step
+
+\[
+\Delta\mathbf{x} = -\left(J^\mathsf{T}J\right)^{-1} J^\mathsf{T}\mathbf{r}
+\]
+
+needs no matrix inversion and equals the complex division above. Multiplying by a complex number is a
 rotation and a scaling, which is why the two-parameter problem collapses this way.
 
 **Damping.** Far from the root a full Newton step can overshoot. A Levenberg-Marquardt safeguard
@@ -238,12 +250,12 @@ NaN, with the cause in the log: the damping cap, the iteration limit (60 steps) 
 derivative. A solved frequency is solved for the thickness given. A wrong
 thickness has its own root, so this test does not judge the thickness.
 
-**When it applies.** Two conditions make the collapse possible. The cost has to be the
-log-amplitude and phase residual above, since the complex logarithm is what joins the two into
-one analytic function. And exactly one complex index is sought at each frequency. A single slab,
-or a stack with one unknown layer, meets both. A stack with several unknown layers has one
-complex index per layer but still only one measured amplitude and phase, so the system is
-underdetermined.
+**When it applies.** The shortcut needs two things. First, the cost must be the log-amplitude
+and phase residual above: the complex logarithm turns these two residuals into one analytic
+function. Second, there must be exactly one unknown complex index per frequency. A single slab
+meets both, and so does a stack with only one unknown layer. A stack with several unknown layers
+has one complex index per layer, but the measurement still gives only one amplitude and one
+phase per frequency, so the problem is underdetermined.
 
 The analytic derivative of the transfer function was used before by Krüger et al. for a root
 search based on the argument principle and for propagating measurement uncertainty
@@ -261,10 +273,11 @@ extracted index by
 \]
 
 which grows towards low frequencies and is large for thin samples. The unwrapping therefore
-needs a reliable start at the low end of the band, where the signal is weakest. phoeniks unwraps
-the measured phase for the start values and then tracks the solution from frequency to frequency,
-so the branch is fixed once and kept. Krüger et al. discuss this ambiguity and its consequences
-in detail [^kruger2011].
+needs a reliable start at the low end of the band, where the signal is weakest. A wrong branch
+shows as an index that bends away towards low frequencies, as Jepsen describes in his tutorial
+on phase retrieval [^jepsen2019]. phoeniks unwraps the measured phase for the start values, and
+the solver keeps each frequency on the branch its start value sets. Krüger et al. discuss this
+ambiguity and its consequences in detail [^kruger2011].
 
 ## Thickness and index trade off { #thickness-degeneracy }
 
@@ -306,7 +319,7 @@ whether they need a starting value and in what they assume about the material. M
 review the numerical methods for thickness determination [^mukherjee2021].
 
 | Method | Starting value | Needs | Breaks down when |
-|--------|----------------|-------|------------------|
+|------|-----|--------|----------|
 | quasi-space | none | fringe contrast, one or better two fringe periods in the band | the fringe period varies strongly across the band |
 | oe (offset exponential) | yes, within its search range | monotonic \(n\) and \(k\) without inflection points | an absorption band in or near the band |
 | tv_dorney, tv_goumarre, tv_pathbuilder | yes | smooth \(n\) and \(k\) | sharp spectral features in the material |
@@ -361,12 +374,12 @@ because \(c\tau_\text{FP}/2 = n_g d\) and \(c\Delta t = (n_g - 1) d\). Both obse
 quantities, so the group index cancels exactly and no index has to be assumed. That the main
 pulse delay and the echo delay are independent in index and thickness was stated by Scheller and
 Koch [^schellerkoch2009], and the subtraction of the two delays to get the thickness independently
-of the optical constants goes back to Huang et al. [^huang2004], who used a temporally resolved
+of the material parameters goes back to Huang et al. [^huang2004], who used a temporally resolved
 echo. Quasi-space reads both delays from positions, a peak in quasi-space and a cross-correlation
 maximum, so it needs neither a resolved echo nor phase unwrapping.
 
-**Limitation.** Quasi-space summarizes the whole band in one fringe period, the position of one
-peak. In a dispersive material the fringe period changes across the band. The peak then
+**Limitation.** Quasi-space condenses the whole band, with all the fringe periods it holds,
+into the position of a single peak. In a dispersive material the fringe period changes across the band. The peak then
 broadens, its position is a band average, and \(d\) is biased by how far that average differs
 from the group index the pulse delay sees.
 
@@ -374,7 +387,7 @@ from the group index the pulse delay sees.
 
 The total variation methods search the thickness that makes the extracted material smoothest
 (Dorney et al. [^dorney2001]). At each trial thickness they extract \(n(f)\) and \(k(f)\) and sum
-the steps between neighbouring frequencies, over both \(n\) and \(k\),
+the steps between neighboring frequencies, over both \(n\) and \(k\),
 
 \[
 \mathrm{TV}(d) = \sum_j \left( |n_{j+1} - n_j| + |k_{j+1} - k_j| \right) .
@@ -394,7 +407,8 @@ searches from a starting value, which differ in how \(n\) and \(k\) are extracte
   Their model is the infinite echo series with real Fresnel coefficients, which assumes an
   optically thick sample with temporally separated reflections and a moderate index.
 - **tv_pathbuilder** uses the full Fabry-Pérot transfer function and the same per-frequency fit as
-  the final extraction, the approach of Pupeza et al. [^pupeza2007].
+  the final extraction. Pupeza et al. combined the total variation of Dorney et al. with this
+  kind of fit, a per-frequency search on the full echo model [^pupeza2007].
 
 ## Offset exponential { #offset-exponential }
 
@@ -408,7 +422,10 @@ y(\omega) = a\, e^{b\omega} + c_0
 
 to \(n\) and to \(k\) separately, and sums the root mean square errors of the two fits. The
 function has no inflection point, so the error measures how much oscillation the trial thickness
-left behind, and the thickness with the smallest error wins. For a material whose \(n\) or \(k\)
+left behind, and the thickness with the smallest error wins.
+
+![n of a COC sample at a wrong and at the right thickness, each with its offset-exponential fit](../assets/figures/oe_fit.svg#only-light)
+![n of a COC sample at a wrong and at the right thickness, each with its offset-exponential fit](../assets/figures/oe_fit_dark.svg#only-dark) For a material whose \(n\) or \(k\)
 is not monotonic, Chen and Pickwell-MacPherson add a linear term,
 \(y = a\,e^{b\omega} + c_0\,\omega + c_1\).
 
@@ -499,6 +516,7 @@ misreading of the high-frequency absorption of a thick or strongly absorbing sam
 [^levenberg1944]: K. Levenberg, "A method for the solution of certain non-linear problems in least squares", *Q. Appl. Math.* **2**(2), 164-168 (1944). [doi:10.1090/qam/10666](https://doi.org/10.1090/qam/10666)
 [^marquardt1963]: D. W. Marquardt, "An Algorithm for Least-Squares Estimation of Nonlinear Parameters", *J. Soc. Ind. Appl. Math.* **11**(2), 431-441 (1963). [doi:10.1137/0111030](https://doi.org/10.1137/0111030)
 [^kruger2011]: M. Krüger, S. Funkner, E. Bründermann, M. Havenith, "Uncertainty and Ambiguity in Terahertz Parameter Extraction and Data Analysis", *J. Infrared Millim. Terahertz Waves* **32**(5), 699-715 (2011). [doi:10.1007/s10762-010-9669-1](https://doi.org/10.1007/s10762-010-9669-1)
+[^jepsen2019]: P. U. Jepsen, "Phase retrieval in terahertz time-domain measurements: a 'how to' tutorial", *J. Infrared Millim. Terahertz Waves* **40**(4), 395-411 (2019). [doi:10.1007/s10762-019-00578-0](https://doi.org/10.1007/s10762-019-00578-0)
 [^duvillaret1999]: L. Duvillaret, F. Garet, J.-L. Coutaz, "Highly precise determination of optical constants and sample thickness in terahertz time-domain spectroscopy", *Appl. Opt.* **38**(2), 409 (1999). [doi:10.1364/AO.38.000409](https://doi.org/10.1364/AO.38.000409)
 [^mukherjee2021]: S. Mukherjee, N. M. A. Kumar, P. C. Upadhya, N. Kamaraju, "A review on numerical methods for thickness determination in terahertz time-domain spectroscopy", *Eur. Phys. J. Spec. Top.* **230**(23), 4099-4111 (2021). [doi:10.1140/epjs/s11734-021-00215-9](https://doi.org/10.1140/epjs/s11734-021-00215-9)
 [^scheller2009]: M. Scheller, C. Jansen, M. Koch, "Analyzing sub-100-μm samples with transmission terahertz time domain spectroscopy", *Opt. Commun.* **282**(7), 1304-1306 (2009). [doi:10.1016/j.optcom.2008.12.061](https://doi.org/10.1016/j.optcom.2008.12.061)
