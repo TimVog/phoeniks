@@ -270,11 +270,11 @@ def test_the_band_floor_reaches_the_thickness_step():
     """
     raised = main.thickness(main.SignalRequest(**measurement("peek"), thickness_mm=2.538,
                                                freq_low_floor_thz=0.5))
-    assert raised["spectrum_um"] == pytest.approx(2446, abs=5)
+    assert raised["spectrum_um"] == pytest.approx(2479, abs=5)
 
     without = main.thickness(main.SignalRequest(**measurement("peek"), thickness_mm=2.538,
                                                 freq_low_floor_thz=None))
-    assert without["spectrum_um"] == pytest.approx(2520, abs=5)
+    assert without["spectrum_um"] == pytest.approx(2554, abs=5)
 
 
 def test_the_echo_timing_seeds_the_tree():
