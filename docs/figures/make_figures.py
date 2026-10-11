@@ -23,6 +23,7 @@ from scipy.signal import hilbert
 import phoeniks as ph
 from phoeniks.config import ExtractionConfig
 from phoeniks.thickness.quasi_space import extract_thickness_quasi_space
+from phoeniks.utils.signal import find_time_delay
 
 logging.disable(logging.CRITICAL)
 
@@ -56,11 +57,14 @@ def use_theme(name):
         "axes.spines.top": False, "axes.spines.right": False, "svg.fonttype": "path",
         "figure.facecolor": colors["bg"], "axes.facecolor": colors["bg"],
         "savefig.facecolor": colors["bg"], "legend.labelcolor": INK, "lines.linewidth": 1.2,
+        "svg.hashsalt": "phoeniks",
     })
 
 
 def save(fig, name):
-    fig.savefig(OUT / f"{name}{SUFFIX}.svg", bbox_inches="tight", pad_inches=0.08)
+    # No date and fixed element ids, so an unchanged figure regenerates byte for byte
+    fig.savefig(OUT / f"{name}{SUFFIX}.svg", bbox_inches="tight", pad_inches=0.08,
+                metadata={"Date": None})
     plt.close(fig)
 
 
@@ -95,6 +99,48 @@ def pulse_envelope(data):
     bottom.set_xlabel("Time from the peak (ps)")
     bottom.legend(frameon=False, loc="upper right")
     save(fig, "pulse_envelope")
+
+
+def pulse_step(data, n_min=1.3, n_max=8.0):
+    """The main pulse step's plot on the COC sample: extent, delayed reference, echo band."""
+    debug = data.echoes.debug
+    time = data.interpolated.time
+    ref = data.interpolated.ref_time_signal
+    sam = data.interpolated.sam_time_signal
+    delay = find_time_delay(time, ref, sam)[0]
+    t0 = debug.sam_peak_time
+    t = (time - t0) * 1e12
+    t_ref = t + delay * 1e12
+    view = (t > -5) & (t < 26)
+    view_ref = (t_ref > -5) & (t_ref < 26)
+    scale = np.abs(hilbert(sam)).max()
+    mask = debug.main_pulse_mask
+    extent = (t[mask][0], t[mask][-1])
+    band = (2 * n_max / (n_max - 1) * delay * 1e12, 2 * n_min / (n_min - 1) * delay * 1e12)
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(6.4, 4.0), sharex=True)
+    top.plot(t_ref[view_ref], ref[view_ref] / scale, color=MUTED, lw=0.9,
+             label="Reference, moved by the delay")
+    top.plot(t[view], sam[view] / scale, color=ACCENT, label="Sample")
+    top.set_ylabel("Field (norm.)")
+    bottom.semilogy(t_ref[view_ref], np.abs(hilbert(ref))[view_ref] / scale, color=MUTED, lw=0.9)
+    bottom.semilogy(t[view], np.abs(hilbert(sam))[view] / scale, color=ACCENT)
+    bottom.set_ylim(1e-4, 3)
+    bottom.set_ylabel("Envelope (norm.)")
+    bottom.set_xlabel("Time from the sample peak (ps)")
+    echo = (data.echoes.echo_times[0] - t0) * 1e12 if data.echoes.n_echoes else None
+    for ax in (top, bottom):
+        ax.axvspan(*extent, color=SHADE, zorder=0)
+        ax.axvspan(*band, fill=False, ec=MUTED, ls="--", lw=0.8, zorder=0)
+        if echo is not None:
+            ax.axvline(echo, color=SECOND, lw=1.0)
+    top.text(np.mean(extent), 1.15, "extent", ha="center", color=MUTED, fontsize=8)
+    top.text(np.mean(band), 1.15, f"first echo for n from {n_max} to {n_min}", ha="center",
+             color=MUTED, fontsize=8)
+    if echo is not None:
+        top.text(echo + 0.3, -0.6, "found echo", color=SECOND, fontsize=8)
+    top.set_ylim(top.get_ylim()[0], 1.35)
+    bottom.legend(*top.get_legend_handles_labels(), frameon=False, loc="lower left", fontsize=8)
+    save(fig, "pulse_step")
 
 
 def echo_search(data):
@@ -275,6 +321,7 @@ if __name__ == "__main__":
     for theme in THEMES:
         use_theme(theme)
         pulse_envelope(coc)
+        pulse_step(coc)
         echo_search(coc)
         quasi_space(coc)
         thickness_fringes()

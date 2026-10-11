@@ -84,8 +84,8 @@ sets its start, the low one its end. A narrow index range around what you expect
 material narrows the band and keeps the echo search from picking up a spurious peak. A found
 echo is marked with a solid line.
 
-![The main pulse step on the COC example](../assets/figures/pulse_step.png#only-light)
-![The main pulse step on the COC example](../assets/figures/pulse_step_dark.png#only-dark)
+![The main pulse step on the COC example](../assets/figures/pulse_step.svg#only-light)
+![The main pulse step on the COC example](../assets/figures/pulse_step_dark.svg#only-dark)
 
 The pane states what the echo analysis made of the echoes with this extent:
 
