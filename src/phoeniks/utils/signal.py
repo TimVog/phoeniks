@@ -62,9 +62,12 @@ def find_time_delay(time: np.ndarray,
                     pad_factor: int = 64) -> tuple[float, float, float]:
     """Find time delay between reference and sample pulses.
 
-    Uses cross-correlation with zero-padding for sub-sample precision.
-    Peak positions are from argmax (sample-resolution), but delta_time
-    is refined via zero-padded cross-correlation + parabolic interpolation.
+    The delay is the peak of the envelope of the cross-correlation, the magnitude of the
+    cross-correlation of the two analytic signals. It is the group delay of the pulse,
+    weighted over its spectrum. The peak of the field cross-correlation would sit on a carrier
+    lobe instead, up to a quarter carrier period away on a dispersive sample. Zero-padding and
+    a parabola through the three highest points give sub-sample precision. Peak positions are
+    from argmax (sample-resolution) and only place the search.
 
     Parameters
     ----------
@@ -81,7 +84,7 @@ def find_time_delay(time: np.ndarray,
     Returns
     -------
     tuple[float, float, float]
-        - delta_time: Sub-sample-precise delay (sam - ref) in (s). Positive for n > 1.
+        - delta_time: Sub-sample-precise group delay (sam - ref) in (s). Positive for n > 1.
         - ref_peak_time: Reference peak position in (s) (sample-quantized).
         - sam_peak_time: Sample peak position in (s) (sample-quantized).
     """
@@ -102,9 +105,13 @@ def find_time_delay(time: np.ndarray,
     # Cross-spectral density (full bandwidth)
     csd = S_sam * np.conj(S_ref)
 
-    # Zero-padded IFFT for fine time grid
+    # Zero-padded inverse transform of the positive frequencies only: the cross-correlation of
+    # the analytic signals, whose magnitude is the envelope of the field cross-correlation
     n_padded = n_fft * pad_factor
-    xcorr = np.fft.irfft(csd, n=n_padded)
+    one_sided = np.zeros(n_padded, dtype=complex)
+    one_sided[: len(csd)] = csd
+    one_sided[1 : len(csd)] *= 2
+    xcorr = np.abs(np.fft.ifft(one_sided))
     dt_fine = dt / pad_factor
     t_xcorr = np.arange(n_padded) * dt_fine
 
@@ -113,7 +120,7 @@ def find_time_delay(time: np.ndarray,
     xcorr = np.roll(xcorr, half)
     t_xcorr = t_xcorr - t_xcorr[half]
 
-    # Search near coarse estimate (±1 sample of original grid)
+    # Search near the coarse estimate, within 0.5 ps or one sample, whichever is larger
     search_half = max(dt, 0.5e-12)
     search = (t_xcorr >= dt_coarse - search_half) & (t_xcorr <= dt_coarse + search_half)
     if not np.any(search):
