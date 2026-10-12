@@ -166,7 +166,7 @@ def oe_thickness(data: THzData,
     d_guess: float
         Initial thickness guess in (m).
     tolerance: float
-        Convergence tolerance in (m). Default 0.1 µm.
+        COBYLA convergence tolerance (final trust region radius) in (m). Default 0.1 µm.
     n_min: float
         Minimum expected refractive index. Default 1.3.
     n_max: float
@@ -275,7 +275,7 @@ def oe_thickness(data: THzData,
     trials = []
     result = minimize(recorded(objective, trials), x0=np.array([d_guess]),
                       method="COBYLA", constraints=constraints,
-                      options={"rhobeg": 50e-6, "maxiter": 100, "catol": tolerance})
+                      options={"rhobeg": 50e-6, "maxiter": 100, "tol": tolerance})
     if result.success:
         d_final = result.x[0]
         logger.info(f"Found solution with offset_exponential. "

@@ -573,6 +573,7 @@ def qs_scheller(data: THzData,
                 search_range: float = 0.30,
                 qs_pad: int = 2 ** 16,
                 rhobeg_frac: float = 0.02,
+                tolerance: float = 1e-7,
                 maxiter: int = 60,
                 config: OptimizationConfig | None = None,
                 ) -> THzData:
@@ -621,6 +622,8 @@ def qs_scheller(data: THzData,
         Zero-padded length of the quasi-space rFFT. Default 2**16.
     rhobeg_frac: float
         COBYLA initial step as a fraction of d_guess. Default 0.02.
+    tolerance: float
+        COBYLA convergence tolerance (final trust region radius) in (m). Default 0.1 um.
     maxiter: int
         Maximum COBYLA iterations. Default 60.
     config: OptimizationConfig | None
@@ -696,7 +699,7 @@ def qs_scheller(data: THzData,
             {"type": "ineq", "fun": lambda x: x[0] - d_min},
             {"type": "ineq", "fun": lambda x: d_max - x[0]},
         ],
-        options={"rhobeg": d_guess * rhobeg_frac, "maxiter": maxiter, "catol": 1e-12},
+        options={"rhobeg": d_guess * rhobeg_frac, "tol": tolerance, "maxiter": maxiter},
     )
     d_final = result.x[0]
     # An optimum resting on the search boundary means the true minimum is outside the bracket (or absent).

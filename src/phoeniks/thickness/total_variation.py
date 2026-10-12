@@ -76,7 +76,7 @@ def tv_pathbuilder(
     d_guess : float
         Initial thickness guess in (m).
     tolerance : float
-        COBYLA convergence tolerance in (m). Default 0.1 um.
+        COBYLA convergence tolerance (final trust region radius) in (m). Default 0.1 um.
     n_min : float
         Minimum expected refractive index. Default 1.3.
     n_max : float
@@ -178,7 +178,7 @@ def tv_pathbuilder(
     trials = []
     result = minimize(recorded(objective, trials), x0=np.array([d_guess]),
                       method="COBYLA", constraints=constraints,
-                      options={"rhobeg": 50e-6, "maxiter": 100, "catol": tolerance})
+                      options={"rhobeg": 50e-6, "maxiter": 100, "tol": tolerance})
 
     if result.success:
         d_final = result.x[0]
@@ -266,11 +266,13 @@ def _dorney_gradient_descent(omega: np.ndarray,
                              k_initial: float,
                              n_echoes: int | str,
                              n_0: float = 1.00027,
-                             epsilon: float = 0.001,
+                             gain: float = 1.0,
+                             x_tolerance: float = 1e-8,
                              max_iter: int = 100) -> tuple[np.ndarray, np.ndarray]:
     """
     Iterative gradient descent to find n(omega) and k(omega).
-    Works on full arrays, with the phase error wrapped per frequency.
+    Works on full arrays, with the phase error wrapped per frequency. Each frequency keeps its
+    own step and stops on its own.
 
     Parameters
     ----------
@@ -288,8 +290,11 @@ def _dorney_gradient_descent(omega: np.ndarray,
         Number of detected echoes.
     n_0: float
         Refractive index of the surrounding medium. Default is 1.00027 for air.
-    epsilon: float = 0.01
-        Weighting factor for error evaluation.
+    gain: float = 1.0
+        Dimensionless initial step. The step at each frequency starts at
+        gain * c / (omega * d_guess) and is halved whenever it does not lower the error there.
+    x_tolerance: float = 1e-8
+        A frequency is converged once its update changes n and k by less than this.
     max_iter: int = 100
         Number of max. iterations for iterative gradient descend algorithm.
 
@@ -310,49 +315,57 @@ def _dorney_gradient_descent(omega: np.ndarray,
     builder.build_paths()
     H_model_func = builder.build_transfer_function()
 
-    # Initialize n, k as constant arrays
-    n = np.full_like(omega, n_initial, dtype=float)
-    k = np.full_like(omega, k_initial, dtype=float)
-
     # Pre-compute measured quantities
     H_meas_abs = np.abs(H_meas)
     phase_meas = np.angle(H_meas)
 
-    prev_error = np.inf
+    def errors(i, n, k):
+        """Log-magnitude and phase error at the frequencies i. The phase is wrapped into
+        [-pi, pi] at each frequency (Duvillaret's phase residual), so the error at one
+        frequency does not depend on its neighbours, where with strong echoes model phases
+        can differ by more than pi."""
+        H_model = H_model_func(omega[i], n, k)
+        magnitude = np.log(H_meas_abs[i]) - np.log(np.abs(H_model))
+        phase = np.mod(phase_meas[i] - np.angle(H_model) + np.pi, 2 * np.pi) - np.pi
+        return magnitude, phase
+
+    # Start from constant n, k
+    n = np.full_like(omega, n_initial, dtype=float)
+    k = np.full_like(omega, k_initial, dtype=float)
+    everywhere = np.arange(len(omega))
+    magnitude_error, phase_error = errors(everywhere, n, k)
+    error = np.abs(magnitude_error) + np.abs(phase_error)
+
+    # Deviates from Dorney: step c / (omega * d) per frequency, halved where it raised that frequency's error
+    step = gain * c / (omega * d_guess)
+    active = np.ones(len(omega), dtype=bool)
     for iteration in range(max_iter):
-        # Compute model for current n(omega), k(omega)
-        H_model = H_model_func(omega, n, k)
+        i = np.flatnonzero(active)
+        # Update the active frequencies from their last accepted point
+        dn = -step[i] * phase_error[i]
+        dk = -step[i] * magnitude_error[i]
+        n_try = np.maximum(n[i] + dn, 1.001)  # n > 1, physical for most materials
+        k_try = k[i] + dk
+        m_try, p_try = errors(i, n_try, k_try)
+        e_try = np.abs(m_try) + np.abs(p_try)
 
-        # Errors (use log for magnitude to handle FP oscillations better)
-        magnitude_error = np.log(H_meas_abs) - np.log(np.abs(H_model))  # CHANGED: log scale
-        # Wrapped into [-pi, pi] at each frequency (Duvillaret's phase residual), so the error at
-        # one frequency does not depend on its neighbours. With strong echoes neighbouring model
-        # phases can differ by more than pi.
-        phase_error = np.mod(phase_meas - np.angle(H_model) + np.pi, 2 * np.pi) - np.pi
+        # Dorney's monotonic criterion, per frequency: keep an update only if it lowered the error
+        better = e_try < error[i]
+        kept = i[better]
+        n[kept], k[kept], error[kept] = n_try[better], k_try[better], e_try[better]
+        magnitude_error[kept], phase_error[kept] = m_try[better], p_try[better]
+        step[i[~better]] /= 2
 
-        # Total error for convergence
-        total_error = np.sum(np.abs(magnitude_error) + np.abs(phase_error))
-        logger.debug(f"i:{iteration:3d}\tTotal error: {total_error:.3E}")
-
-        # Dorney's monotonic stopping criterion
-        if total_error >= prev_error:
-            logger.debug(f"Monotonic stopping criterion reached at {iteration}/{max_iter}.")
+        # A frequency is done once its update no longer moves n and k, or its step has collapsed
+        settled = better & (np.abs(dn) < x_tolerance) & (np.abs(dk) < x_tolerance)
+        collapsed = step[i] < 1e-9 * c / (omega[i] * d_guess)
+        active[i[settled | collapsed]] = False
+        logger.debug(f"i:{iteration:3d}	Total error: {np.sum(error):.3E}	active: {active.sum()}")
+        if not active.any():
             break
-        prev_error = total_error
-
-        # Update (for each frequency in the array)
-        # Earlier error had plus instead of minus
-        n = n - epsilon * phase_error
-        k = k - epsilon * magnitude_error
-
-        # ADDED: Constrain k to be non-negative (physical)
-        #k = np.maximum(k, 0.0)
-
-        # ADDED: Constrain n to be > 1 (physical for most materials)
-        n = np.maximum(n, 1.001)
-
-    if iteration == max_iter - 1:
-        logger.warning(f"Exhausted max_iter={max_iter} during gradient descent.")
+    else:
+        logger.warning(f"Exhausted max_iter={max_iter} during gradient descent, "
+                       f"{active.sum()} of {len(omega)} frequencies not converged.")
 
     return n, k
 
