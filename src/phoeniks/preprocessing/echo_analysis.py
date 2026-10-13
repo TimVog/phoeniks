@@ -734,12 +734,11 @@ def analyze_echoes(
 
     # Thin = the echo cannot be resolved from the main pulse. The echo (a pulse replica) arrives at
     # the round-trip group delay 2·n·d/c = delta_time·2n/(n-1). Evaluate at the expected index
-    # n_avg = (n_min+n_max)/2. Main pulse and echo each span +- main_pulse_half_width * FWHM, so
-    # they stay apart only when the echo arrives at least twice that after the main pulse.
-    # Closer, the reference fit takes in part of the echo and its timing runs early.
+    # n_avg = (n_min+n_max)/2: an echo expected inside the main pulse range leaves nothing to
+    # search. One expected just beyond it is searched, and the echo found decides (below).
     n_avg = 0.5 * (n_min + n_max)
     echo_sep = 2 * abs(delta_time) * n_avg / (n_avg - 1)
-    resolution_factor = 2 * main_pulse_half_width
+    resolution_factor = main_pulse_half_width
     if echo_sep < resolution_factor * pulse_width:
         logger.info(
             f"Thin sample detected: echo separation "
@@ -892,7 +891,20 @@ def analyze_echoes(
         consistency_tolerance=0.5,
     )
 
-    if echo_result["has_echo"]:
+    # Main pulse and echo each span the main pulse range, so a first echo found closer than twice
+    # its half width overlaps the main pulse: the reference fit took in part of it and its timing
+    # runs early. Such a sample is thin, like one whose echo is expected inside the range.
+    if echo_result["has_echo"] and echo_result["echo_time"] - sam_peak_time < 2 * main_pulse_half:
+        logger.info(
+            f"Thin sample detected: first echo at {EngFormatter('s')(echo_result['echo_time'] - sam_peak_time)} "
+            f"overlaps the main pulse (< {2 * main_pulse_half_width}x pulse_width). "
+            f"Echoes unresolvable, assuming n_echoes={max_echoes}."
+        )
+        echo_result = {"has_echo": True, "reason": "First echo overlaps the main pulse"}
+        alpha_frequency = None
+        all_echoes = {"echo_times": np.array([]), "echo_amplitudes": np.array([]),
+                      "n_echoes": max_echoes, "rejected_peaks": []}
+    elif echo_result["has_echo"]:
         all_echoes = _find_all_echoes(
             scores,
             amplitudes,
@@ -927,13 +939,12 @@ def analyze_echoes(
     # Determine window start suggestion
     window_start_suggestion = sam_extent_left
     # Determine window end suggestion
-    if all_echoes["n_echoes"] > 0:
+    n_echoes = all_echoes["n_echoes"]
+    if len(all_echoes["echo_times"]) > 0:
         last_echo_time = all_echoes["echo_times"][-1]
         window_end_suggestion = last_echo_time + ref_margin
-        n_echoes = all_echoes["n_echoes"]
     else:
-        n_echoes = 0
-        # If no peak detected, suggest window end after main pulse
+        # No resolved echo, so the window ends after the main pulse
         window_end_suggestion = sam_extent_right
     debug = EchoAnalysisDebug(
         sam_envelope=sam_envelope,
