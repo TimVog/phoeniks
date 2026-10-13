@@ -736,8 +736,8 @@ L 388.502507 73.398629
 " clip-path="url(#p901e6e7ec2)" style="fill: none; stroke: #1f6fb2; stroke-width: 1.2; stroke-linecap: square"/>
    </g>
    <g id="line2d_14">
-    <path d="M 277.72533 106.56 
-L 277.72533 5.76 
+    <path d="M 278.140686 106.56 
+L 278.140686 5.76 
 " clip-path="url(#p901e6e7ec2)" style="fill: none; stroke: #c8553d; stroke-linecap: square"/>
    </g>
    <g id="patch_5">
@@ -1141,7 +1141,7 @@ z
    </g>
    <g id="text_8">
     <!-- found echo -->
-    <g style="fill: #c8553d" transform="translate(280.870421 103.5121) scale(0.08 -0.08)">
+    <g style="fill: #c8553d" transform="translate(281.285777 103.5121) scale(0.08 -0.08)">
      <use xlink:href="#DejaVuSans-49"/>
      <use xlink:href="#DejaVuSans-52" transform="translate(35.203125 0)"/>
      <use xlink:href="#DejaVuSans-58" transform="translate(96.390625 0)"/>
@@ -2481,8 +2481,8 @@ L 388.502507 197.601441
 " clip-path="url(#p1b9a86a314)" style="fill: none; stroke: #1f6fb2; stroke-width: 1.2; stroke-linecap: square"/>
    </g>
    <g id="line2d_63">
-    <path d="M 277.72533 227.52 
-L 277.72533 126.72 
+    <path d="M 278.140686 227.52 
+L 278.140686 126.72 
 " clip-path="url(#p1b9a86a314)" style="fill: none; stroke: #c8553d; stroke-linecap: square"/>
    </g>
    <g id="patch_10">
