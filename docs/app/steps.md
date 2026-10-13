@@ -94,9 +94,10 @@ widened with the slider when dispersion has broadened the sample's main pulse, a
 the shade covers an echo. A very thin sample is the exception: its first echo arrives so close
 to the main pulse that the two overlap and cannot be separated. phoeniks detects this case from
 the delay between reference and sample together with the index range, because the delay fixes
-when the first echo arrives for every index. When that time falls inside the main pulse range,
-the sample is treated as thin, and the model adds the echoes itself, even though part of them
-lies inside the range.
+when the first echo arrives for every index. The echo spans the main pulse range just like the
+main pulse, so the two overlap when the echo arrives less than twice the range's half width
+after the peak. Then the sample is treated as thin, and the model adds the echoes itself, even
+though part of them lies inside the range.
 
 ![A thin sample: the echoes fall inside the main pulse range](../assets/figures/thin_sample.svg#only-light)
 ![A thin sample: the echoes fall inside the main pulse range](../assets/figures/thin_sample_dark.svg#only-dark)
@@ -121,8 +122,9 @@ echo is marked with a solid line.
 The pane states what the echo analysis made of the echoes with this main pulse range:
 
 - **Thin sample.** A sample counts as thin when its first echo, at the middle of the index
-  range, \((n_\text{min} + n_\text{max})/2\), would arrive inside the main pulse range. The
-  echoes then cannot be told apart from the main pulse in time, and the model accounts for a
+  range, \((n_\text{min} + n_\text{max})/2\), would overlap with the main pulse: it arrives
+  less than twice the half width of the main pulse range after the peak, 4 pulse widths at the
+  default of 2. The echoes then cannot be told apart from the main pulse in time, and the model accounts for a
   fixed number \(N\) of them, the "echoes searched" of the [signal step](#signal). The model
   adds the echoes path by path, so it needs a finite number in place of the infinite series.
   The default \(N = 5\) comes close to that series, because each echo is weaker than the one

@@ -734,12 +734,12 @@ def analyze_echoes(
 
     # Thin = the echo cannot be resolved from the main pulse. The echo (a pulse replica) arrives at
     # the round-trip group delay 2·n·d/c = delta_time·2n/(n-1). Evaluate at the expected index
-    # n_avg = (n_min+n_max)/2 and compare to the
-    # main-pulse resolution, main_pulse_half_width * FWHM, the main-pulse extent used for the window
-    # below.
+    # n_avg = (n_min+n_max)/2. Main pulse and echo each span +- main_pulse_half_width * FWHM, so
+    # they stay apart only when the echo arrives at least twice that after the main pulse.
+    # Closer, the reference fit takes in part of the echo and its timing runs early.
     n_avg = 0.5 * (n_min + n_max)
     echo_sep = 2 * abs(delta_time) * n_avg / (n_avg - 1)
-    resolution_factor = main_pulse_half_width
+    resolution_factor = 2 * main_pulse_half_width
     if echo_sep < resolution_factor * pulse_width:
         logger.info(
             f"Thin sample detected: echo separation "
