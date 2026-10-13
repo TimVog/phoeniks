@@ -4,12 +4,13 @@
 
     Written as a first draft so the GUI's links have a destination. The wording is to be rewritten before publishing.
 
-Every check the GUI makes, grouped by the step that makes it. The thresholds are the GUI's,
-listed with each check. Some readings are values rather than verdicts: they appear in their
-step's pane instead of the checks column, and are marked as such below.
+The checks help to judge whether the settings make physical sense, and point out settings that
+are likely wrong so they can be fixed. Below they are grouped by the step that makes them,
+each with its thresholds. Some readings are values without a verdict. They appear in their
+step's pane, outside the checks pane, and are marked as such below.
 
-Each check links to the field that most directly moves it. Most checks depend on several
-inputs at once, so that field is the first one to try.
+Each check links to the field that most directly moves it. Most checks depend on several inputs
+at once, and that field is the first one to try.
 
 ## Preprocessing { #checks-preprocess }
 
@@ -17,12 +18,15 @@ inputs at once, so that field is the first one to try.
 
 A value, shown in the preprocessing pane.
 
-The time step of the measured traces, and the highest frequency it resolves, \(1/(2\,\delta t)\).
+The time step of the measured traces and the highest frequency it resolves, \(1/(2\,\delta t)\).
 When the traces are sampled finer than a grid up to twice the
 [highest frequency with signal](steps.md#preprocess) needs, they are low-pass filtered at
 \(2 f_\text{s}\) and resampled. The reading then states both the measured and the new step, and
-carries a warning mark as a reminder that anything above \(2 f_\text{s}\) is gone. Raise
-\(f_\text{s}\) if your emitter reaches beyond it.
+carries a warning mark as a reminder that anything above \(2 f_\text{s}\) is gone. When only
+noise lies above \(f_\text{s}\), the warning can be ignored. A source with less bandwidth needs
+no lower \(f_\text{s}\): processing at the default is already fast, and what matters is that
+only noise lies above \(f_\text{s}\). For a source whose signal reaches beyond \(f_\text{s}\),
+raise it.
 
 ### Common time grid { #preprocess-grid }
 
@@ -31,8 +35,7 @@ A value, shown in the preprocessing pane.
 Both traces on one grid: its number of points and its span. "already on one grid" means both
 files were sampled at exactly the same times, so nothing was changed. Otherwise both were
 interpolated onto one grid with cubic splines, and a trace that does not cover the whole span is filled with
-zeros where it has no data. Zero filling carries a warning: the traces cover different time
-spans, and the filled part is not a measurement.
+zeros where it has no data.
 
 ## Main pulse { #checks-pulse }
 
@@ -44,33 +47,33 @@ way, stands beside it.
 
 ### Sample pulse broadening { #pulse-broadening }
 
-The sample's pulse width divided by the reference's. Warns at 1.5 and above. Two things
-broaden the sample pulse. Dispersion delays some frequencies more than others. Absorption that
-grows with frequency removes the high frequencies, and a narrower spectrum is a longer pulse.
-The extent, built from the reference's width, may then end before the sample pulse's tail
-does. Widen the extent in the
-[main pulse step](steps.md#pulse).
+The sample's pulse width divided by the reference's. Two effects broaden the sample pulse:
+dispersion, which delays some frequencies more than others, and absorption that grows with
+frequency, which narrows the spectrum and so lengthens the pulse. The main pulse range is
+built from the reference's width, so on a broadened sample pulse it may end before the pulse's
+tail does. The check therefore warns from a ratio of 1.5. The main pulse range can then be
+widened in the [main pulse step](steps.md#pulse).
 
 ### Echoes { #pulse-echo }
 
-A value, shown in the main-pulse pane: thin sample, the first echo found, or no echo found, and
-what the model accounts for in each case. The [main pulse step](steps.md#pulse) explains the
+A value, shown in the main-pulse pane: whether the first echo was found, none was found, or the
+sample counts as thin, and what the model accounts for in each case. The [main pulse step](steps.md#pulse) explains the
 three.
 
 ### Range for the first echo { #pulse-clearance }
 
-The time between the end of the extent and the arrival of an echo at the highest index the
+The time between the end of the main pulse range and the arrival of an echo at the highest index the
 echo search allows, \(2 n_\text{max}\,\Delta t / (n_\text{max} - 1)\) after the main pulse
 with \(\Delta t\) the delay between the pulses. Warns when that echo would arrive inside the
-extent and the echo search found none: an echo could then be hidden in the main pulse. Look at
+main pulse range and the echo search found none: an echo could then be hidden in the main pulse. Look at
 the envelope in the [main pulse step](steps.md#pulse) for a shoulder on the sample, narrow the
-extent, or lower \(n_\text{max}\) when the material's index is known to be lower.
+main pulse range, or lower \(n_\text{max}\) when the material's index is known to be lower.
 
 ## Signal and echoes { #checks-signal }
 
 ### Echoes found { #echo-count }
 
-How many of the [reflections searched](steps.md#signal) were found above the noise. Finding
+How many of the [echoes searched](steps.md#signal) were found above the noise. Finding
 none carries no verdict (a grey mark): thick or strongly absorbing samples and measurements with
 a low dynamic range can have echoes too weak to find, and the analysis then continues without
 them. Without an echo there is nothing to time, and the window has no echo to place. Widen the
@@ -80,7 +83,7 @@ index range, \(n_\text{min}\) and \(n_\text{max}\), if you expect echoes the sea
 
 Shown instead of the echo count when the sample is too thin for its echoes to separate from
 the main pulse. The analysis detects that echoes are present but cannot place them in time,
-and assumes the number of reflections searched. A thin sample is fine to measure, so this
+and assumes the number of echoes searched. A thin sample is fine to measure, so this
 reading carries no verdict (a grey mark). Everything that depends on echo timing, the
 [echo index](#echo-index) and the window suggestion, is weaker on such a sample, and the absorption tends to come out high ([absorption on an unresolved-echo
 sample](#alpha-thin)).
@@ -145,8 +148,9 @@ the echo timing gives the group index. The [thickness step](#thickness-spread) c
 
 ### Main pulse inside the window { #window-main-pulse }
 
-The main pulse is taken to extend two pulse widths either side of its peak. This check measures
-how far a window edge cuts into that extent, in pulse widths: above 0.25 is a warning, above 1
+The main pulse is taken to extend over the main pulse range set in the
+[main pulse step](steps.md#pulse), by default two pulse widths either side of its peak. This
+check measures how far a window edge cuts into that range, in pulse widths: above 0.25 is a warning, above 1
 is bad. A clipped main pulse changes what is extracted rather than adding noise to it. Move the
 edge named in the reading, \(t_0\) or \(t_1\), outwards.
 
@@ -183,7 +187,7 @@ the lower edge.
 
 A value, shown in the thickness tree as the quasi-space seed.
 
-The thickness [quasi-space](steps.md#thickness-seed) found when you entered the step. When
+The thickness [quasi-space](steps.md#thickness-seed) found when the step opened. When
 quasi-space finds no Fabry-Pérot peak, the reading says so with a warning mark. The etalon
 fringes were then too weak to stand out, which happens on strongly absorbing samples, on
 samples whose index is close to the surrounding medium, and on thin ones whose fringe period is
@@ -206,7 +210,7 @@ the echo estimate before trusting any single value.
 
 ### Echo index within the bounds { #extract-bounds }
 
-Checked when you enter the extraction step, before anything is fitted.
+Checked when the extraction step opens, before anything is fitted.
 
 Whether the [index implied by the echo timing](#echo-index) lies between the optimizer bounds
 \(n_\text{min}\) and \(n_\text{max}\). An echo index outside the bounds is bad.

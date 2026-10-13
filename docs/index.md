@@ -2,6 +2,11 @@
 
 Refractive index and thickness extraction for THz time-domain spectroscopy.
 
+The name stands for **P**ULS **h**ands-**o**n **o**ptimized **e**xtraction **o**f
+**n**-**i**·**k**'s. phoeniks was originally developed at the Photonics and Ultrafast Laser
+Science group (PULS) at Ruhr University Bochum, Germany. This version is a complete rewrite of
+the first release from 2023.
+
 phoeniks takes a reference trace and a sample trace, builds the transfer function of the
 sample geometry, and solves for the complex refractive index frequency by frequency. It
 also estimates the sample thickness when that is unknown, which is usually the dominant
@@ -21,7 +26,7 @@ pip install -e ".[dev,docs]"
 
 ## Where to start
 
-- **[Using the GUI](app/index.md)** walks through the graphical user interface step by step:
+- **[Using the GUI](app/index.md)** walks through the graphical user interface (GUI) step by step:
   loading the traces, finding the main pulse and the echoes, choosing the window and the band,
   estimating the thickness, extracting \(n\) and \(\alpha\), and saving the result. The
   [checks](app/checks.md) page explains every check the GUI reports.

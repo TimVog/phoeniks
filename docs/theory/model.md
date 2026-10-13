@@ -204,7 +204,7 @@ and updates \(n\) and \(k\) together, as the real and imaginary part of \(\tilde
 root the error of a Newton step squares, so a few iterations suffice from the analytic start
 value.
 
-**The same in least-squares language.** Write the residual as a vector
+**The same step as a least-squares problem.** Write the residual as a vector
 \(\mathbf{r} = (\Delta\rho, \Delta\varphi)\) and the unknowns as \((n, k)\). With
 \(L' = a + ib\), the Jacobian of the residual is
 
@@ -264,7 +264,7 @@ search based on the argument principle and for propagating measurement uncertain
 ## Ambiguity of the absolute phase { #phase-ambiguity }
 
 The measured phase is known only up to multiples of \(2\pi\), and the extraction needs the
-absolute phase. Choosing the multiple, the branch of \(\ln H\), is the same operation as
+absolute phase. Choosing the multiple, the branch of \(\ln(H)\), is the same operation as
 unwrapping the phase from low frequencies upwards. A branch error of \(2\pi\) shifts the
 extracted index by
 
@@ -354,7 +354,8 @@ filter, a Fourier transform over frequency turns that oscillation into a peak at
 \tau_\text{FP} = \frac{1}{\mathrm{FSR}} = \frac{2 n_g d}{c} .
 \]
 
-The position of that peak gives the optical thickness \(n_g d\) (Scheller [^scheller2014]). The
+The position of that peak gives the optical thickness \(n_g d\) (Scheller [^scheller2014], Sanjuan
+et al. [^sanjuan2014]). The
 peak is searched only where the bounds on the index allow it. The pulse delay
 \(\Delta t = (n_g - 1) d / c\) between reference and sample, measured by cross-correlation, gives
 the window
@@ -373,10 +374,14 @@ d = \frac{c\,\tau_\text{FP}}{2} - c\,\Delta t ,
 because \(c\tau_\text{FP}/2 = n_g d\) and \(c\Delta t = (n_g - 1) d\). Both observables are group
 quantities, so the group index cancels exactly and no index has to be assumed. That the main
 pulse delay and the echo delay are independent in index and thickness was stated by Scheller and
-Koch [^schellerkoch2009], and the subtraction of the two delays to get the thickness independently
+Koch [^schellerkoch2009], who resolved them with a seeded fit of the time-domain waveform, and the subtraction of the two delays to get the thickness independently
 of the material parameters goes back to Huang et al. [^huang2004], who used a temporally resolved
 echo. Quasi-space reads both delays from positions, a peak in quasi-space and a cross-correlation
-maximum, so it needs neither a resolved echo nor phase unwrapping.
+maximum, so it needs neither a resolved echo nor phase unwrapping. The combination of the
+quasi-space peak with the main pulse delay in closed form is the contribution of phoeniks
+(T. Vogel et al., in preparation): it
+gives \(d\) and \(n_g\) without a starting value, without extracting \(n\) or \(\alpha\), and
+without an echo resolved in time.
 
 **Limitation.** Quasi-space condenses the whole band, with all the fringe periods it holds,
 into the position of a single peak. In a dispersive material the fringe period changes across the band. The peak then
@@ -521,6 +526,7 @@ misreading of the high-frequency absorption of a thick or strongly absorbing sam
 [^mukherjee2021]: S. Mukherjee, N. M. A. Kumar, P. C. Upadhya, N. Kamaraju, "A review on numerical methods for thickness determination in terahertz time-domain spectroscopy", *Eur. Phys. J. Spec. Top.* **230**(23), 4099-4111 (2021). [doi:10.1140/epjs/s11734-021-00215-9](https://doi.org/10.1140/epjs/s11734-021-00215-9)
 [^scheller2009]: M. Scheller, C. Jansen, M. Koch, "Analyzing sub-100-μm samples with transmission terahertz time domain spectroscopy", *Opt. Commun.* **282**(7), 1304-1306 (2009). [doi:10.1016/j.optcom.2008.12.061](https://doi.org/10.1016/j.optcom.2008.12.061)
 [^scheller2014]: M. Scheller, "Data Extraction from Terahertz Time Domain Spectroscopy Measurements", *J. Infrared Millim. Terahertz Waves* **35**(8), 638-648 (2014). [doi:10.1007/s10762-014-0053-4](https://doi.org/10.1007/s10762-014-0053-4)
+[^sanjuan2014]: F. Sanjuan, A. Bockelt, B. Vidal, "Determination of refractive index and thickness of a multilayer structure with a single terahertz time domain spectroscopy measurement", *Appl. Opt.* **53**(22), 4910 (2014). [doi:10.1364/AO.53.004910](https://doi.org/10.1364/AO.53.004910)
 [^schellerkoch2009]: M. Scheller, M. Koch, "Fast and Accurate Thickness Determination of Unknown Materials using Terahertz Time Domain Spectroscopy", *J. Infrared Millim. Terahertz Waves* **30**(7), 762-769 (2009). [doi:10.1007/s10762-009-9494-6](https://doi.org/10.1007/s10762-009-9494-6)
 [^huang2004]: F. Huang, J. F. Federici, D. Gary, "Determining thickness independently from optical constants by use of ultrafast light", *Opt. Lett.* **29**(20), 2435 (2004). [doi:10.1364/OL.29.002435](https://doi.org/10.1364/OL.29.002435)
 [^dorney2001]: T. D. Dorney, R. G. Baraniuk, D. M. Mittleman, "Material parameter estimation with terahertz time-domain spectroscopy", *J. Opt. Soc. Am. A* **18**(7), 1562 (2001). [doi:10.1364/JOSAA.18.001562](https://doi.org/10.1364/JOSAA.18.001562)

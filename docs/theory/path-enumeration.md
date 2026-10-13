@@ -135,10 +135,8 @@ keeps widening with every further echo: the build orders grow by a factor of \(m
 per level, the distinct paths only by
 
 \[
-\lambda_N = \frac{1}{4\sin^2\!\big(\pi/(4N+2)\big)} ,
+\lambda_N = \frac{1}{4\sin^2\!\big(\pi/(4N+2)\big)} .
 \]
-
-which is 2.618 against 3 for two layers, 5.049 against 6 for three and 8.291 against 10 for four.
 
 ## From the library
 

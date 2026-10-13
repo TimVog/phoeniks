@@ -17,9 +17,16 @@ in your web browser instead.
 Everything runs on your machine. The GUI starts a local server on a free port and the window
 talks to it, so no data leaves the computer and no network is needed.
 
+## The window { #layout }
+
+The window is divided into areas called panes. Below the header, which shows the program name
+and its version, the top left pane lists the steps, and the top right pane, the main pane, shows
+the current step. Below the steps, the checks pane grows with every step completed. The log at
+the bottom right can be made taller or shorter by dragging the line above it.
+
 ## The steps { #rail }
 
-The column at the top left lists the eight steps of an extraction:
+The steps pane at the top left lists the eight steps of an extraction:
 
 1. [load traces](steps.md#load)
 2. [preprocessing](steps.md#preprocess)
@@ -30,19 +37,20 @@ The column at the top left lists the eight steps of an extraction:
 7. [extraction](steps.md#extract)
 8. [save](steps.md#save)
 
-A step runs when you enter it, on the inputs as they are at that moment, so the log shows what
-the program did and in which order.
+Each step is evaluated when it is opened, with the inputs as they are at that moment, and
+shows its results right away. The log records every step in the order it ran, together with the
+settings it used, so it is easy to trace later which settings were tried.
 
 Changing an input clears every later step, because their results were computed from the old
-value. You can go back to any earlier step at any time, and the steps after it run again when
-you reach them.
+value. Any earlier step can be opened again at any time, and the steps after it run again when
+they are reached.
 
 The step's action, such as "compute thickness", "extract n and alpha" or "save", sits in the
 footer at the right, with "back" to its left.
 
-## The checks column { #checks }
+## The checks pane { #checks }
 
-Below the steps, the checks column lists what each step found about the data. Every check has
+Below the steps, the checks pane lists what each step found about the data. Every check has
 one of four states:
 
 | Mark | State | Meaning |
@@ -54,16 +62,18 @@ one of four states:
 
 The mark and the color both show the state.
 
-The thresholds are set by the GUI. The phoeniks library reports quantities such as the echo
-spacing or the fraction of the band sitting on a bound, and the GUI compares them with its
-thresholds to decide what counts as too much. A script that calls the library directly gets
-the same quantities and sets its own limits. Each check is described, with its numbers, on the [checks page](checks.md).
+The phoeniks library reports quantities such as the echo spacing or the fraction of the band
+sitting on a bound. The GUI compares them with its own thresholds to decide whether a check
+passes. A script that calls the library directly gets the same quantities and sets its own
+limits. Each check is described, with its numbers, on the [checks page](checks.md).
 
 Clicking a check takes you to the field that moves it, or to its step when no single field
-does. Hovering shows the full value and the direction that makes it worse.
+does. Hovering shows the full value and the direction that makes it better.
 
-A passed check certifies only the quantity it looks at. A green column means none of these
-particular failures were seen, not that the result is right.
+A passed check certifies only the quantity it looks at. A green column means that none of these
+particular failures were seen, and the result can still be wrong in a way no check covers. The
+checks are made for common situations. A check in a warning state can also be fine when its
+reason does not apply to the measurement at hand.
 
 ## This manual { #manual }
 
