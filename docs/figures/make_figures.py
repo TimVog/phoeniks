@@ -8,6 +8,7 @@ The measured examples use the COC sample that ships with the GUI (webapp/sample_
 the rest are synthetic.
 """
 import logging
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -18,12 +19,12 @@ import numpy as np
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Rectangle
 from scipy.constants import c
 from scipy.optimize import curve_fit
-from scipy.signal import hilbert
+from scipy.signal import correlate, hilbert
 
 import phoeniks as ph
 from phoeniks.config import ExtractionConfig
 from phoeniks.thickness.quasi_space import extract_thickness_quasi_space
-from phoeniks.utils.signal import find_time_delay
+from phoeniks.utils.signal import find_time_delay, measure_pulse_width
 
 logging.disable(logging.CRITICAL)
 
@@ -76,7 +77,8 @@ def load_coc():
 
 
 def pulse_envelope(data):
-    """A THz pulse and its Hilbert envelope, with the half maximum marked."""
+    """How the pulse width is measured: the field, its envelope and squared envelope, and the
+    autocorrelation of the squared envelope, whose full width at half maximum is the width."""
     time = data.interpolated.time
     ref = data.interpolated.ref_time_signal
     envelope = np.abs(hilbert(ref))
@@ -84,20 +86,29 @@ def pulse_envelope(data):
     t = (time - time[peak]) * 1e12
     view = (t > -3) & (t < 5)
     scale = envelope[peak]
-    fig, (top, bottom) = plt.subplots(2, 1, figsize=(6.0, 3.8), sharex=True)
+    squared = (envelope / scale) ** 2
+    auto = correlate(squared, squared, mode="full")
+    auto /= auto.max()
+    lag = (np.arange(len(auto)) - len(auto) // 2) * (time[1] - time[0]) * 1e12
+    width = measure_pulse_width(time, ref) * 1e12
+    fig, (top, middle, bottom) = plt.subplots(3, 1, figsize=(6.0, 5.2))
     top.plot(t[view], ref[view] / scale, color=ACCENT)
-    top.set_ylabel("Field E(t) (norm.)")
     top.axhline(0, color=MUTED, lw=0.5)
-    bottom.plot(t[view], envelope[view] / scale, color=SECOND, label="Envelope |E(t)|")
-    bottom.plot(t[view], ref[view] / scale, color=ACCENT, lw=0.6, alpha=0.4, label="Field")
-    above = t[view][envelope[view] >= 0.5 * scale]
-    bottom.annotate("", xy=(above[0], 0.5), xytext=(above[-1], 0.5),
+    top.set_ylabel("Field (norm.)")
+    top.set_xlabel("Time from the peak (ps)")
+    middle.plot(t[view], envelope[view] / scale, color=SECOND, label="Envelope |E(t)|")
+    middle.plot(t[view], squared[view], color=INK, lw=0.9, label="Squared envelope |E(t)|²")
+    middle.set_ylabel("Envelope (norm.)")
+    middle.set_xlabel("Time from the peak (ps)")
+    middle.legend(frameon=False, loc="upper right")
+    keep = np.abs(lag) < 4
+    bottom.plot(lag[keep], auto[keep], color=ACCENT)
+    bottom.annotate("", xy=(-width / 2, 0.5), xytext=(width / 2, 0.5),
                     arrowprops={"arrowstyle": "<->", "color": INK, "lw": 0.8})
-    bottom.text(above[-1] + 0.15, 0.5, f"FWHM {above[-1] - above[0]:.2f} ps",
-                va="center", color=INK)
-    bottom.set_ylabel("Envelope (norm.)")
-    bottom.set_xlabel("Time from the peak (ps)")
-    bottom.legend(frameon=False, loc="upper right")
+    bottom.text(width / 2 + 0.15, 0.5, f"pulse width {width:.2f} ps", va="center", color=INK)
+    bottom.set_ylabel("Autocorrelation")
+    bottom.set_xlabel("Lag (ps)")
+    fig.tight_layout()
     save(fig, "pulse_envelope")
 
 
@@ -133,7 +144,7 @@ def pulse_step(data, n_min=1.3, n_max=8.0):
         ax.axvspan(*band, fill=False, ec=MUTED, ls="--", lw=0.8, zorder=0)
         if echo is not None:
             ax.axvline(echo, color=SECOND, lw=1.0)
-    top.text(np.mean(extent), 1.15, "extent", ha="center", color=MUTED, fontsize=8)
+    top.text(np.mean(extent), 1.15, "main pulse range", ha="center", color=MUTED, fontsize=8)
     top.text(np.mean(band), 1.15, f"first echo for n from {n_max} to {n_min}", ha="center",
              color=MUTED, fontsize=8)
     if echo is not None:
@@ -315,6 +326,137 @@ def path_orders():
     save(fig, "path_orders")
 
 
+def synthetic_slab(n, k, d, noise=1.0, seed=1, n_min=1.3, n_max=8.0):
+    """The measured COC reference sent through a plane-parallel slab of index n - ik and
+    thickness d, with every echo, plus white noise at the reference's own level times noise."""
+    raw = np.loadtxt(SAMPLE / "reference.csv", comments="#", delimiter=",")
+    time, ref = raw[:, 0], raw[:, 1]
+    padded = 4 * len(time)
+    omega = 2 * np.pi * np.fft.rfftfreq(padded, time[1] - time[0])
+    index = n - 1j * k
+    r = (index - 1) / (index + 1)
+    single = np.exp(-1j * index * omega * d / c)
+    H = 4 * index / (index + 1) ** 2 * single * np.exp(1j * omega * d / c) / (1 - r**2 * single**2)
+    sam = np.fft.irfft(np.fft.rfft(ref, padded) * H, padded)[:len(time)]
+    sam += np.random.default_rng(seed).normal(0, noise * np.std(ref[:200]), len(time))
+    data = ph.load(time, ref, time, sam)
+    return ph.analyze_echoes(ph.interpolate(ph.cut_time(data)), n_min=n_min, n_max=n_max)
+
+
+def thin_sample(n=3.4, d=30e-6, n_min=1.5, n_max=8.0):
+    """A synthetic thin slab of high index: its echoes arrive inside the main pulse range and
+    fuse with the pulse, and the suggested window keeps the whole range."""
+    data = synthetic_slab(n, 0.0, d, n_min=n_min, n_max=n_max)
+    debug = data.echoes.debug
+    time = data.interpolated.time
+    sam = data.interpolated.sam_time_signal
+    t0 = debug.sam_peak_time
+    t = (time - t0) * 1e12
+    view = (t > -7) & (t < 7)
+    scale = np.abs(hilbert(sam)).max()
+    # A thin sample's window suggestion is the main pulse range itself
+    start = (data.echoes.window_start_suggestion - t0) * 1e12
+    end = (data.echoes.window_end_suggestion - t0) * 1e12
+    extent = (start, end)
+    delay = find_time_delay(time, data.interpolated.ref_time_signal, sam)[0] * 1e12
+    band = (2 * n_max / (n_max - 1) * delay, 2 * n_min / (n_min - 1) * delay)
+    rolloff = 5.0
+    window = np.clip(np.minimum((t - start + rolloff) / rolloff, (end + rolloff - t) / rolloff), 0, 1)
+    window = 0.5 - 0.5 * np.cos(np.pi * window)
+    round_trip = 2 * n * d / c * 1e12
+    # The reference moved by the delay and scaled to the sample's peak: what the main pulse alone
+    # would look like, so the fused echoes show as the difference
+    ref = data.interpolated.ref_time_signal
+    t_ref = t + delay
+    ref_scale = np.abs(hilbert(ref)).max()
+    view_ref = (t_ref > -7) & (t_ref < 7)
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(6.4, 4.0), sharex=True)
+    top.plot(t_ref[view_ref], ref[view_ref] / ref_scale, color=MUTED, lw=0.9,
+             label="Reference, delayed")
+    top.plot(t[view], sam[view] / scale, color=ACCENT, label="Sample")
+    top.plot(t[view], window[view], color=INK, lw=0.9, label="Suggested window")
+    top.set_ylabel("Field (norm.)")
+    bottom.semilogy(t_ref[view_ref], np.abs(hilbert(ref))[view_ref] / ref_scale, color=MUTED, lw=0.9)
+    bottom.semilogy(t[view], np.abs(hilbert(sam))[view] / scale, color=ACCENT)
+    bottom.set_ylim(1e-3, 3)
+    bottom.set_ylabel("Envelope (norm.)")
+    bottom.set_xlabel("Time from the sample peak (ps)")
+    for ax in (top, bottom):
+        ax.axvspan(*extent, color=SHADE, zorder=0)
+        ax.axvspan(*band, fill=False, ec=MUTED, ls="--", lw=0.8, zorder=0)
+    # Where the echoes arrive by construction, k round trips 2nd/c after the main pulse. On a
+    # fused trace no peak marks them
+    for k in (1, 2, 3):
+        for ax in (top, bottom):
+            ax.axvline(k * round_trip, color=SECOND, lw=0.7,
+                       label="Expected echoes" if (k, ax) == (1, top) else None)
+    handles, labels = top.get_legend_handles_labels()
+    handles += [Rectangle((0, 0), 1, 1, color=SHADE),
+                Rectangle((0, 0), 1, 1, fill=False, ec=MUTED, ls="--", lw=0.8)]
+    labels += ["Main pulse range", f"First echo, n {n_max} to {n_min}"]
+    top.set_xlim(-7, 7)
+    # Above the plot, so it covers no data
+    top.legend(handles, labels, frameon=False, loc="lower left", bbox_to_anchor=(0, 1.02, 1, 0.2),
+               mode="expand", fontsize=8, ncol=3, borderaxespad=0)
+    save(fig, "thin_sample")
+
+
+def quasi_space_gate(n=1.5, k=0.03, d=3e-3):
+    """A synthetic thick, absorbing slab whose quasi-space holds two peaks of similar height,
+    so the third gate rejects the strongest one."""
+    data = synthetic_slab(n, k, d)
+    prepared = ph.calculate_fft(ph.window(data))
+    debug = extract_thickness_quasi_space(prepared).thickness.debug
+    q = debug.quasi_time * 1e12
+    spectrum = debug.spectrum / debug.spectrum.max()
+    inside = (q >= debug.search[0] * 1e12) & (q <= debug.search[1] * 1e12)
+    strongest = q[inside][np.argmax(spectrum[inside])]
+    round_trip = 2 * n * d / c * 1e12
+    fig, ax = plt.subplots(figsize=(4.6, 2.6))
+    ax.axvspan(debug.search[0] * 1e12, debug.search[1] * 1e12, color=SHADE, zorder=0,
+               label="Search range from n_min and n_max")
+    ax.plot(q, spectrum, color=ACCENT)
+    ax.axvline(strongest, color=SECOND, lw=0.9, label=f"Strongest peak, {strongest:.1f} ps")
+    ax.axvline(round_trip, color=INK, lw=0.9, ls="--",
+               label=f"True round trip, {round_trip:.1f} ps")
+    ax.set_xlim(0, 1.5 * debug.search[1] * 1e12)
+    ax.set_xlabel("Quasi-time (ps)")
+    ax.set_ylabel("Quasi-space (norm.)")
+    ax.legend(frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1.0), fontsize=8)
+    save(fig, "quasi_space_gate")
+
+
+def cost_runs(coc):
+    """The oe cost pane on a good run, the measured example, and on a bad one, a synthetic strongly
+    absorbing slab without fringes seeded 10 % too thin."""
+    sys.path.insert(0, str(ROOT / "webapp"))
+    import pipeline
+    cfg = ExtractionConfig()
+    bad = synthetic_slab(1.5, 0.15, 3e-3)
+    runs = [(pipeline.prepare_spectrum(coc, cfg), 1.517e-3, "good run, clear minimum"),
+            (pipeline.prepare_spectrum(bad, cfg), 2.7e-3, "failed run, no fringes")]
+    fig, axes = plt.subplots(1, 2, figsize=(6.4, 2.6))
+    for ax, (data, seed, title) in zip(axes, runs, strict=True):
+        result = pipeline.run_local("oe", data, seed, 1.5, (1.3, 8.0))
+        trials = sorted(result["trials"])
+        d = np.array([x for x, _ in trials]) * 1e6
+        cost = np.array([y for _, y in trials])
+        ax.plot(d, cost, color=MUTED, lw=0.9, marker="o", markersize=4, mfc=ACCENT, mec=ACCENT)
+        if result["d_m"] is not None:
+            ax.axvline(result["d_m"] * 1e6, color=SECOND, lw=0.9)
+        else:
+            # oe searches the seed +- 20 %: the cost keeps falling into the upper wall
+            ax.axvline(1.2 * seed * 1e6, color=SECOND, lw=0.9, ls="--")
+            ax.text(1.2 * seed * 1e6 - 15, cost.max(), "edge of the\nsearch range", ha="right",
+                    va="top", color=SECOND, fontsize=8)
+        ax.set_title(title, fontsize=9, color=INK)
+        ax.set_xlabel("d (µm)")
+        ax.ticklabel_format(axis="y", style="sci", scilimits=(-2, 3))
+    axes[0].set_ylabel("Cost")
+    fig.tight_layout()
+    save(fig, "cost_runs")
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     coc = load_coc()
@@ -328,4 +470,7 @@ if __name__ == "__main__":
         oe_fit()
         path_examples()
         path_orders()
+        thin_sample()
+        quasi_space_gate()
+        cost_runs(coc)
     print("written:", sorted(p.name for p in OUT.glob("*.svg")))
