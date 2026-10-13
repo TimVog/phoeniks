@@ -158,8 +158,11 @@ def _template_match(residual, template):
 
     The score is the correlation coefficient between the template and the stretch of residual
     it covers, between -1 and 1 and independent of height: 1 is an exact copy of the template.
-    The amplitude is the least-squares scale of the template there, given as the envelope peak
-    of the scaled template, so it compares with envelope peaks of the main pulse.
+    The amplitude is the envelope of the template's least-squares scale along the residual,
+    given as the envelope peak of the scaled template, so it compares with envelope peaks of the
+    main pulse. Its peak times the echo by its group delay, as find_time_delay times the main
+    pulse: the scale itself follows the carrier, and on a dispersive sample the carrier and the
+    envelope of an echo travel at different speeds.
 
     Parameters
     ----------
@@ -171,8 +174,8 @@ def _template_match(residual, template):
     Returns
     -------
     tuple[np.ndarray, np.ndarray]
-        Score and amplitude in (V) for the template starting at index j of the residual, for
-        j = 0 ... len(residual) - len(template)
+        Score and amplitude envelope in (V) for the template starting at index j of the
+        residual, for j = 0 ... len(residual) - len(template)
     """
     x = np.nan_to_num(residual)
     m = len(template)
@@ -186,7 +189,7 @@ def _template_match(residual, template):
     score = correlate(x, unit, mode="valid") / spread
     scale = correlate(x, template, mode="valid") / np.dot(template, template)
     envelope_peak = np.max(np.abs(hilbert(np.r_[template, np.zeros(m)])))
-    return score, scale * envelope_peak
+    return score, np.abs(hilbert(scale)) * envelope_peak
 
 
 def _refine_peak(values, index):
@@ -300,10 +303,15 @@ def _extract_first_echo(
             chosen = stronger[np.argmax(score_window[stronger])]
             break
 
+    # Timed by the amplitude envelope, whose peak lies within half a pulse width of the best
+    # shape match
+    near = np.flatnonzero(np.abs(time_window - time_window[chosen]) <= pulse_width / 2)
+    chosen_shape = chosen
+    chosen = near[np.argmax(amplitude_window[near])]
     max_amplitude = amplitude_window[chosen]
-    position = _refine_peak(score_window, chosen)
+    position = _refine_peak(amplitude_window, chosen)
     max_time = float(np.interp(position, np.arange(len(time_window)), time_window))
-    match_score = float(score_window[chosen])
+    match_score = float(score_window[chosen_shape])
     snr = max_amplitude / noise_floor
     logger.debug(f"Best match:\t\t{max_amplitude:.4f} at {EngFormatter('s')(max_time)}, "
                  f"score {match_score:.3f}")
@@ -391,8 +399,8 @@ def _find_all_echoes(
 
     Echo i is the strongest match of its own template, the main pulse broadened by 2i passes,
     within one pulse width of where the spacing puts it. With the position known, the template's
-    amplitude decides: a weak echo keeps its height, while its shape score can lose to a noise
-    wiggle of similar shape.
+    amplitude envelope decides and times it: a weak echo keeps its height, while its shape score
+    can lose to a noise wiggle of similar shape.
 
     Parameters
     ----------
