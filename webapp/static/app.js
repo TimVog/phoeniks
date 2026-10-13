@@ -1067,7 +1067,7 @@ function drawSlot(role) {
     for (const column of p.columns) {
       const cell = document.createElement("td");
       const value = column.head[i];
-      cell.textContent = value === undefined ? "" : value === null ? "nan" : String(value);
+      cell.textContent = value === undefined ? "" : value === null ? "nan" : previewNumber(value);
       row.append(cell);
     }
     head.append(row);
@@ -1079,6 +1079,15 @@ function drawSlot(role) {
   $(`${role}-unit-say`).textContent = !s.confirmed ? "not stated in the file, please choose"
     : p.time_unit === s.unit ? "as the file states" : "confirmed";
   alignNotes();
+}
+
+// A value in the column preview, to six significant digits, with an exponent when the number
+// is very small or very large. One rule for every column, so a column's values read alike
+// whatever their size. Only the preview is rounded: the file is read at full precision.
+function previewNumber(x) {
+  const size = Math.abs(x);
+  if (size !== 0 && (size < 1e-3 || size >= 1e5)) return x.toExponential(5);
+  return String(Number(x.toPrecision(6)));
 }
 
 // The two files rarely carry the same header, and the column tables below their notes should

@@ -834,7 +834,10 @@ button.small { height: auto; width: auto; padding: 0.1rem 0.5rem; font-size: 0.7
 .fname { font-weight: 600; overflow-wrap: anywhere; }
 .about { color: var(--muted); font-size: 0.88rem; }
 .notes { margin: 0 0 0.5rem; padding-left: 1.1rem; color: var(--muted); font-size: 0.86rem; }
-.loaded .channels { max-width: none; margin-bottom: 0.5rem; }
+/* A file with many columns scrolls sideways inside its own slot instead of running into the
+   other file's table. */
+.channels-scroll { overflow-x: auto; margin-bottom: 0.5rem; }
+.loaded .channels { max-width: none; }
 .loaded .channels select { min-width: 0; width: auto; }
 .loaded .channels td {
   font: 0.8rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
