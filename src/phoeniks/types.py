@@ -176,6 +176,11 @@ class EchoAnalysisDebug:
     noise_range : tuple[float, float] | None
         Start and end of the stretch before the main pulse the noise floor was measured on (s).
         None when that stretch was too short and the whole trace was used instead.
+    match_time : np.ndarray | None
+        Echo times the first echo's template was matched at (s)
+    match_score : np.ndarray | None
+        Shape score of the first echo's template at match_time, the correlation coefficient
+        between template and residual, from -1 to 1
     """
     sam_envelope: np.ndarray
     sam_slope: np.ndarray
@@ -201,6 +206,8 @@ class EchoAnalysisDebug:
     rejected_peaks: list | None = None
     noise_floor: float | None = None
     noise_range: tuple[float, float] | None = None
+    match_time: np.ndarray | None = None
+    match_score: np.ndarray | None = None
 
 
 @dataclass

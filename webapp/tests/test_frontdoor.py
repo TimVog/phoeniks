@@ -281,7 +281,9 @@ def test_the_echo_timing_seeds_the_tree():
     """The echo analysis's thickness is a seed of its own, and the index qs_scheller is
     started with is taken at it: on COC 1 + c dt / d gives back the echo-derived index."""
     out = main.thickness(main.SignalRequest(**measurement("coc"), thickness_source="echo"))
-    assert out["echo_um"] == pytest.approx(1511, abs=5)
+    # Echo timed by its template, within a few micrometres of the 1517.7 the thickness
+    # algorithms agree on
+    assert out["echo_um"] == pytest.approx(1519, abs=5)
     assert out["pulse_index"] == pytest.approx(1.529, abs=0.005)
 
 

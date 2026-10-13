@@ -4,7 +4,7 @@ import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 from scipy.optimize import minimize
-from scipy.signal import find_peaks, hilbert
+from scipy.signal import correlate, find_peaks, hilbert
 
 from ..types import EchoAnalysisDebug, EchoAnalysisResult, THzData
 from ..utils.signal import find_time_delay, measure_pulse_width
@@ -118,25 +118,118 @@ def _absorption_at_peak(sam, main_pulse_mask, dt, variance, echo_amplitude, n, d
     return alpha_flat + alpha_broadening, peak_frequency
 
 
+def _echo_template(main_model, main_pulse_mask, variance, passes, dt):
+    """The expected shape of an echo: the fitted main pulse, broadened by `passes` more passes.
+
+    The reference fit models one pass through the sample as a Gaussian of variance v in
+    frequency. Echo k crosses the sample 2k more times than the main pulse, so its shape is the
+    main pulse convolved with that Gaussian 2k more times, a variance of 2k v. The template spans
+    the main pulse range, the same range the fit compared.
+
+    Parameters
+    ----------
+    main_model: np.ndarray
+        The broadened reference fitted to the sample's main pulse in (V)
+    main_pulse_mask: np.ndarray
+        Array of (bool) marking the main pulse range
+    variance: float
+        Variance of the fitted Gaussian in (s^2)
+    passes: int
+        Additional passes through the sample, 2k for echo k
+    dt: float
+        Time step in (s)
+
+    Returns
+    -------
+    np.ndarray
+        The template in (V), as long as the main pulse range
+    """
+    main = np.where(main_pulse_mask, main_model, 0.0)
+    n_padded = 2 * len(main)
+    freq = np.fft.rfftfreq(n_padded, dt)
+    kernel = np.exp(-2 * (np.pi * freq) ** 2 * passes * variance)
+    broadened = np.fft.irfft(np.fft.rfft(main, n_padded) * kernel, n_padded)[:len(main)]
+    inside = np.flatnonzero(main_pulse_mask)
+    return broadened[inside[0]:inside[-1] + 1]
+
+
+def _template_match(residual, template):
+    """Shape score and amplitude of the template at every position along the residual.
+
+    The score is the correlation coefficient between the template and the stretch of residual
+    it covers, between -1 and 1 and independent of height: 1 is an exact copy of the template.
+    The amplitude is the least-squares scale of the template there, given as the envelope peak
+    of the scaled template, so it compares with envelope peaks of the main pulse.
+
+    Parameters
+    ----------
+    residual: np.ndarray
+        Sample minus the fitted reference in (V)
+    template: np.ndarray
+        Expected echo shape in (V), see _echo_template
+
+    Returns
+    -------
+    tuple[np.ndarray, np.ndarray]
+        Score and amplitude in (V) for the template starting at index j of the residual, for
+        j = 0 ... len(residual) - len(template)
+    """
+    x = np.nan_to_num(residual)
+    m = len(template)
+    centered = template - template.mean()
+    unit = centered / np.linalg.norm(centered)
+    sums = np.cumsum(np.r_[0.0, x])
+    squares = np.cumsum(np.r_[0.0, x**2])
+    stretch_sum = sums[m:] - sums[:-m]
+    stretch_squares = squares[m:] - squares[:-m]
+    spread = np.sqrt(np.maximum(stretch_squares - stretch_sum**2 / m, 1e-300))
+    score = correlate(x, unit, mode="valid") / spread
+    scale = correlate(x, template, mode="valid") / np.dot(template, template)
+    envelope_peak = np.max(np.abs(hilbert(np.r_[template, np.zeros(m)])))
+    return score, scale * envelope_peak
+
+
+def _refine_peak(values, index):
+    """Sub-sample position of a local maximum from the parabola through it and its neighbours,
+    as a fractional index."""
+    if 0 < index < len(values) - 1:
+        y0, y1, y2 = values[index - 1], values[index], values[index + 1]
+        denom = y0 - 2 * y1 + y2
+        if denom < 0:
+            return index + 0.5 * (y0 - y2) / denom
+    return float(index)
+
+
 def _extract_first_echo(
-    envelope_window: np.ndarray,
+    score_window: np.ndarray,
+    amplitude_window: np.ndarray,
     time_window: np.ndarray,
     sam_peak_time: float,
     sam_peak_amplitude: float,
     delta_time: float,
     ref_peak_amplitude: float,
     noise_floor: float,
+    pulse_width: float,
+    max_echoes: int = 5,
     snr_threshold: float = 5.0,
     consistency_tolerance: float = 0.5,
 ) -> dict:
     """Detect first echo and extract optical constants if valid.
 
+    The candidates are the local maxima of the template's shape score inside the first-echo
+    window whose amplitude clears the noise floor. The best-shaped one is taken, unless an
+    earlier candidate at a whole fraction of its delay is stronger: echo k of a sample arrives
+    at k times the first echo's delay and is weaker, so a well-shaped match at tau with a stronger
+    one at tau/k marks echo k, and the one at tau/k is the first echo.
+
     Parameters
     ----------
-    envelope_window: np.ndarray
-        Windowed Hilbert envelope of the residual (sam - scaled*ref) in (V)
+    score_window: np.ndarray
+        Shape score of the echo template over the first echo search window, see _template_match
+    amplitude_window: np.ndarray
+        Amplitude of the echo template there in (V)
     time_window: np.ndarray
-        Time array for the first echo search window in (s)
+        Echo times the window covers in (s)
     sam_peak_time: float
         Location of the main pulse in sam in (s)
     sam_peak_amplitude: float
@@ -147,6 +240,10 @@ def _extract_first_echo(
         Amplitude of the main pulse in ref in (V)
     noise_floor: float
         Median Hilbert envelope of the residual where no signal is expected in (V)
+    pulse_width: float
+        FWHM of the reference pulse in (s), the tolerance for a delay at tau/k
+    max_echoes: int
+        Highest echo order the delay fractions tau/k are tested for
     snr_threshold: float
         Minimum SNR for echo detection
     consistency_tolerance: float
@@ -161,6 +258,7 @@ def _extract_first_echo(
         If has_echo is True, also contains:
             - echo_time: float (s)
             - echo_amplitude: float (V)
+            - score: float (shape score of the match)
             - n: float (refractive index)
             - d: float (thickness in m)
             - alpha: float (power absorption coefficient in 1/m)
@@ -169,36 +267,47 @@ def _extract_first_echo(
             - expected_next_echo_amplitude: float (V)
     """
     # Empty window check
-    if len(envelope_window) == 0:
+    if len(score_window) == 0:
         return {"has_echo": False, "reason": "Window outside time range"}
 
     if noise_floor < 1e-15:
         return {"has_echo": False, "reason": "Noise floor effectively zero (masked region?)"}
 
-    # TODO(echo-detection session): sub-sample (parabolic) refinement of max_time.
-    # Currently grid-quantized to dt=33 fs; on a high-index sample this contributes ~30-50 fs
-    # to the residual offset between τ_echo and Sellmeier prediction (after the
-    # sam_peak_time envelope-peak fix already brought it inside ~0.4%).
-    # The strongest local maximum inside the window: a value on the window's first or last
-    # point is the flank of something outside it, not an echo within it.
-    peaks, _ = find_peaks(envelope_window)
+    # A value on the window's first or last point is the flank of a match outside it
+    peaks, _ = find_peaks(score_window)
     if len(peaks) == 0:
         return {"has_echo": False, "reason": "No peak inside the first-echo window"}
-    max_idx = peaks[np.argmax(envelope_window[peaks])]
-    max_amplitude = envelope_window[max_idx]
-    max_time = time_window[max_idx]
-    snr = max_amplitude / noise_floor
+    snr = amplitude_window[peaks] / noise_floor
+    candidates = peaks[snr > snr_threshold]
 
     logger.info(
         f"First echo window:\t{EngFormatter('s')(time_window[0])} to {EngFormatter('s')(time_window[-1])}"
     )
     logger.debug(f"Noise floor:\t\t{noise_floor:.4f}")
-    logger.debug(f"Max in window:\t\t{max_amplitude:.4f} at {EngFormatter('s')(max_time)}")
-    logger.info(f"SNR:\t\t\t{snr:.1f}")
 
     # Check 1: SNR threshold
-    if snr <= snr_threshold:
-        return {"has_echo": False, "reason": f"SNR too low ({snr:.1f} <= {snr_threshold})"}
+    if len(candidates) == 0:
+        return {"has_echo": False, "reason": f"SNR too low ({snr.max():.1f} <= {snr_threshold})"}
+
+    chosen = candidates[np.argmax(score_window[candidates])]
+    tau = time_window[chosen] - sam_peak_time
+    for k in range(max_echoes, 1, -1):
+        near = candidates[np.abs(time_window[candidates] - sam_peak_time - tau / k) <= pulse_width / 2]
+        stronger = near[amplitude_window[near] > amplitude_window[chosen]]
+        if len(stronger):
+            logger.info(f"Match at {EngFormatter('s')(time_window[chosen])} is echo {k}, a stronger "
+                        f"match sits at 1/{k} of its delay")
+            chosen = stronger[np.argmax(score_window[stronger])]
+            break
+
+    max_amplitude = amplitude_window[chosen]
+    position = _refine_peak(score_window, chosen)
+    max_time = float(np.interp(position, np.arange(len(time_window)), time_window))
+    match_score = float(score_window[chosen])
+    snr = max_amplitude / noise_floor
+    logger.debug(f"Best match:\t\t{max_amplitude:.4f} at {EngFormatter('s')(max_time)}, "
+                 f"score {match_score:.3f}")
+    logger.info(f"SNR:\t\t\t{snr:.1f}")
 
     # Check 2: Below main pulse amplitude
     if max_amplitude > sam_peak_amplitude:
@@ -255,6 +364,7 @@ def _extract_first_echo(
         "reason": "Valid echo",
         "echo_time": max_time,
         "echo_amplitude": max_amplitude,
+        "score": match_score,
         "n": n,
         "d": d,
         "alpha": 2 * alpha,
@@ -265,8 +375,9 @@ def _extract_first_echo(
 
 
 def _find_all_echoes(
-    envelope: np.ndarray,
-    time: np.ndarray,
+    scores: dict,
+    amplitudes: dict,
+    match_time: np.ndarray,
     first_echo_time: float,
     first_echo_amplitude: float,
     expected_spacing: float,
@@ -278,12 +389,19 @@ def _find_all_echoes(
     """Find additional echoes using time-gating from first echo.
     Returns all echoes (including the first one).
 
+    Echo i is the strongest match of its own template, the main pulse broadened by 2i passes,
+    within one pulse width of where the spacing puts it. With the position known, the template's
+    amplitude decides: a weak echo keeps its height, while its shape score can lose to a noise
+    wiggle of similar shape.
+
     Parameters
     ----------
-    envelope: np.ndarray
-        Hilbert envelope of the residual (sam - scaled*ref) in (V)
-    time: np.ndarray
-        Time array covering the echo search region in (s)
+    scores: dict
+        Shape score of the template of echo i over match_time, keyed by i, see _template_match
+    amplitudes: dict
+        Amplitude of that template in (V), keyed by i
+    match_time: np.ndarray
+        Echo times the scores and amplitudes hold for in (s)
     first_echo_time: float
         Location of the first echo in sam in (s)
     first_echo_amplitude: float
@@ -317,7 +435,7 @@ def _find_all_echoes(
 
     for i in range(2, max_echoes + 1):
         expected_time = first_echo_time + (i - 1) * expected_spacing
-        window_mask = (time >= expected_time - pulse_width) & (time <= expected_time + pulse_width)
+        window_mask = (match_time >= expected_time - pulse_width) & (match_time <= expected_time + pulse_width)
 
         if not np.any(window_mask):
             rejected_peaks.append(
@@ -332,12 +450,11 @@ def _find_all_echoes(
             )
             break
 
-        envelope_window = envelope[window_mask]
-        time_window = time[window_mask]
-
-        max_idx = np.argmax(envelope_window)
-        max_amplitude = envelope_window[max_idx]
-        max_time = time_window[max_idx]
+        inside = np.flatnonzero(window_mask)
+        best = inside[np.argmax(amplitudes[i][inside])]
+        max_amplitude = amplitudes[i][best]
+        max_time = float(np.interp(_refine_peak(amplitudes[i], best), np.arange(len(match_time)),
+                                   match_time))
 
         snr = max_amplitude / noise_floor
 
@@ -715,7 +832,6 @@ def analyze_echoes(
 
     logger.info(f"Sample main pulse amplitude: {sam_peak_amplitude:.4f}")
     ref_peak_amplitude = np.max(np.abs(hilbert(ref)))
-    first_echo_mask = (time_search >= search_start) & (time_search <= search_end_first)
 
     # One noise floor for the first echo and the ones after it, measured before the main pulse.
     # Fallback for a trace that starts too close to the pulse: the median over the whole trace
@@ -740,28 +856,46 @@ def analyze_echoes(
             f"Noise floor:\t\t{noise_floor:.4g}, median over the whole trace: "
             f"the trace before the main pulse is shorter than 10 pulse widths"
         )
+    # The echoes are matched against templates of their expected shape: the fitted main pulse,
+    # broadened by the extra passes, over the main pulse range. A template starting at index j
+    # of the residual lines up with an echo delayed by time[j] - time[start of the range]
+    # against the main pulse.
+    variance = opt_result.x[2] * 1e-24
+    main_model = sam - residual
+    range_start = time[np.flatnonzero(main_pulse_mask)[0]]
+    scores, amplitudes = {}, {}
+    for k in range(1, max_echoes + 1):
+        scores[k], amplitudes[k] = _template_match(
+            residual, _echo_template(main_model, main_pulse_mask, variance, 2 * k, dt))
+    match_time = sam_peak_time + time[:len(scores[1])] - range_start
+    first_match = (match_time >= search_start) & (match_time <= search_end_first)
     echo_result = _extract_first_echo(
-        envelope_hilbert[first_echo_mask],
-        time_search[first_echo_mask],
+        scores[1][first_match],
+        amplitudes[1][first_match],
+        match_time[first_match],
         sam_peak_time,
         sam_peak_amplitude,
         delta_time,
         ref_peak_amplitude,
         noise_floor,
+        pulse_width,
+        max_echoes=max_echoes,
         snr_threshold=5.0,
         consistency_tolerance=0.5,
     )
 
     if echo_result["has_echo"]:
         all_echoes = _find_all_echoes(
-            envelope_hilbert,
-            time_search,
+            scores,
+            amplitudes,
+            match_time,
             echo_result["echo_time"],
             echo_result["echo_amplitude"],
             echo_result["expected_echo_spacing"],
             pulse_width,
             noise_floor,
             snr_threshold=3.0,
+            max_echoes=max_echoes,
         )
         logger.info(
             f"First echo at:\t{EngFormatter('s')(echo_result['echo_time'])}, amplitude: {echo_result['echo_amplitude']:.3f}"
@@ -818,6 +952,8 @@ def analyze_echoes(
         rejected_peaks=all_echoes["rejected_peaks"],
         noise_floor=noise_floor,
         noise_range=noise_range,
+        match_time=match_time,
+        match_score=scores[1],
     )
     data_echoes = EchoAnalysisResult(has_echo=echo_result["has_echo"],
                                      n_echoes=n_echoes,
