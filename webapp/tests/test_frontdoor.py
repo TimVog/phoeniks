@@ -1219,8 +1219,9 @@ def test_the_result_file_says_where_everything_came_from(coc_result):
     specs, csv, spectrum_mm = coc_result
     result = text.loads(csv, "results.csv")
     header = result.header
-    # Unrounded: the header carries the spectrum's own value, not the field's four decimals
-    assert text.length(header["thickness"]) * 1e3 == spectrum_mm
+    # Unrounded: the header carries the spectrum's own value, not the field's four decimals.
+    # Equal to float precision, the value goes through um, mm and m on its way
+    assert text.length(header["thickness"]) * 1e3 == pytest.approx(spectrum_mm, rel=1e-12)
     assert header["thickness_method"] == "quasi_space"
     assert "thickness_source" not in header, "the algorithm already says where it came from"
     for role in ("reference", "sample"):

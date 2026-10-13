@@ -582,7 +582,8 @@ def analyze_echoes(
     # samples), and without over-masking a resolvable echo on a thin sample. The slope arrays
     # above are kept for diagnostics only.
     main_pulse_half = main_pulse_half_width * pulse_width
-    sam_left_idx = int(np.searchsorted(time, sam_peak_time - main_pulse_half))
+    # Last sample at or before the left edge, so the range covers peak - main_pulse_half itself
+    sam_left_idx = max(0, int(np.searchsorted(time, sam_peak_time - main_pulse_half, side="right")) - 1)
     sam_right_idx = int(min(len(time) - 1, np.searchsorted(time, sam_peak_time + main_pulse_half)))
     sam_extent_left = time[sam_left_idx]
     sam_extent_right = time[sam_right_idx]
