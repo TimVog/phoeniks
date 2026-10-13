@@ -648,7 +648,7 @@ function readingRow(r, short, clickable) {
     row.dataset.jump = "";
   }
   row.className = `reading ${STATE_CLASS[r.state] ?? "absent"}`.trim();
-  row.title = [r.value, r.worse ? `worse with ${r.worse}` : ""].filter(Boolean).join("\n");
+  row.title = [r.value, r.better ? `better with ${r.better}` : ""].filter(Boolean).join("\n");
   const mark = document.createElement("span");
   mark.className = "mark";
   mark.textContent = MARKS[r.state] || MARKS.unknown;

@@ -14,7 +14,7 @@ Two rules the readings follow:
 - A reading names one knob and never a cause. Every one of these depends on several
   fields at once, so naming the cause would be guessing. `field` is where to go, not
   what is wrong.
-- A reading states the direction that makes it worse, so a number the reader has not
+- A reading states the direction that makes it better, so a number the reader has not
   seen before is still interpretable.
 """
 
@@ -63,8 +63,8 @@ class Reading:
         Formatted for display, units included.
     state : str
         One of "ok", "warn", "bad", "unknown".
-    worse : str
-        The direction that makes this reading worse.
+    better : str
+        The direction that makes this reading better.
     field : str | None
         The single input this reading names, for the interface to jump to. None when
         the reading is informational and there is nothing to go and change.
@@ -79,7 +79,7 @@ class Reading:
     label: str
     value: str
     state: str
-    worse: str
+    better: str
     field: str | None = None
     short: str = ""
     kind: str = "check"
@@ -115,7 +115,7 @@ def pulse_readings(pulse: dict, echoes, n_max: float) -> list[Reading]:
         id="pulse.width", kind="value",
         label="Pulse width",
         value=f"{ref_fwhm * 1e12:.3f} ps FWHM on the reference, sample {sam_fwhm * 1e12:.3f} ps",
-        state="ok", worse="",
+        state="ok", better="",
     )]
 
     found = len(echoes.echo_times)
@@ -133,7 +133,7 @@ def pulse_readings(pulse: dict, echoes, n_max: float) -> list[Reading]:
         id="pulse.echo", kind="value",
         label="Echoes",
         value=verdict,
-        state="ok", worse="",
+        state="ok", better="",
     ))
 
     ratio = sam_fwhm / ref_fwhm
@@ -143,7 +143,7 @@ def pulse_readings(pulse: dict, echoes, n_max: float) -> list[Reading]:
         value=f"sample {ratio:.2f} x the reference's width",
         short=f"{ratio:.2f} x",
         state="warn" if ratio >= BROADENING_WARN else "ok",
-        worse="a wider sample pulse", field="main_pulse_half_width",
+        better="a sample pulse closer to the reference's width", field="main_pulse_half_width",
     ))
 
     hi = pulse["extent"][1]
@@ -169,7 +169,7 @@ def pulse_readings(pulse: dict, echoes, n_max: float) -> list[Reading]:
             value=value,
             short=f"{gap * 1e12:.2f} ps",
             state=state,
-            worse="a wider extent or a higher n_max", field="main_pulse_half_width",
+            better="a narrower main pulse range or a lower n_max", field="main_pulse_half_width",
         ))
     return out
 
@@ -191,7 +191,7 @@ def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
             value=f"{measured * 1e15:.1f} fs measured, low-pass at {max_frequency / 1e12:g} THz "
                   f"and resampled to {dt * 1e15:.1f} fs",
             state="warn",
-            worse=f"signal expected above {max_frequency / 2e12:g} THz",
+            better=f"no signal expected above {max_frequency / 2e12:g} THz",
         )
     else:
         sampling = Reading(
@@ -200,7 +200,7 @@ def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
             value=f"{dt * 1e15:.1f} fs, resolves up to {1 / (2 * dt) / 1e12:.1f} THz, "
                   "kept as measured",
             state="ok",
-            worse="",
+            better="",
         )
 
     # Kept as measured: both traces were sampled at exactly the grid's points, so the
@@ -215,14 +215,13 @@ def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
     if kept:
         value, state = f"both traces already on one grid, {span}", "ok"
     else:
-        value = ", ".join([f"interpolated onto one grid, {span}", *filled])
-        state = "warn" if filled else "ok"
+        value, state = ", ".join([f"interpolated onto one grid, {span}", *filled]), "ok"
     grid_reading = Reading(
         id="preprocess.grid", kind="value",
         label="Common time grid",
         value=value,
         state=state,
-        worse="time axes that cover different spans" if filled else "",
+        better="",
     )
     return [sampling, grid_reading]
 
@@ -242,9 +241,9 @@ def signal_readings(data: THzData) -> list[Reading]:
         out.append(Reading(
             id="echo.resolution",
             label="Echo resolution",
-            value=f"unresolved, assuming {echoes.n_echoes} reflections",
+            value=f"unresolved, assuming {echoes.n_echoes} echoes",
             state="unknown",
-            worse="an echo separation further below the pulse width",
+            better="an echo separation closer to the pulse width",
             field="echo_n_min",
         ))
     else:
@@ -255,7 +254,7 @@ def signal_readings(data: THzData) -> list[Reading]:
             # No echo is a legitimate outcome (strong absorption, low dynamic range), so it
             # carries no verdict
             state="ok" if resolved >= 1 else "unknown",
-            worse="fewer echoes clearing the noise floor",
+            better="more echoes clearing the noise floor",
             field="echo_n_min",
         ))
 
@@ -268,7 +267,7 @@ def signal_readings(data: THzData) -> list[Reading]:
             value=f"{spacing * 1e12:.2f} ps ({widths:.1f} pulse widths)",
             short=f"{widths:.1f} pulse widths",
             state="ok" if widths >= ECHO_SEPARATION_WARN else "warn",
-            worse="echoes moving closer to the main pulse",
+            better="echoes further from the main pulse",
             field="echo_n_min",
         ))
 
@@ -280,7 +279,7 @@ def signal_readings(data: THzData) -> list[Reading]:
             label="Index implied by echo timing",
             value=f"n = {echoes.n:.3f}",
             state="ok",
-            worse="",
+            better="",
         ))
         # The first echo's delay and height against the main pulse give d and alpha too.
         # A rough estimate, which the thickness step compares the other estimates against.
@@ -292,7 +291,7 @@ def signal_readings(data: THzData) -> list[Reading]:
                 label="Thickness and absorption from the first echo",
                 value=f"d = {length(echoes.d)}, α = {echoes.alpha / 100:.2f} cm⁻¹{at}",  # noqa: RUF001
                 state="ok",
-                worse="",
+                better="",
             ))
     else:
         out.append(Reading(
@@ -300,7 +299,7 @@ def signal_readings(data: THzData) -> list[Reading]:
             label="Index implied by echo timing",
             value="not available without a resolved echo",
             state="unknown",
-            worse="",
+            better="",
             field=None,
         ))
 
@@ -324,7 +323,7 @@ def bounds_readings(data: THzData) -> list[Reading]:
         value=f"n = {n:.3f}, {'inside' if inside else 'outside'}",
         short="inside" if inside else "outside",
         state="ok" if inside else "bad",
-        worse="the index from the echo leaving the optimizer bounds",
+        better="the index from the echo inside the optimizer bounds",
         field="n_min",
     )]
 
@@ -343,7 +342,7 @@ def extraction_readings(data: THzData) -> list[Reading]:
         value=f"{lo / 1e12:.2f} to {hi / 1e12:.2f} THz ({width_thz:.2f} THz wide)",
         short=f"{lo / 1e12:.2f} to {hi / 1e12:.2f} THz",
         state="ok" if width_thz >= BAND_WIDTH_WARN_THZ else "bad",
-        worse="a narrower band surviving detection",
+        better="a wider band surviving detection",
         field="freq_low_floor_thz",
     ))
 
@@ -365,7 +364,7 @@ def extraction_readings(data: THzData) -> list[Reading]:
         else f"not at {missing} of {n_band.size} frequencies, left as gaps",
         short="everywhere" if not missing else f"{missing} of {n_band.size} without",
         state=state,
-        worse="more frequencies without a solution",
+        better="fewer frequencies without a solution",
         field=None,
     ))
     if finite.any():
@@ -382,7 +381,7 @@ def extraction_readings(data: THzData) -> list[Reading]:
             label="Index on a bound",
             value=f"{_pct(fraction)} of the band",
             state=state,
-            worse="more of the band pinned against a bound",
+            better="less of the band pinned against a bound",
             field="n_min",
         ))
 
@@ -398,7 +397,7 @@ def extraction_readings(data: THzData) -> list[Reading]:
             label="Absorption on an unresolved-echo sample",
             value="may come out too high",
             state="unknown",
-            worse="",
+            better="",
             field=None,
         ))
 
@@ -416,7 +415,7 @@ def extraction_readings(data: THzData) -> list[Reading]:
             label="Absorption below zero",
             value=f"{_pct(fraction)} of the band",
             state=state,
-            worse="more of the band going negative",
+            better="less of the band going negative",
             field="thickness_mm",
         ))
 
@@ -431,7 +430,7 @@ def as_dicts(readings: list[Reading]) -> list[dict]:
 # window is the same shape rolled left by the main pulse delay. Both have to fit
 # inside the recorded trace, which is what these two margins measure.
 ROLLOFF_MARGIN_WARN_PS = 2.0
-# How far a window edge may cut into the main pulse extent, in pulse widths.
+# How far a window edge may cut into the main pulse range, in pulse widths.
 MAIN_PULSE_CLIP_WARN = 0.25
 MAIN_PULSE_CLIP_BAD = 1.0
 
@@ -450,14 +449,17 @@ def window_readings(data: THzData,
     time = data.interpolated.time
     out: list[Reading] = []
 
-    # How far each edge cuts into the main pulse extent, in pulse widths. Measured
+    # How far each edge cuts into the main pulse range, in pulse widths. Measured
     # rather than compared, for two reasons. The suggestion lands on the sample grid
     # and so overshoots its own ideal edge by a fraction of a sample, and the +-2 FWHM
     # extent is a convention rather than a boundary, with the roll-off tapering what
     # sits just outside the flat region instead of removing it. An exact comparison
     # fires on the default window, which teaches the reader to ignore the readings.
-    pulse_lo = debug.sam_peak_time - 2.0 * debug.pulse_width
-    pulse_hi = debug.sam_peak_time + 2.0 * debug.pulse_width
+    # The range is the one set in the main pulse step, so the suggestion built from it passes.
+    config = getattr(data, "config", None)
+    half = config.echo.main_pulse_half_width if config is not None else 2.0
+    pulse_lo = debug.sam_peak_time - half * debug.pulse_width
+    pulse_hi = debug.sam_peak_time + half * debug.pulse_width
     into_left = (window_start - pulse_lo) / debug.pulse_width
     into_right = (pulse_hi - window_end) / debug.pulse_width
     worst = max(into_left, into_right)
@@ -473,7 +475,7 @@ def window_readings(data: THzData,
                f"{worst:.2f} pulse widths into the {'leading' if into_left >= into_right else 'trailing'} edge"),
         short="covered" if worst <= 0 else f"{worst:.2f} pulse widths into it",
         state=state,
-        worse="an edge moving further into the main pulse",
+        better="both edges outside the main pulse",
         field="window_start_ps" if into_left >= into_right else "window_end_ps",
     ))
 
@@ -486,7 +488,7 @@ def window_readings(data: THzData,
             value=f"{inside} of {len(echo_times)} detected",
             short=f"{inside} of {len(echo_times)}",
             state="ok" if inside == len(echo_times) else "warn",
-            worse="echoes falling outside while the model still expects them",
+            better="every detected echo inside the window",
             field="window_end_ps",
         ))
     else:
@@ -495,7 +497,7 @@ def window_readings(data: THzData,
             label="Echoes inside the window",
             value="no resolved echo to place",
             state="unknown",
-            worse="",
+            better="",
             field=None,
         ))
 
@@ -517,7 +519,7 @@ def window_readings(data: THzData,
         value=f"{left * 1e12:.1f} ps before the trace, {right * 1e12:.1f} ps after",
         short=f"{binding * 1e12:.1f} ps to spare",
         state=state,
-        worse="a longer roll-off or an edge closer to the ends of the trace",
+        better="a shorter roll-off or edges further from the ends of the trace",
         field="t_rolloff_ps" if binding < 0 else "window_start_ps",
     ))
 
@@ -551,7 +553,7 @@ def thickness_readings(estimates: dict[str, float | None], live_m: float | None,
             label="Thickness from the spectrum",
             value="no Fabry-Pérot peak found",
             state="warn",
-            worse="weaker etalon fringes, from absorption or from too thin a sample",
+            better="stronger etalon fringes, from a less absorbing or thicker sample",
             field="freq_low_floor_thz",
         ))
     else:
@@ -560,7 +562,7 @@ def thickness_readings(estimates: dict[str, float | None], live_m: float | None,
             label="Thickness from the spectrum",
             value=length(spectrum),
             state="ok",
-            worse="",
+            better="",
             field="thickness_from_data",
         ))
 
@@ -581,7 +583,7 @@ def thickness_readings(estimates: dict[str, float | None], live_m: float | None,
             value=f"{detail} ({_pct(spread)} apart)",
             short=f"{_pct(spread)} apart, {' and '.join(sorted(known))}",
             state=state,
-            worse="the estimates drifting further apart",
+            better="estimates closer together",
             field="thickness_mm",
         ))
 
