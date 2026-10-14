@@ -937,7 +937,40 @@ function source() {
 function enteredMm() {
   const text = $("thickness_mm").value.trim();
   if (text === "") return null;
-  return enteredFromHeader ? headerMm : Number(text);
+  return enteredFromHeader ? headerMm : Number(text) * MM_PER[$("thickness_unit").value];
+}
+
+// The entered thickness is typed in the unit it is shown in everywhere else, µm below 1 mm.
+// The unit follows the seed shown above it until someone picks one, and switching it
+// converts the number, so the thickness stays what it was.
+const MM_PER = { um: 1e-3, mm: 1 };
+let unitPicked = false;
+
+function unitFor(mm) {
+  return mm < 1 ? "um" : "mm";
+}
+
+// A thickness written into the field in its unit: to 1 µm, as length() shows it
+function showEntered(mm, unit) {
+  $("thickness_unit").value = unit;
+  $("thickness_mm").value = unit === "um" ? (mm * 1e3).toFixed(0) : mm.toFixed(3);
+}
+
+function unitChanged() {
+  unitPicked = true;
+  const field = $("thickness_mm");
+  const was = $("thickness_unit").value === "um" ? "mm" : "um";
+  const text = field.value.trim();
+  if (text !== "" && Number.isFinite(Number(text))) {
+    const mm = enteredFromHeader ? headerMm : Number(text) * MM_PER[was];
+    // Twelve digits drop the float noise of the conversion: 304.5 µm reads 0.3045 mm
+    field.value = String(Number((mm / MM_PER[$("thickness_unit").value]).toPrecision(12)));
+  }
+  treeChanged();
+}
+
+function unitText() {
+  return $("thickness_unit").value === "um" ? "µm" : "mm";
 }
 
 // The seed: what quasi-space found, what the echo timing gave, or the entered value
@@ -984,14 +1017,14 @@ function takeStatedThickness(preview) {
     return;
   }
   if (!enteredFromHeader && field.value.trim() !== "") {
-    say(`sample: the file states ${length(stated)}, the typed ${field.value} mm is kept`);
+    say(`sample: the file states ${length(stated)}, the typed ${field.value} ${unitText()} is kept`);
     return;
   }
-  field.value = stated.toFixed(3);
+  showEntered(stated, unitFor(stated));
   enteredFromHeader = true;
   headerMm = stated;
   $("thickness-note").textContent = "extracted from the file header";
-  say(`thickness ${field.value} mm, from the sample file`);
+  say(`thickness ${length(stated)}, from the sample file`);
 }
 
 // The time axis as the program understood it, in the log. A unit read wrongly shows up here
@@ -1528,6 +1561,10 @@ function runThickness() {
     sayThickness(computedMm === null
       ? `quasi-space: no Fabry-Pérot peak found (${out.method})`
       : `quasi-space: ${length(computedMm)}`);
+    const shown = computedMm !== null ? computedMm : echoMm;
+    if (!unitPicked && $("thickness_mm").value.trim() === "" && shown !== null) {
+      $("thickness_unit").value = unitFor(shown);
+    }
     // Quasi-space seeds unless it found nothing: the echo timing takes over then, once per
     // set of inputs, so choosing quasi-space again afterwards sticks
     if (computedMm === null && echoMm !== null && source() === "spectrum" && !echoTookOver) {
@@ -2193,6 +2230,12 @@ function mount() {
     $("thickness_typed").checked = true;
     treeChanged();
   });
+  $("thickness_unit").addEventListener("focus", () => {
+    if ($("thickness_typed").checked) return;
+    $("thickness_typed").checked = true;
+    treeChanged();
+  });
+  $("thickness_unit").addEventListener("change", unitChanged);
   $("thickness_mm").addEventListener("input", () => {
     enteredFromHeader = false;
     $("thickness-note").textContent = "";

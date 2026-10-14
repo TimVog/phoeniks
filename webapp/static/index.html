@@ -276,7 +276,9 @@
                   name="thickness_source" value="typed">
                 <label for="thickness_typed">Entered</label>
                 <span class="node-value"><input id="thickness_mm" inputmode="decimal" aria-label="entered thickness"
-                  ><span class="unit">mm</span></span></div>
+                  ><select id="thickness_unit" class="unit" aria-label="unit of the entered thickness">
+                    <option value="um">µm</option><option value="mm" selected>mm</option>
+                  </select></span></div>
               <p class="origin" id="thickness-note"></p>
             </div>
             <div class="col col-route">

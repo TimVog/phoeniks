@@ -324,9 +324,8 @@ input, select {
   border: 1px solid var(--line); border-radius: 4px;
   background: var(--bg); color: var(--ink); font: inherit; font-variant-numeric: tabular-nums;
 }
-/* A unit that is a choice rather than a fact: a thickness is measured in millimeters on a
-   bench and in Rayleigh ranges only inside the theory, so both are offered and neither is
-   assumed. Styled to sit in the unit column without widening it. */
+/* A unit that is a choice rather than a fact: a thickness is entered in the unit it is shown
+   in, µm below 1 mm, mm above. Styled to sit in the unit column without widening it. */
 select.unit { padding: 0 0.2rem; font-size: 0.85em; border-color: transparent; background: transparent; }
 select.unit:hover, select.unit:focus { border-color: var(--line); background: var(--bg); }
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -925,6 +924,7 @@ code {
 .node.idle { opacity: 0.45; }
 .node-value { display: inline-flex; align-items: center; gap: 0.3rem; margin-left: auto; }
 .node-value input { width: 5.5rem; }
+.node-value select.unit { width: auto; }
 .node-value.failed { color: var(--warn); }
 .node-value.running { color: var(--muted); animation: running 1.2s ease-in-out infinite; }
 @keyframes running { 50% { opacity: 0.35; } }

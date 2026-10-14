@@ -249,7 +249,9 @@ The starting value, one of three:
   and the delay of the first echo give two equations, solved for \(n\) and \(d\). It works
   where quasi-space is weakest: a thin sample with a high index and strong echoes leaves only a
   few fringes in the band, but its echoes stand apart in time.
-- **Entered**. A value you measured, for example with a caliper, in mm.
+- **Entered**. A value you measured, for example with a caliper, in µm or mm. The unit
+  starts in the one the seed above is shown in, µm below 1 mm and mm above. Switching it
+  converts the number.
 
 While quasi-space seeds, the plots below the tree start with its spectrum, the search range
 shaded and the detected peak marked.
