@@ -369,17 +369,22 @@ function echoPlot(p, windowPs, rolloffPs, c) {
   // A legend sits just above the pane it names
   const legendAbove = (top) => ({ orientation: "h", x: 0, y: top + 0.005, yanchor: "bottom",
                                   font: { size: 11 }, bgcolor: "rgba(0,0,0,0)" });
+  // A thin sample is never searched, so it has no residual pane and the other two take its room
+  const searched = Boolean(p.residual || p.envelope);
+  const [sampleDomain, referenceDomain] = searched
+    ? [[0.35, 0.6], [0, 0.27]] : [[0.55, PANES_TOP], [0, 0.45]];
   Plotly.react($("time-plot"), traces, Object.assign(base(c, `echo ${tracesRevision}`), {
     margin: { l: 70, r: windowPs ? 55 : 15, t: 8, b: 60 },
     xaxis: axis(c, { title: { text: "Light time (ps)" }, anchor: "y3" }),
-    yaxis: pane([0.68, PANES_TOP], "Residual (a.u.)", { type: "log", exponentformat: "power" }),
-    yaxis2: pane([0.35, 0.6], "Sample (a.u.)"),
-    yaxis3: pane([0, 0.27], "Reference (a.u.)"),
+    yaxis: pane([0.68, PANES_TOP], "Residual (a.u.)", { type: "log", exponentformat: "power",
+                                                         visible: searched }),
+    yaxis2: pane(sampleDomain, "Sample (a.u.)"),
+    yaxis3: pane(referenceDomain, "Reference (a.u.)"),
     yaxis4: windowAxis("y2"),
     yaxis5: windowAxis("y3"),
     legend: legendAbove(PANES_TOP),
-    legend2: legendAbove(0.6),
-    legend3: legendAbove(0.27),
+    legend2: legendAbove(sampleDomain[1]),
+    legend3: legendAbove(referenceDomain[1]),
     shapes: buildShapes(p),
     annotations: echoNumbers(p),
     hovermode: "closest",

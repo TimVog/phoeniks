@@ -167,7 +167,8 @@ The search window follows from the main pulse delay and the index range set in t
 ![Echo search on a sample with two echoes](../assets/figures/echo_search_dark.svg#only-dark)
 
 The plot has three panes: the residual on a log scale, the sample with the detected echoes
-numbered, and the reference as measured. The reference's window is moved by the main pulse
+numbered, and the reference as measured. A thin sample is not searched for echoes, so its
+plot shows only the sample and the reference. The reference's window is moved by the main pulse
 delay. The step lists the
 [index implied by the echo timing](checks.md#echo-index) and the
 [thickness and absorption from the first echo](checks.md#echo-estimate). Both are approximate and
