@@ -206,7 +206,8 @@ def estimate_thickness(data: THzData, cfg: ExtractionConfig, method: str) -> tup
 
 
 # The local thickness algorithms, in the order the screen lists them, each seeded with d_guess.
-# Search range and band are fixed. R is the search range a result has to stay inside: one
+# The search range is fixed. All work on the settled band, qs_scheller cuts it further to
+# LOCAL_BAND. R is the search range a result has to stay inside: one
 # within 5 % of its edge, or further from the seed, counts as failed. The TV ones have no search range of their own,
 # their n range bounds them, so R only judges where they ended.
 LOCAL_BAND = (0.2e12, 2.0e12)
@@ -214,9 +215,9 @@ LOCAL = {
     "oe": (0.20, lambda data, d, n, lo, hi: oe_thickness(
         data, d_guess=d, n_min=lo, n_max=hi, search_range=0.20)),
     "tv_dorney": (0.40, lambda data, d, n, lo, hi: tv_dorney(
-        data, d_guess=d, freq_start=LOCAL_BAND[0], freq_end=LOCAL_BAND[1], n_min=lo, n_max=hi)),
+        data, d_guess=d, n_min=lo, n_max=hi)),
     "tv_goumarre": (0.40, lambda data, d, n, lo, hi: tv_goumarre(
-        data, d_guess=d, freq_start=LOCAL_BAND[0], freq_end=LOCAL_BAND[1], n_min=lo, n_max=hi)),
+        data, d_guess=d, n_min=lo, n_max=hi)),
     "tv_pathbuilder": (0.20, lambda data, d, n, lo, hi: tv_pathbuilder(
         data, d_guess=d, n_min=lo, n_max=hi, search_range=0.20)),
     "qs_scheller": (0.20, lambda data, d, n, lo, hi: qs_scheller(

@@ -306,8 +306,8 @@ shows its answer as it lands.
 | Algorithm | What it minimizes | Span \(s\) |
 |-----------|-------------------|-------------|
 | oe | deviation of an offset exponential, a curve without inflection points, to \(n\) and \(k\) ([offset exponential](../theory/model.md#offset-exponential)) | ± 20 % |
-| tv_dorney | total variation of \(n\) and \(k\) over 0.2 to 2.0 THz ([total variation](../theory/model.md#total-variation)) | ± 40 % |
-| tv_goumarre | total variation of \(n\) and \(k\), with \(n\) and \(k\) from Goumarre's non-iterative extraction (infinite echo series, optically thick sample, moderate index), over 0.2 to 2.0 THz | ± 40 % |
+| tv_dorney | total variation of \(n\) and \(k\) ([total variation](../theory/model.md#total-variation)) | ± 40 % |
+| tv_goumarre | total variation of \(n\) and \(k\), with \(n\) and \(k\) from Goumarre's non-iterative extraction (infinite echo series, optically thick sample, moderate index) | ± 40 % |
 | tv_pathbuilder | total variation, with \(n\) and \(k\) from the model with the found echoes | ± 20 % |
 | qs_scheller | the Fabry-Pérot peak left in the quasi-space of \(n\), over 0.2 to 2.0 THz within the detected band ([qs_scheller](../theory/model.md#qs-scheller)) | ± 20 % |
 
@@ -318,15 +318,9 @@ ended. A result within 5 % of the edge of its span, \(|d/d_\text{seed} - 1| \ge 
 as failed, and so does one that raised an error or returned no minimum. A search that runs into
 its wall has not found a minimum, and its value says nothing about the thickness.
 
-tv_dorney and tv_goumarre always work on 0.2 to 2.0 THz, whatever the detected band. Which method suits which sample is summed up under
+All local algorithms work on the usable band from [step 5](#window), qs_scheller cuts it
+further to 0.2 to 2.0 THz. Which method suits which sample is summed up under
 [thickness methods](../theory/model.md#thickness-methods).
-
-!!! warning "Open: fixed band for two local algorithms"
-
-    The fringe period is \(c/(2 n_g d)\). Below about 55 µm at \(n_g \approx 1.5\) it exceeds the
-    1.8 THz the fixed band spans, so these two see less than one fringe and cannot find a
-    minimum. Using the detected band, or a warning when fewer than about two fringe periods
-    fit, is open.
 
 **qs_scheller's index \(n\)** only places a ±10 % window around the expected round trip delay
 \(2nd/c\). It defaults to \(1 + c\,\Delta t/d_\text{seed}\) from the main pulse delay

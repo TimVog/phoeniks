@@ -372,8 +372,8 @@ def _dorney_gradient_descent(omega: np.ndarray,
 
 def tv_dorney(data: THzData,
             d_guess: float,
-            freq_start: float = 0.24e12,
-            freq_end: float = 1.4e12,
+            freq_start: float | None = None,
+            freq_end: float | None = None,
             n_min: float = 1.2,
             n_max: float = 8.0,
             tolerance: float = 1e-7,
@@ -394,10 +394,10 @@ def tv_dorney(data: THzData,
         Data with windowed field populated (needs FFT results)
     d_guess: float
         User provided initial thickness in (m). Must be provided since this is a local optimization algorithm.
-    freq_start: float
-        Start frequency of the evaluate frequency range to measure total variation in (Hz). Default is 0.24 THz.
-    freq_end: float
-        End frequency of the evaluate frequency range to measure total variation in (Hz). Default is 1.4 THz.
+    freq_start: float | None
+        Start frequency of the range to measure total variation in (Hz). Default None uses data.windowed.freq_range.
+    freq_end: float | None
+        End frequency of the range to measure total variation in (Hz). Default None uses data.windowed.freq_range.
     n_min: float
         Min. expected refractive index, which restricts possible thickness values for the sample. Default is 1.2.
     n_max: float
@@ -426,8 +426,14 @@ def tv_dorney(data: THzData,
         raise ValueError("Data must have potential echoes analyzed. Run echo_analysis() first.")
     if data.windowed is None or data.windowed.measured_transfer_function is None:
         raise ValueError("Data must have FFT computed. Run calculate_fft() first.")
+    if data.windowed.freq_range is None:
+        raise ValueError("Data missing freq_range. Run calculate_fft() first.")
     if d_guess <= 0:
         raise ValueError("Guessed thickness must be larger than 0.")
+    if freq_start is None:
+        freq_start = data.windowed.freq_range[0]
+    if freq_end is None:
+        freq_end = data.windowed.freq_range[1]
     # Read-out relevant data
     time = data.windowed.time
     frequency = data.windowed.frequency
@@ -598,8 +604,8 @@ def _goumarre_extract_nk(omega: np.ndarray,
 
 def tv_goumarre(data: THzData,
     d_guess: float,
-    freq_start: float = 0.24e12,
-    freq_end: float = 1.4e12,
+    freq_start: float | None = None,
+    freq_end: float | None = None,
     n_min: float = 1.2,
     n_max: float = 8.0,
     tolerance: float = 1e-7) -> THzData:
@@ -616,10 +622,10 @@ def tv_goumarre(data: THzData,
         Data with windowed field populated (needs FFT results)
     d_guess: float
         User provided initial thickness in (m). Must be provided since this is a local optimization algorithm.
-    freq_start: float
-        Start frequency of the evaluate frequency range to measure total variation in (Hz). Default is 0.24 THz.
-    freq_end: float
-        End frequency of the evaluate frequency range to measure total variation in (Hz). Default is 1.4 THz.
+    freq_start: float | None
+        Start frequency of the range to measure total variation in (Hz). Default None uses data.windowed.freq_range.
+    freq_end: float | None
+        End frequency of the range to measure total variation in (Hz). Default None uses data.windowed.freq_range.
     n_min: float
         Min. expected refractive index, which restricts possible thickness values for the sample. Default is 1.2.
     n_max: float
@@ -649,8 +655,14 @@ def tv_goumarre(data: THzData,
     # Validate input
     if data.windowed is None or data.windowed.measured_transfer_function is None:
         raise ValueError("Data must have FFT computed. Run calculate_fft() first.")
+    if data.windowed.freq_range is None:
+        raise ValueError("Data missing freq_range. Run calculate_fft() first.")
     if d_guess <= 0:
         raise ValueError("Guessed thickness must be larger than 0.")
+    if freq_start is None:
+        freq_start = data.windowed.freq_range[0]
+    if freq_end is None:
+        freq_end = data.windowed.freq_range[1]
     # Read-out relevant data
     time = data.windowed.time
     frequency = data.windowed.frequency
