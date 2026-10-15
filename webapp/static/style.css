@@ -783,6 +783,9 @@ label.slide-row { grid-template-columns: var(--form-cols) minmax(8rem, 1.4fr); }
 /* Shown only while a bound is still the echo analysis's suggestion. */
 .tag { margin-left: 0.35rem; padding: 0 0.35rem; border: 1px solid var(--line);
        border-radius: 3px; color: var(--muted); font-size: 0.72rem; white-space: nowrap; }
+/* A hidden tag keeps its room: where the name column is as wide as its content, the slider
+   beside it would move under the pointer as the tag comes and goes. */
+.tag[hidden] { display: inline; visibility: hidden; }
 /* The main pulse row: every label is a four column form row and the slider a fifth, where the
    name's column would shrink until its tag breaks. Here the name keeps its width. */
 .pulse-form label.slide-row {
