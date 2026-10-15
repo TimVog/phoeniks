@@ -23,10 +23,13 @@ When the traces are sampled finer than a grid up to twice the
 [highest frequency with signal](steps.md#preprocess) needs, they are low-pass filtered at
 \(2 f_\text{s}\) and resampled. The reading then states both the measured and the new step, and
 carries a warning mark as a reminder that anything above \(2 f_\text{s}\) is gone. When only
-noise lies above \(f_\text{s}\), the warning can be ignored. A source with less bandwidth needs
-no lower \(f_\text{s}\): processing at the default is already fast, and what matters is that
-only noise lies above \(f_\text{s}\). For a source whose signal reaches beyond \(f_\text{s}\),
-raise it.
+noise lies above \(f_\text{s}\), the warning can be ignored.
+
+!!! info "Which highest frequency to set"
+
+    A source with less bandwidth needs no lower \(f_\text{s}\): processing at the default is
+    already fast, and what matters is that only noise lies above \(f_\text{s}\). For a source
+    whose signal reaches beyond \(f_\text{s}\), raise it.
 
 ### Common time grid { #preprocess-grid }
 

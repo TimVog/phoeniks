@@ -40,13 +40,15 @@ hold no signal. Time-domain
 data is often sampled much more finely than that, and a coarser grid loses nothing and makes
 processing in the following steps faster. Data sampled more coarsely stays as measured.
 
-The default \(f_\text{s}\) = 15 THz is more than sufficient for common THz sources, such as
-photoconductive antennas and inorganic crystals like ZnTe or GaP. **A source with less
-bandwidth needs no lower \(f_\text{s}\), so keep the default.** Processing at 15 THz is
-already fast, and the only requirement is that nothing but noise lies above \(f_\text{s}\).
-A source with signal beyond 15 THz needs a higher \(f_\text{s}\), set to where the signal in
-the plot meets the noise floor. An \(f_\text{s}\) below the true end of the signal lets signal
-into the noise band, so the noise level comes out too high and the usable band too narrow.
+!!! info "Which highest frequency to set"
+
+    The default \(f_\text{s}\) = 15 THz is more than sufficient for common THz sources, such as
+    photoconductive antennas and inorganic crystals like ZnTe or GaP. **A source with less
+    bandwidth needs no lower \(f_\text{s}\), so keep the default.** Processing at 15 THz is
+    already fast, and the only requirement is that nothing but noise lies above \(f_\text{s}\).
+    A source with signal beyond 15 THz needs a higher \(f_\text{s}\), set to where the signal in
+    the plot meets the noise floor. An \(f_\text{s}\) below the true end of the signal lets signal
+    into the noise band, so the noise level comes out too high and the usable band too narrow.
 
 The [main pane](index.md#layout) lists two values, the [sampling](checks.md#preprocess-sampling) and the
 [common grid](checks.md#preprocess-grid). The plot shows the amplitude spectra of both traces,
