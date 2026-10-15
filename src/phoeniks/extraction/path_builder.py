@@ -225,10 +225,10 @@ class PathBuilder:
         a, b = echo
         insert_idx = None
         for i, element in enumerate(base_path):
-            if isinstance(element, Transmission):
-                if element.from_layer == a - 1 and element.to_layer == a:
-                    insert_idx = i + 2 # After T and P
-                    break
+            if (isinstance(element, Transmission)
+                    and element.from_layer == a - 1 and element.to_layer == a):
+                insert_idx = i + 2  # After T and P
+                break
         if insert_idx is None:
             raise ValueError(f"Could not find insertion point for echo {echo}")
         if a == b:

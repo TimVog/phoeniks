@@ -29,7 +29,7 @@ def calculate_physical_constraints(time: np.ndarray,
     n_min: float
         Minimum refractive index for quasi-space window bounds. Default is 1.3.
     n_max: float
-        Maximum expected refractive index. Default is 5.0.
+        Maximum expected refractive index. Default is 8.0.
     min_thickness: float  | None
         User-supplied minimum thickness to constrain search window in quasi-space. Default is None.
     max_thickness: float  | None
@@ -42,7 +42,7 @@ def calculate_physical_constraints(time: np.ndarray,
         - Maximum quasi-space frequency in (s)
         - Time delay between reference and sample main pulse in (s)
     """
-    delta_time, ref_peak_time, sam_peak_time = find_time_delay(time, ref_time_signal, sam_time_signal)
+    delta_time, ref_peak_time, _ = find_time_delay(time, ref_time_signal, sam_time_signal)
     logger.info(f"Measured delay: {EngFormatter('s')(delta_time)}.")
 
     # Time domain geometric constraint: first echo must fit in window
@@ -177,7 +177,7 @@ def compute_search_bounds(
     n_min : float
         Safety-rail minimum refractive index.  Default 1.3.
     n_max : float
-        Safety-rail maximum refractive index.  Default 5.0.
+        Safety-rail maximum refractive index.  Default 8.0.
 
     Returns
     -------

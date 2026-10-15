@@ -67,9 +67,9 @@ def window(
                                          data.interpolated.ref_time_signal,
                                          data.interpolated.sam_time_signal)
     dt = data.interpolated.time[1] - data.interpolated.time[0]
-    roll_samples = int(round(delta_time / dt))
+    roll_samples = round(delta_time / dt)
 
-    # # Calculate Tukey alpha parameter
+    # Calculate Tukey alpha parameter
     # 100% flat region length:
     flat_length = window_end - window_start
     # Total window: rolloff + flat + rolloff

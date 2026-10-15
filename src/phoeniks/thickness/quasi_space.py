@@ -15,7 +15,7 @@ from scipy.signal import butter, find_peaks, get_window, sosfiltfilt
 
 from ..extraction.optimization import OptimizationConfig, optimize_refractive_index
 from ..types import QuasiSpaceDebug, ThicknessResult, THzData
-from ..utils.analytical import compute_initial_nk, get_initial_refractive_index
+from ..utils.analytical import get_initial_refractive_index
 from .bounds import calculate_physical_constraints
 from .trials import recorded
 
@@ -195,7 +195,7 @@ def _detect_fp_peak(quasi_time: np.ndarray,
         return None
 
     threshold = _PEAK_DETECTION_MULTIPLIER * np.median(valid_spectrum)
-    peaks, properties = find_peaks(windowed_spectrum, height=threshold)
+    peaks, _ = find_peaks(windowed_spectrum, height=threshold)
 
     if len(peaks) == 0:
         logger.warning(f"No peaks found above detection threshold ({_PEAK_DETECTION_MULTIPLIER}x median).")
@@ -295,90 +295,8 @@ def _direct_thickness(peak_quasi_time: float,
     return d, n_g_mean
 
 
-# Legacy: equivalent to _direct_thickness(), kept for backwards compatibility
-def _iterative_refinement(peak_quasi_time: float,
-                          omega: np.ndarray,
-                          H: np.ndarray,
-                          freq_start: float,
-                          freq_end: float,
-                          d_initial: float,
-                          d_tolerance: float = 1e-7,
-                          max_iterations: int = 50) -> tuple[float, float]:
-    """Iteratively refine thickness using d <-> n coupling.
-
-    Parameters
-    ----------
-    peak_quasi_time: float
-        Detected FP peak position in quasi-space (s)
-    omega: np.ndarray
-        Circular frequency in (rad/s)
-    H: np.ndarray
-        Complex transfer function
-    freq_start: float
-        Start frequency of high amplitude spectrum in (Hz)
-    freq_end: float
-        End frequency of high amplitude spectrum in (Hz)
-    d_initial: float
-        Starting thickness guess in (m)
-    d_tolerance: float
-        Convergence criterion in (m)
-    max_iterations: int
-        Maximum iteration count
-
-    Returns
-    -------
-    tuple[float, float]
-        - Final thickness in (m)
-        - Mean refractive index from final iteration
-    """
-    # Initial refractive index estimate
-    d = d_initial
-    # The inverse of the peak location in quasi-space is nothing else than the fringe spacing
-    # in frequency domain, also known as free spectral range (fsr)
-    fringe_spacing = 1 / peak_quasi_time
-    frequency = omega / (2 * np.pi)
-    selected_frequency = (frequency > freq_start) & (frequency < freq_end)
-    omega_sel = omega[selected_frequency]
-    domega = omega_sel[1] - omega_sel[0]
-
-    n, k, phase_offset = compute_initial_nk(omega,
-                                            d,
-                                            H,
-                                            n_0=1,
-                                            correct_phase=True,
-                                            correct_phase_range=(freq_start, freq_end))
-    n = n[selected_frequency]
-    logger.debug(f"Initial mean value: {np.mean(n):.3f}, phase offset: {phase_offset} x 2pi.")
-    # Iterative refinement using group index: FSR = c/(2·n_g·d), not c/(2·n·d)
-    n_g = n + omega_sel * np.gradient(n, domega)
-    d = c / (np.mean(n_g) * 2 * fringe_spacing)
-    delta_d = np.inf
-    iterations_done = 0
-    for iterations_done in range(1, max_iterations + 1):
-        if delta_d < d_tolerance:
-            break
-        n, _, _ = compute_initial_nk(omega,
-                                     d,
-                                     H,
-                                     n_0=1,
-                                     correct_phase=True,
-                                     correct_phase_range=(freq_start, freq_end))
-        n = n[selected_frequency]
-        n_g = n + omega_sel * np.gradient(n, domega)
-        d_old = np.copy(d)
-        d = c / (np.mean(n_g) * 2 * fringe_spacing)
-        delta_d = np.abs(d - d_old)
-        logger.debug(f"Iteration {iterations_done}: d = {EngFormatter('m')(d)}, Δd = {EngFormatter('m')(delta_d)}.")
-
-    logger.info(f"Final thickness: {EngFormatter('m')(d)} after {iterations_done} iterations.")
-    logger.info(f"Final mean refractive index: {np.mean(n):.3f}.")
-    return d, np.mean(n)
-
-
 def extract_thickness_quasi_space(
         data: THzData,
-        d_initial: float = 100e-6,
-        d_tolerance: float = 1e-7,
         poly_order: int = 4,
         snr_threshold: float = 3.0,
         n_min: float = 1.3,
@@ -395,10 +313,6 @@ def extract_thickness_quasi_space(
     ----------
     data : THzData
         Data with windowed field populated (needs FFT results).
-    d_initial : float
-        Initial thickness guess in (m). Default 100 µm.
-    d_tolerance : float
-        Convergence tolerance in (m). Default 0.1 µm.
     poly_order : int
         Polynomial order for baseline removal. Default 4.
     snr_threshold : float
@@ -406,7 +320,7 @@ def extract_thickness_quasi_space(
     n_min : float
         Minimum expected refractive index. Default 1.3.
     n_max : float
-        Maximum expected refractive index. Default 5.0.
+        Maximum expected refractive index. Default 8.0.
     min_thickness : float | None
         User constraint on minimum thickness in (m).
     max_thickness : float | None
@@ -494,7 +408,7 @@ def extract_thickness_quasi_space(
                                                        debug=debug))
 
     # Step 8: Direct thickness from FSR and group delay
-    d_final, n_g_mean = _direct_thickness(peak_quasi,
+    d_final, _ = _direct_thickness(peak_quasi,
                                           omega,
                                           H,
                                           freq_start,
@@ -684,7 +598,8 @@ def qs_scheller(data: THzData,
             freq = data_d.windowed.frequency
             fmask = (freq >= f_lo) & (freq <= f_hi)
             y_obs = getattr(data_d.optimized, observable)
-            return _qs_fp_peak(y_obs[fmask], freq[fmask], d_val, n_guess, qs_pad)
+            peak = _qs_fp_peak(y_obs[fmask], freq[fmask], d_val, n_guess, qs_pad)
+            return peak if np.isfinite(peak) else 1e10
         except Exception:
             return 1e10
 

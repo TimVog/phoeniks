@@ -80,7 +80,7 @@ def tv_pathbuilder(
     n_min : float
         Minimum expected refractive index. Default 1.3.
     n_max : float
-        Maximum expected refractive index. Default 5.0.
+        Maximum expected refractive index. Default 8.0.
     search_range : float
         Fractional search range around d_guess. COBYLA searches d_guess * (1 +- search_range).
         Default 0.10 (+-10%).
@@ -598,7 +598,7 @@ def _goumarre_extract_nk(omega: np.ndarray,
     # Unwrap phase across the full spectrum BEFORE the loop
     phase_unwrapped = np.unwrap(np.angle(H_meas))
 
-    for i, (w, H, phase_i) in enumerate(zip(omega, H_meas, phase_unwrapped)):
+    for i, (w, H, phase_i) in enumerate(zip(omega, H_meas, phase_unwrapped, strict=True)):
         n[i], k[i] = _goumarre_extract_nk_single(w, H, d, n_min, n_max, phase_i)
     return n, k
 

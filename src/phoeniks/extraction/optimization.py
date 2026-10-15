@@ -415,25 +415,25 @@ def _optimize_nk_loop(
                 stops[stop] += 1
                 result = SimpleNamespace(x=np.array([np.nan, np.nan]))
         else:
-            def objective(x):
+            # This frequency's values bound as defaults, so each closure keeps its own
+            def objective(x, omega_i=omega_i, H_meas_i=H_measured[idx]):
                 if d is None:
                     H_model_i = transfer_function(omega_i, x[0], x[1])
                 else:
                     H_model_i = transfer_function(omega_i, x[0], x[1], d)
-                return error_func(H_measured[idx], H_model_i)
+                return error_func(H_meas_i, H_model_i)
 
             jac = None
             if have_grad and config.optimizer in ("TNC", "L-BFGS-B"):
-                grad_func = ERROR_GRADIENTS[config.error_function]
-
-                def jac(x):
+                def jac(x, omega_i=omega_i, H_meas_i=H_measured[idx],
+                        grad_func=ERROR_GRADIENTS[config.error_function]):
                     if d is None:
                         H_i = transfer_function(omega_i, x[0], x[1])
                         dH_i = transfer_function_dn(omega_i, x[0], x[1])
                     else:
                         H_i = transfer_function(omega_i, x[0], x[1], d)
                         dH_i = transfer_function_dn(omega_i, x[0], x[1], d)
-                    return grad_func(H_measured[idx], H_i, dH_i)
+                    return grad_func(H_meas_i, H_i, dH_i)
 
             result = _run_inner_optimizer(objective, n_i, k_i, config, jac=jac)
             # A minimizer that did not converge hands back where it stopped, often the start

@@ -667,10 +667,10 @@ def analyze_echoes(
     pulse_width = measure_pulse_width(time, ref)
     logger.info(f"Measured pulse width:\t{EngFormatter('s')(pulse_width)}.")
 
-    delta_time, ref_peak_time, sam_peak_time = find_time_delay(time, ref, sam)
+    delta_time, _, sam_peak_time = find_time_delay(time, ref, sam)
     # Override sam_peak_time with Hilbert-envelope peak (sub-sample, parabolic).
     # find_time_delay returns argmax(|signal|) which sits at the strongest signed
-    # lobe of a single-cycle pulse — offset from the envelope peak by ~quarter
+    # lobe of a single-cycle pulse, offset from the envelope peak by ~quarter
     # carrier period (~0.15 ps for ~1.7 THz centroid). This mismatch makes
     # τ_echo = echo_times[k] - sam_peak_time (echoes use envelope peaks)
     # apples-to-oranges and biases the echo-derived n,d. Surfaced on a high-index sample.

@@ -86,7 +86,7 @@ class OEFitter:
         def residual(p):
             return np.mean((_oe_function(omega_scaled, *p) - data) ** 2)
 
-        de_bounds = list(zip(bounds_lo, bounds_hi))
+        de_bounds = list(zip(bounds_lo, bounds_hi, strict=True))
         result = differential_evolution(residual, bounds=de_bounds,
                                         tol=1e-6, maxiter=500, seed=42)
         params = result.x
@@ -170,7 +170,7 @@ def oe_thickness(data: THzData,
     n_min: float
         Minimum expected refractive index. Default 1.3.
     n_max: float
-        Maximum expected refractive index. Default 5.0.
+        Maximum expected refractive index. Default 8.0.
     search_range: float
         Fractional search range around d_guess. COBYLA searches d_guess * (1 +- search_range).
         Default 0.10 (+-10%).
