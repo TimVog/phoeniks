@@ -14,16 +14,17 @@ from pathlib import Path
 import readings as readings_module
 import serialize
 from pipeline import (
-    LOCAL,
     config_from,
     estimate_thickness,
     extraction_stage,
     main_pulse,
     pulse_index,
-    refine_thickness,
+    refine_side_by_side,
     signal_stage,
     window_override,
 )
+
+from phoeniks.thickness import LOCAL_ALGORITHMS
 
 
 def preprocess_result(data, params: dict) -> dict:
@@ -252,7 +253,7 @@ def refine_result(traces: tuple, params: dict, data=None, report=None) -> dict:
         seed = seed_mm * 1e-3
     typed = params.get("n_guess")
     n_guess = typed if typed else pulse_index(data, cfg, seed)
-    algorithms = [name for name in LOCAL if name in params.get("thickness_algorithms", [])]
+    algorithms = [name for name in LOCAL_ALGORITHMS if name in params.get("thickness_algorithms", [])]
     voting = bool(params.get("quasi_space_in_median"))
     if not algorithms and not voting:
         raise ValueError("nothing in the median: tick a local algorithm or quasi-space, "
@@ -268,14 +269,9 @@ def refine_result(traces: tuple, params: dict, data=None, report=None) -> dict:
     if voting:
         qs_mm = params.get("spectrum_mm")
         votes = {"quasi_space": qs_mm * 1e-3 if qs_mm else None}
-    out = refine_thickness(data, cfg, seed, algorithms, n_guess,
-                           (params.get("echo_n_min", 1.3), params.get("echo_n_max", 8.0)),
-                           report=each, votes=votes)
-    found = [v["name"] for v in out["values"] if v["d_m"] is not None]
-    # The seed is named only when a local algorithm started from it
-    seeded = "" if not algorithms else ", seeded by " + {
-        "spectrum": "quasi_space", "echo": "analyze_echoes"}.get(source, "entered value")
-    chain = (f"median of {', '.join(found)}{seeded}" if len(found) > 1
-             else f"{found[0]}{seeded}" if found else None)
+    seeded_by = {"spectrum": "quasi_space", "echo": "analyze_echoes"}.get(source, "entered value")
+    out = refine_side_by_side(data, cfg, seed, algorithms, n_guess,
+                              (params.get("echo_n_min", 1.3), params.get("echo_n_max", 8.0)),
+                              seeded_by, report=each, votes=votes)
     return out | {"seed_m": seed, "n_guess": n_guess,
-                  "n_guess_origin": "entered" if typed else "pulse delay", "chain": chain}
+                  "n_guess_origin": "entered" if typed else "pulse delay"}

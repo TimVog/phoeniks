@@ -271,7 +271,7 @@ only through three gates:
 2. **Inside the search range.** The search range follows from the echo index range of the
    main-pulse step. A peak within 2 % of either end implies an index at the bound, which
    usually means the true peak lies outside.
-3. **Clear of competitors.** The peak stands at least 3 times above any other peak further than
+3. **Clear of competitors.** The peak is at least twice as high as any other peak further than
    ±15 % from it. Peaks closer than that are its own sidelobes and do not count.
 
 The third gate fails when the spectrum offers two comparable answers. That happens with weak
@@ -314,7 +314,7 @@ shows its answer as it lands.
 | tv_dorney | total variation of \(n\) and \(k\) ([total variation](../theory/model.md#total-variation)) | ± 40 % |
 | tv_goumarre | total variation of \(n\) and \(k\), with \(n\) and \(k\) from Goumarre's non-iterative extraction (infinite echo series, optically thick sample, moderate index) | ± 40 % |
 | tv_pathbuilder | total variation, with \(n\) and \(k\) from the model with the found echoes | ± 20 % |
-| qs_scheller | the Fabry-Pérot peak left in the quasi-space of \(n\), over 0.2 to 2.0 THz within the detected band ([qs_scheller](../theory/model.md#qs-scheller)) | ± 20 % |
+| qs_scheller | the Fabry-Pérot peak left in the quasi-space of \(n\) ([qs_scheller](../theory/model.md#qs-scheller)) | ± 20 % |
 
 oe, tv_pathbuilder and qs_scheller search the seed ± \(s\). For oe and tv_pathbuilder the range
 is cut further to the thicknesses the index range allows. tv_dorney and tv_goumarre search
@@ -323,9 +323,8 @@ ended. A result within 5 % of the edge of its span, \(|d/d_\text{seed} - 1| \ge 
 as failed, and so does one that raised an error or returned no minimum. A search that runs into
 its wall has not found a minimum, and its value says nothing about the thickness.
 
-All local algorithms work on the usable band from [step 5](#window), qs_scheller cuts it
-further to 0.2 to 2.0 THz. Which method suits which sample is summed up under
-[thickness methods](../theory/model.md#thickness-methods).
+All local algorithms work on the usable band from [step 5](#window). Which method suits which
+sample is summed up under [thickness methods](../theory/model.md#thickness-methods).
 
 **qs_scheller's index \(n\)** only places a ±10 % window around the expected round trip delay
 \(2nd/c\). It defaults to \(1 + c\,\Delta t/d_\text{seed}\) from the main pulse delay
