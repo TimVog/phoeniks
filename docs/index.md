@@ -3,9 +3,9 @@
 Refractive index and thickness extraction for THz time-domain spectroscopy.
 
 The name stands for **P**ULS **h**ands-**o**n **o**ptimized **e**xtraction **o**f
-**n**-**i**·**k**'s. phoeniks was originally developed at the Photonics and Ultrafast Laser
-Science group (PULS) at Ruhr University Bochum, Germany. This version is a complete rewrite of
-the first release from 2023.
+**n**-**i**·**k**'s. I developed the first version during my PhD in the Photonics and Ultrafast
+Laser Science group (PULS) at Ruhr University Bochum, Germany, and released it in 2023. This
+version is a complete rewrite.
 
 phoeniks takes a reference trace and a sample trace, builds the transfer function of the
 sample geometry, and solves for the complex refractive index frequency by frequency. It
