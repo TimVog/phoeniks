@@ -143,7 +143,7 @@ def oe_thickness(data: THzData,
                  tolerance: float = 1e-7,
                  n_min: float = 1.3,
                  n_max: float = 8.0,
-                 search_range: float = 0.10,
+                 search_range: float = 0.20,
                  fit_k: bool = True,
                  freq_start: float | None = None,
                  freq_end: float | None = None,
@@ -173,7 +173,7 @@ def oe_thickness(data: THzData,
         Maximum expected refractive index. Default 8.0.
     search_range: float
         Fractional search range around d_guess. COBYLA searches d_guess * (1 +- search_range).
-        Default 0.10 (+-10%).
+        Default 0.20 (+-20%).
     fit_k: bool
         If the imaginary refractive index should also be evaluated for RMSE.
         Set to False if material contains absorption peak in evaluated frequency range. Default is True.

@@ -150,7 +150,7 @@ def _apply_physical_window(quasi_time: np.ndarray,
 
 def _detect_fp_peak(quasi_time: np.ndarray,
                     windowed_spectrum: np.ndarray,
-                    snr_threshold: float = 3.0,
+                    snr_threshold: float = 2.0,
                     neighbor_exclusion: float = 0.15,
                     boundary_margin: float = 0.02) -> float | None:
     """Detect the primary Fabry-Perot peak with SNR validation.
@@ -298,7 +298,7 @@ def _direct_thickness(peak_quasi_time: float,
 def extract_thickness_quasi_space(
         data: THzData,
         poly_order: int = 4,
-        snr_threshold: float = 3.0,
+        snr_threshold: float = 2.0,
         n_min: float = 1.3,
         n_max: float = 8.0,
         min_thickness: float | None = None,
@@ -316,7 +316,7 @@ def extract_thickness_quasi_space(
     poly_order : int
         Polynomial order for baseline removal. Default 4.
     snr_threshold : float
-        Minimum SNR for peak detection. Default 3.0.
+        Minimum ratio of the Fabry-Perot peak to the strongest competing peak. Default 2.0.
     n_min : float
         Minimum expected refractive index. Default 1.3.
     n_max : float
@@ -481,10 +481,10 @@ def qs_scheller(data: THzData,
                 d_guess: float,
                 n_guess: float,
                 observable: str = "n",
-                freq_range: tuple[float, float] = (0.2e12, 2.0e12),
+                freq_range: tuple[float, float] | None = None,
                 n_min: float = 1.3,
                 n_max: float = 8.0,
-                search_range: float = 0.30,
+                search_range: float = 0.20,
                 qs_pad: int = 2 ** 16,
                 rhobeg_frac: float = 0.02,
                 tolerance: float = 1e-7,
@@ -522,16 +522,16 @@ def qs_scheller(data: THzData,
         Material parameter transformed into quasi-space: "n" (refractive index, default),
         "k" (extinction coefficient) or "alpha" (absorption coefficient). Scheller
         recommends the refractive index as it is less sensitive to amplitude fluctuations.
-    freq_range: tuple[float, float]
-        Evaluation band in (Hz). Intersected with the detected usable band
-        (data.windowed.freq_range). Default (0.2, 2.0) THz.
+    freq_range: tuple[float, float] | None
+        Evaluation band in (Hz), intersected with the detected usable band
+        (data.windowed.freq_range). Default None uses the detected band.
     n_min: float
         Minimum expected refractive index (n optimization bound). Default 1.3.
     n_max: float
         Maximum expected refractive index (n optimization bound). Default 8.0.
     search_range: float
         Fractional search range around d_guess. COBYLA searches d_guess * (1 +- search_range).
-        Default 0.30 (+-30%). An optimum landing on the interval edge is treated as a failure.
+        Default 0.20 (+-20%). An optimum landing on the interval edge is treated as a failure.
     qs_pad: int
         Zero-padded length of the quasi-space rFFT. Default 2**16.
     rhobeg_frac: float
@@ -566,9 +566,9 @@ def qs_scheller(data: THzData,
         raise ValueError(f"observable must be one of {valid_observables}, got {observable!r}.")
 
     # Restrict evaluation band to the intersection with the detected usable band
-    f_start_det, f_stop_det = data.windowed.freq_range
-    f_lo = max(f_start_det, freq_range[0])
-    f_hi = min(f_stop_det, freq_range[1])
+    f_lo, f_hi = data.windowed.freq_range
+    if freq_range is not None:
+        f_lo, f_hi = max(f_lo, freq_range[0]), min(f_hi, freq_range[1])
     data_sch = replace(data, windowed=replace(data.windowed, freq_range=(f_lo, f_hi)))
 
     if config is None:

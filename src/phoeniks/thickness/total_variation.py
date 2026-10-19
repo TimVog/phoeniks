@@ -58,7 +58,7 @@ def tv_pathbuilder(
     tolerance: float = 1e-7,
     n_min: float = 1.3,
     n_max: float = 8.0,
-    search_range: float = 0.10,
+    search_range: float = 0.20,
     freq_start: float | None = None,
     freq_end: float | None = None,
     config: OptimizationConfig | None = None,
@@ -83,7 +83,7 @@ def tv_pathbuilder(
         Maximum expected refractive index. Default 8.0.
     search_range : float
         Fractional search range around d_guess. COBYLA searches d_guess * (1 +- search_range).
-        Default 0.10 (+-10%).
+        Default 0.20 (+-20%).
     freq_start : float | None
         Start frequency for TV evaluation in (Hz). Default None uses data.windowed.freq_range.
     freq_end : float | None

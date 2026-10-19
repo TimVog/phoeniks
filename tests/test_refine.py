@@ -1,0 +1,80 @@
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from phoeniks import analyze_echoes, calculate_fft, cut_time, interpolate, load, window
+from phoeniks.io.text import read
+from phoeniks.thickness import median_thickness, refine_single, refine_thickness
+from phoeniks.thickness import refine as refine_module
+from phoeniks.types import ThicknessResult
+
+EXAMPLE = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
+
+
+@pytest.fixture(scope="module")
+def coc():
+    ref = read(EXAMPLE / "reference.csv").trace()
+    sam = read(EXAMPLE / "sample.csv").trace()
+    data = analyze_echoes(interpolate(cut_time(load(*ref, *sam))))
+    return calculate_fft(window(data))
+
+
+def _returning(d):
+    """A stand-in local algorithm that ends at d."""
+    def run(data, *args):
+        return replace(data, thickness=ThicknessResult(value=d, method="stand-in", trials=[(d, 1.0)]))
+    return run
+
+
+def test_the_median_of_the_local_algorithms_seeded_by_quasi_space(coc):
+    result = refine_thickness(coc, algorithms=["oe", "tv_pathbuilder"]).thickness
+    assert result.value == pytest.approx(1517.7e-6, rel=0.005)
+    assert result.method == "median of oe, tv_pathbuilder, seeded by quasi_space"
+    assert list(result.members) == ["oe", "tv_pathbuilder"]
+    assert all(member.trials for member in result.members.values())
+
+
+def test_quasi_space_alone_needs_no_seed(coc):
+    result = refine_thickness(coc, seed=-1.0, algorithms=["quasi_space"]).thickness
+    assert result.method == "quasi_space", "nothing started from the seed, so it is not named"
+    assert result.value == result.members["quasi_space"].value
+
+
+def test_quasi_space_options_reach_quasi_space(coc):
+    strict = refine_thickness(coc, seed=1e-3, algorithms=["quasi_space"],
+                              quasi_space_options={"snr_threshold": 1e9}).thickness
+    assert np.isnan(strict.value) and strict.members["quasi_space"].reason == "no value found"
+
+
+def test_a_result_at_the_edge_of_its_reach_counts_as_failed(coc, monkeypatch):
+    monkeypatch.setitem(refine_module._RUN, "oe", _returning(1.19e-3))
+    result = refine_single(coc, "oe", 1e-3)
+    assert np.isnan(result.value)
+    assert result.reason == "ended at the edge of its range, 1.1900 mm"
+    assert result.trials == [(1.19e-3, 1.0)], "the path it took is kept"
+
+
+def test_an_algorithm_that_raises_returns_no_value_and_says_why(coc, monkeypatch):
+    def broken(*args):
+        raise RuntimeError("phase unwrapping gave NaN")
+    monkeypatch.setitem(refine_module._RUN, "tv_goumarre", broken)
+    result = refine_single(coc, "tv_goumarre", 1e-3)
+    assert np.isnan(result.value) and result.reason == "phase unwrapping gave NaN"
+
+
+def test_the_median_takes_only_the_members_with_a_value():
+    members = {"quasi_space": ThicknessResult(value=1.0e-3, method="quasi_space"),
+               "oe": ThicknessResult(value=1.2e-3, method="oe"),
+               "tv_goumarre": ThicknessResult(value=np.nan, method="tv_goumarre")}
+    result = median_thickness(members, "entered value")
+    assert result.value == pytest.approx(1.1e-3)
+    assert result.method == "median of quasi_space, oe, seeded by entered value"
+    assert np.isnan(median_thickness({"oe": members["tv_goumarre"]}).value)
+
+
+def test_an_echo_seed_without_an_echo_is_refused(coc):
+    no_echo = replace(coc, echoes=replace(coc.echoes, d=None))
+    with pytest.raises(ValueError, match="no echo to time"):
+        refine_thickness(no_echo, seed="echoes", algorithms=["oe"])

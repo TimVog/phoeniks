@@ -106,11 +106,18 @@ class ThicknessResult:
         how it got there. None for a thickness that was not searched.
     debug : QuasiSpaceDebug | None
         The quasi-space spectrum and the peak found in it, from quasi_space. None otherwise.
+    reason : str
+        Why there is no value, for value nan from refine_single. Empty otherwise.
+    members : dict[str, ThicknessResult] | None
+        For a median from refine_thickness, the result of each method in it, by name, those
+        without a value included. None otherwise.
     """
     value: float
     method: str
     trials: list[tuple[float, float]] | None = None
     debug: QuasiSpaceDebug | None = None
+    reason: str = ""
+    members: dict[str, "ThicknessResult"] | None = None
 
 @dataclass
 class EchoAnalysisDebug:
