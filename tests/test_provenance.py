@@ -37,6 +37,16 @@ def test_an_install_reads_the_build_and_never_calls_git(monkeypatch):
     assert p["summary"] == "phoeniks 2026.9.30 (1a2b3c4)"
 
 
+def test_a_frozen_program_built_inside_a_checkout_never_calls_git(monkeypatch):
+    """git from a windowed program flashes a console window on Windows, and a checkout
+    around the executable says nothing about the code inside it."""
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setitem(sys.modules, "phoeniks._version",
+                        types.SimpleNamespace(__version__="2026.9.30", __commit__="1a2b3c4"))
+    monkeypatch.setattr(prov, "_git", lambda *a: pytest.fail("a frozen program must not call git"))
+    assert prov.provenance()["summary"] == "phoeniks 2026.9.30 (1a2b3c4)"
+
+
 def test_a_dirty_build_says_so(monkeypatch):
     _installed(monkeypatch, types.SimpleNamespace(__version__="2026.9.30.post0+dirty",
                                                   __commit__="1a2b3c4"))

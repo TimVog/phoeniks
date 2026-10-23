@@ -16,6 +16,7 @@ The version is a UTC release date such as 2026.9.30. Commits after a release rea
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 from platform import python_version
 from typing import Any
@@ -27,14 +28,20 @@ _REPO_ROOT = _PACKAGE_DIR.parent.parent  # the checkout root, if this is one
 def _git(*args: str) -> str | None:
     """Run git in the checkout root, None if git is missing or fails."""
     try:
+        # Without a window: on Windows a console program started from a windowed one would
+        # flash a console window
         result = subprocess.run(["git", "-C", str(_REPO_ROOT), *args],
-                                capture_output=True, text=True, timeout=5)
+                                capture_output=True, text=True, timeout=5,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError):
         return None
     return result.stdout.strip() if result.returncode == 0 else None
 
 
 def _in_checkout() -> bool:
+    # A frozen executable is never a checkout, even when it was built inside one
+    if getattr(sys, "frozen", False):
+        return False
     toplevel = _git("rev-parse", "--show-toplevel")
     return toplevel is not None and Path(toplevel).resolve() == _REPO_ROOT
 
