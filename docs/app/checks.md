@@ -1,9 +1,5 @@
 # Checks
 
-!!! danger "TODO: draft, to be rewritten"
-
-    Written as a first draft so the GUI's links have a destination. The wording is to be rewritten before publishing.
-
 The checks help to judge whether the settings make physical sense, and point out settings that
 are likely wrong so they can be fixed. Below they are grouped by the step that makes them,
 each with its thresholds. Some readings are values without a verdict. They appear in their

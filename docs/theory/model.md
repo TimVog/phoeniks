@@ -1,9 +1,5 @@
 # The model behind the numbers
 
-!!! danger "TODO: draft, to be rewritten"
-
-    Written as a first draft so the GUI's links have a destination. The wording is to be rewritten before publishing.
-
 This page collects the physics phoeniks uses, one short section per idea, so that a link from
 the GUI lands on the part you asked about. Each section stands on its own.
 

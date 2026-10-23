@@ -1,10 +1,5 @@
 # PathBuilder: modeling the transfer function
 
-!!! danger "TODO: draft, to be rewritten"
-
-    Rewritten from the placeholder after the first review. The wording is to be checked before
-    publishing.
-
 ## The transfer function as a sum over paths
 
 For a single slab the transfer function has a closed form, the

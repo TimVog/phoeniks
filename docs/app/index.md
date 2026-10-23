@@ -1,9 +1,5 @@
 # Using the GUI
 
-!!! danger "TODO: draft, to be rewritten"
-
-    Written as a first draft so the GUI's links have a destination. The wording is to be rewritten before publishing.
-
 The graphical user interface (GUI) is a desktop program for phoeniks. It takes one reference
 and one sample trace through the same pipeline the library runs, one step at a time, and shows
 at every step what the data says about itself.

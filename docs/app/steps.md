@@ -1,9 +1,5 @@
 # The steps
 
-!!! danger "TODO: draft, to be rewritten"
-
-    Written as a first draft so the GUI's links have a destination. The wording is to be rewritten before publishing.
-
 Each section below belongs to one step in the GUI's step column at the top left. A step runs when it is opened,
 and changing one of its fields clears every step after it.
 
