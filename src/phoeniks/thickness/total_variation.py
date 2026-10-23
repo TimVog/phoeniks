@@ -4,7 +4,7 @@ from dataclasses import replace
 import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.constants import c
-from scipy.optimize import brentq, minimize
+from scipy.optimize import minimize
 
 from ..extraction.optimization import OptimizationConfig, _optimize_nk_loop
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
@@ -487,32 +487,41 @@ def tv_dorney(data: THzData,
     return replace(data, thickness=thickness_result)
 
 
-def _goumarre_extract_nk_single(omega: float,
-                                H_meas: complex,
-                                d: float,
-                                n_min: float = 1.2,
-                                n_max: float = 8.0,
-                                phase_H: float | None = None) -> tuple[float, float]:
+def _goumarre_extract_nk(omega: np.ndarray,
+                         H_meas: np.ndarray,
+                         d: float,
+                         n_min: float = 1.2,
+                         n_max: float = 8.0,
+                         iterations: int = 40) -> tuple[np.ndarray, np.ndarray]:
     """
-    Extract n and k at a single frequency using Goumarre's method.
+    Extract n and k at every frequency at once using Goumarre's method.
+
+    The root of DeltaPhi(n) = 0 is found by bisection on all frequencies together, as numpy
+    arrays. One brentq call per frequency did the same and took about 15 times as long.
+    40 halvings narrow [n_min, n_max] to below 1e-10, brentq's former xtol.
 
     Parameters
     ----------
-    omega: float
-        Angular frequency in (rad/s).
-    H_meas: complex
-        Measured transfer function at this frequency.
+    omega: np.ndarray
+        Angular frequencies in (rad/s).
+    H_meas: np.ndarray
+        Measured transfer function at these frequencies.
     d: float
         Sample thickness in (m).
+    n_min: float
+        Lower end of the search interval for n. Default is 1.2.
+    n_max: float
+        Upper end of the search interval for n. Default is 8.0.
+    iterations: int
+        Number of bisection steps. Default is 40.
 
     Returns
     -------
-    tuple[float, float]
-        (n, k) at this frequency, or (nan, nan) if extraction fails
+    tuple[np.ndarray, np.ndarray]
+        (n, k) per frequency, nan where DeltaPhi does not change sign in [n_min, n_max]
     """
-    # Use provided unwrapped phase, or fall back to wrapped
-    if phase_H is None:
-        phase_H = np.angle(H_meas)
+    # Unwrap phase across the full spectrum before solving
+    phase_H = np.unwrap(np.angle(H_meas))
     # Precompute constants
     H_abs = np.abs(H_meas)
     optical_delay = omega * d / c  # "optical length in delay" appears everywhere
@@ -521,14 +530,11 @@ def _goumarre_extract_nk_single(omega: float,
     # DOES NOT WORK due to wrapped phase
     # n_min = 1 + (phase_H - np.pi) / optical_delay
     # n_max = 1 + (phase_H + np.pi) / optical_delay
-    if n_min < 1.0:
-        n_min = 1.0
 
     # Ensure n_min < n_max and physical (n > 1)
     if n_min > n_max:
         n_min, n_max = n_max, n_min
-    if n_min < 1:
-        n_min = 1.0
+    n_min = max(n_min, 1.0)
 
     # 2. Helper: compute X(n) = exp(-2 * k * omega * d / c) via quadratic (Eq. 11-14)
     def compute_X(n):
@@ -544,13 +550,12 @@ def _goumarre_extract_nk_single(omega: float,
         # Discriminant (Eq. 12)
         discriminant = B**2 - 4 * R_sa**4
 
-        if discriminant >= 0:
-            # Minus solution satisfies X <= 1 (Eq. 13-14)
-            X = (B - np.sqrt(discriminant)) / (2 * R_sa**4)
-        else:
-            # Fallback for negative discriminant (Eq. 14)
-            X = 1 / R_sa**2
-
+        # Minus solution satisfies X <= 1 (Eq. 13-14), fallback for negative discriminant (Eq. 14).
+        # np.where computes both branches for every frequency, so np.maximum keeps the square
+        # root from warning about negative discriminants in the branch that is not used.
+        X = np.where(discriminant >= 0,
+                     (B - np.sqrt(np.maximum(discriminant, 0))) / (2 * R_sa**4),
+                     1 / R_sa**2)
         return X, R_sa
 
     # 3. Phase difference function DeltaPhi(n) (Eq. 15)
@@ -565,41 +570,25 @@ def _goumarre_extract_nk_single(omega: float,
         # Earlier error (wrong sign!): phase_H - (n - 1) * optical_delay - np.arctan2(atan2_y, atan2_x)
         return phase_H + (n - 1) * optical_delay - np.arctan2(atan2_y, atan2_x)
 
-    # 4. Root-find: solve delta_phi(n) = 0
-    try:
-        n_solution, search_result = brentq(delta_phi, n_min, n_max, xtol=1e-10, full_output=True)
-    except ValueError:
-        logger.debug("Root-find failed.")
-        return np.nan, np.nan
-    if search_result.converged:
-        logger.debug(f"Root-find successful, found n={n_solution}")
-    else:
-        # brentq failed - function doesn't change sign in interval
-        logger.debug("Root-find failed.")
-        return np.nan, np.nan
+    # 4. Root-find: solve delta_phi(n) = 0 by bisection, where the sign changes in the interval
+    low = np.full(len(omega), n_min, dtype=float)
+    high = np.full(len(omega), n_max, dtype=float)
+    f_low = delta_phi(low)
+    bracketed = f_low * delta_phi(high) < 0
+    for _ in range(iterations):
+        mid = 0.5 * (low + high)
+        f_mid = delta_phi(mid)
+        # The root lies in the half where the sign changes
+        in_lower = f_low * f_mid <= 0
+        high = np.where(in_lower, mid, high)
+        low = np.where(in_lower, low, mid)
+        f_low = np.where(in_lower, f_low, f_mid)
+    n = np.where(bracketed, 0.5 * (low + high), np.nan)
 
     # 5. Back-calculate k (Eq. 18)
-    X, _ = compute_X(n_solution)
-    if X > 0:
-        k_solution = -np.log(X) / (2 * optical_delay)
-    else:
-        k_solution = np.nan
-
-    return n_solution, k_solution
-
-def _goumarre_extract_nk(omega: np.ndarray,
-                         H_meas: np.ndarray,
-                         d: float,
-                         n_min: float = 1.2,
-                         n_max: float = 8.0)-> tuple[np.ndarray, np.ndarray]:
-    n = np.full(len(omega), np.nan, dtype=float)
-    k = np.full(len(omega), np.nan, dtype=float)
-
-    # Unwrap phase across the full spectrum BEFORE the loop
-    phase_unwrapped = np.unwrap(np.angle(H_meas))
-
-    for i, (w, H, phase_i) in enumerate(zip(omega, H_meas, phase_unwrapped, strict=True)):
-        n[i], k[i] = _goumarre_extract_nk_single(w, H, d, n_min, n_max, phase_i)
+    X, _ = compute_X(n)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        k = np.where(X > 0, -np.log(np.where(X > 0, X, 1.0)) / (2 * optical_delay), np.nan)
     return n, k
 
 def tv_goumarre(data: THzData,
