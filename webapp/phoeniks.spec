@@ -44,7 +44,28 @@
 # current Windows and otherwise installs from Microsoft. That is a runtime dependency
 # of the machine, not something that can be bundled here.
 
+import subprocess
 import sys
+from pathlib import Path
+
+# The program reads its version and commit from phoeniks/_version.py, which only
+# "pip install -e ." writes. A git pull since then leaves it naming an older commit, and every
+# result the program saves would say so. Built only from the commit it names, and from
+# committed library code.
+import phoeniks._version as baked
+
+repo = Path(SPECPATH).parent
+head = subprocess.run(["git", "-C", str(repo), "rev-parse", "--short", "HEAD"],
+                      capture_output=True, text=True).stdout.strip()
+changed = subprocess.run(["git", "-C", str(repo), "status", "--porcelain",
+                          "--untracked-files=no", "--", "src/phoeniks"],
+                         capture_output=True, text=True).stdout.strip()
+if baked.__commit__ != head:
+    raise SystemExit(f"phoeniks/_version.py names {baked.__commit__}, the checkout is at {head}. "
+                     "Run 'pip install -e . --no-deps' in the repository first.")
+if changed:
+    raise SystemExit("src/phoeniks has uncommitted changes, which the version would not "
+                     "show. Commit them, then run 'pip install -e . --no-deps'.")
 
 datas = [
     ("static", "static"),
