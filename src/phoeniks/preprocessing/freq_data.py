@@ -64,17 +64,27 @@ def _ref_spectrum_fwhm(frequency: np.ndarray, ref_spectrum: np.ndarray
     return frequency[right] - frequency[left], frequency[left], frequency[right]
 
 
+def _noise_mask(frequency: np.ndarray, noise_start: float | None) -> np.ndarray:
+    """The frequencies the noise floor is read from: noise_start up to the top of the spectrum,
+    or its upper half when noise_start is None."""
+    if noise_start is None:
+        noise_start = frequency[-1] / 2
+    if not 0 < noise_start < frequency[-1]:
+        raise ValueError(f"noise_start {EngFormatter('Hz')(noise_start)} must lie inside the "
+                         f"spectrum, which ends at {EngFormatter('Hz')(frequency[-1])}.")
+    return frequency >= noise_start
+
+
 def _detect_snr_band(frequency: np.ndarray, ref_spectrum: np.ndarray,
-                     sam_spectrum: np.ndarray, snr_min: float = 3.0
+                     sam_spectrum: np.ndarray, snr_min: float = 3.0,
+                     noise_start: float | None = None
                      ) -> tuple[float | None, float | None]:
     """SNR-based bandwidth: |S_sam| > snr_min * noise floor.
 
-    Noise floor = max(|S_ref|) in [f_max/2, f_max]. This upper half of the
-    spectrum is guaranteed to be well above the Nyquist limit of any THz-TDS
-    system, so it contains only instrument noise.
+    Noise floor = max(|S_ref|) from noise_start to f_max, by default the upper half
+    [f_max/2, f_max]. That band must hold no signal, only instrument noise.
     """
-    f_max = frequency[-1]
-    noise_mask = frequency >= f_max / 2
+    noise_mask = _noise_mask(frequency, noise_start)
     noise_floor = np.max(np.abs(ref_spectrum[noise_mask]))
     condition = np.abs(sam_spectrum) > snr_min * noise_floor
     return _largest_contiguous(condition, frequency)
@@ -85,6 +95,7 @@ def _detect_gd_smoothness(frequency: np.ndarray,
                           ref_spectrum: np.ndarray,
                           delta_time: float,
                           snr_min: float = 3.0,
+                          noise_start: float | None = None,
                           ) -> tuple[float | None, float | None]:
     """GD-smoothness bandwidth: local STD of group delay in adaptive window.
 
@@ -94,7 +105,7 @@ def _detect_gd_smoothness(frequency: np.ndarray,
     from two calibration regions:
 
       - Signal calibration: FWHM of |S_ref| → guaranteed good signal
-      - Noise calibration:  [f_max/2, f_max]  → guaranteed noise
+      - Noise calibration:  [noise_start, f_max], by default [f_max/2, f_max]
 
     Threshold = geometric mean: sqrt(STD_signal * STD_noise).
     No arbitrary weighting — on a log scale this is exactly the midpoint.
@@ -134,12 +145,11 @@ def _detect_gd_smoothness(frequency: np.ndarray,
         hi = min(n, i + half_w + 1)
         local_std[i] = np.std(group_delay[lo:hi])
 
-    # Calibration: signal (FWHM) and noise ([f_max/2, f_max])
+    # Calibration: signal (FWHM) and noise ([noise_start, f_max])
     fwhm_mask = (frequency >= fwhm_left) & (frequency <= fwhm_right)
     std_signal = np.median(local_std[fwhm_mask])
 
-    f_max = frequency[-1]
-    noise_mask = frequency >= f_max / 2
+    noise_mask = _noise_mask(frequency, noise_start)
     std_noise = np.median(local_std[noise_mask])
 
     threshold = np.sqrt(std_signal * std_noise)
@@ -155,11 +165,12 @@ def _detect_frequency_band(
     transfer_function: np.ndarray,
     delta_time: float,
     snr_min: float = 3.0,
+    noise_start: float | None = None,
 ) -> tuple[float, float]:
     """Detect usable frequency band via intersection of two criteria.
 
     A) GD smoothness — local STD of group delay must stay below a threshold
-       calibrated from the signal (FWHM) and noise ([f_max/2, f_max]) regions.
+       calibrated from the signal (FWHM) and noise ([noise_start, f_max]) regions.
     B) SNR floor — sample amplitude must exceed snr_min * noise floor.
 
     The intersection A ∩ B is used. If it is narrower than the ref spectrum
@@ -182,6 +193,9 @@ def _detect_frequency_band(
     snr_min : float
         Minimum SNR factor (default 3). Used for both the SNR floor
         threshold and the GD window upper cap (FWHM / snr_min).
+    noise_start : float | None
+        Frequency in Hz from which up to the top of the spectrum only noise is expected.
+        None uses the upper half of the spectrum.
 
     Returns
     -------
@@ -191,10 +205,10 @@ def _detect_frequency_band(
     fwhm_hz, _, _ = _ref_spectrum_fwhm(frequency, ref_spectrum)
 
     snr_start, snr_stop = _detect_snr_band(
-        frequency, ref_spectrum, sam_spectrum, snr_min
+        frequency, ref_spectrum, sam_spectrum, snr_min, noise_start
     )
     gd_start, gd_stop = _detect_gd_smoothness(
-        frequency, transfer_function, ref_spectrum, delta_time, snr_min
+        frequency, transfer_function, ref_spectrum, delta_time, snr_min, noise_start
     )
 
     # Intersect A ∩ B
@@ -224,7 +238,7 @@ def _detect_frequency_band(
 
     return start_freq, stop_freq
 
-def calculate_fft(data: THzData, n: int | None = None) -> THzData:
+def calculate_fft(data: THzData, n: int | None = None, noise_start: float | None = None) -> THzData:
     """Compute FFT of windowed time domain signals.
 
     Parameters
@@ -234,6 +248,10 @@ def calculate_fft(data: THzData, n: int | None = None) -> THzData:
     n: int | None
         FFT size. If None, uses 2**16 or next power of 2 above signal length + 1 exponent
         for zero-padding (whichever is larger)
+    noise_start: float | None
+        Frequency in (Hz) from which up to the top of the spectrum only noise is expected, at least
+        where the signal ends. The noise floor for the band detection is read there. None uses
+        the upper half of the spectrum.
 
     Returns
     -------
@@ -269,7 +287,7 @@ def calculate_fft(data: THzData, n: int | None = None) -> THzData:
     delta_time = data.echoes.debug.delta_time if data.echoes else 0.0
     freq_range = _detect_frequency_band(
         frequency, ref_spectrum, sam_spectrum,
-        measured_transfer_function, delta_time,
+        measured_transfer_function, delta_time, noise_start=noise_start,
     )
 
     windowed_data = InterpolatedData(
