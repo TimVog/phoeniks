@@ -627,6 +627,18 @@ function darkIsShowing() {
 function applyTheme() {
   const button = $("theme-toggle");
   if (button) button.setAttribute("aria-checked", String(darkIsShowing()));
+  themeTitleBar();
+}
+
+// The window's native title bar in the same theme, the header's ground and ink where the
+// system colours the bar itself. Nothing to do in a browser.
+function themeTitleBar() {
+  const api = window.pywebview && window.pywebview.api;
+  if (!api || !api.title_bar) return;
+  const header = document.querySelector("header") || document.body;
+  const style = getComputedStyle(header);
+  api.title_bar(document.documentElement.dataset.theme || "auto", darkIsShowing(),
+                hexColor(style.backgroundColor), hexColor(style.color)).catch(() => {});
 }
 
 function toggleTheme() {
@@ -2105,7 +2117,12 @@ function manualButton(topic) {
 
 // The page's ground as #rrggbb, the only spelling the window layer takes for a background
 function hexGround() {
-  const parts = (getComputedStyle(document.body).backgroundColor || "").match(/[\d.]+/g);
+  return hexColor(getComputedStyle(document.body).backgroundColor);
+}
+
+// A computed colour as #rrggbb, white when it is transparent or cannot be read
+function hexColor(value) {
+  const parts = (value || "").match(/[\d.]+/g);
   if (!parts || parts.length < 3 || Number(parts[3] ?? 1) === 0) return "#ffffff";
   return "#" + parts.slice(0, 3)
     .map((v) => Math.min(255, Math.max(0, Math.round(Number(v)))).toString(16).padStart(2, "0"))
@@ -2304,6 +2321,8 @@ function mount() {
   mountPlotResize();
   $("theme-toggle").addEventListener("click", toggleTheme);
   applyTheme();
+  // The window's api arrives after the page has run, so the title bar is themed again then
+  window.addEventListener("pywebviewready", themeTitleBar);
 
   const dark = window.matchMedia("(prefers-color-scheme: dark)");
   // addEventListener rather than the deprecated addListener, and guarded because a

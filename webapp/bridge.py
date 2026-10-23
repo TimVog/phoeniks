@@ -31,6 +31,15 @@ class Bridge:
     def __init__(self) -> None:
         # The manual's window, so a second "?" navigates it rather than opening another one
         self._manual = None
+        # The page's theme as title_bar last had it, for a manual window opened later
+        self._title_bar = None
+
+    def title_bar(self, chosen: str, dark: bool, caption: str = "", text: str = "") -> None:
+        """The windows' title bars in the theme the page shows, see titlebar.apply."""
+        import titlebar
+
+        self._title_bar = (chosen, bool(dark), hex_triplet(caption), hex_triplet(text))
+        titlebar.apply(*self._title_bar)
 
     def open_manual(self, url: str, background: str = "#ffffff") -> bool:
         """The manual in its own window at url, reused on later calls.
@@ -60,6 +69,11 @@ class Bridge:
         if ground is not None:
             options["background_color"] = ground
         self._manual = webview.create_window("phoeniks manual", url, **options)
+        if self._title_bar is not None:
+            import titlebar
+
+            state = self._title_bar
+            self._manual.events.shown += lambda: titlebar.apply(*state)
         return True
 
     def open_text(self) -> dict | None:

@@ -124,6 +124,40 @@ def test_a_second_question_mark_brings_the_open_manual_to_the_front(monkeypatch)
                      ("restore",), ("show",)]
 
 
+def test_a_manual_opened_later_gets_the_title_bar_in_force(monkeypatch):
+    """The title bar follows the page's theme, also on a manual window opened after the switch,
+    and colours reach Windows as COLORREF, 0x00bbggrr."""
+    import sys
+    import types
+
+    import bridge
+    import titlebar
+    applied = []
+    monkeypatch.setattr(titlebar, "apply", lambda *state: applied.append(state))
+
+    class Event(list):
+        def __iadd__(self, handler):
+            self.append(handler)
+            return self
+
+    class Window:
+        def __init__(self):
+            self.events = types.SimpleNamespace(shown=Event())
+
+    fake = types.SimpleNamespace(windows=[], create_window=lambda title, url, **options: Window())
+    monkeypatch.setitem(sys.modules, "webview", fake)
+
+    page = bridge.Bridge()
+    page.title_bar("dark", True, "#1f2124", "rgb(1, 2, 3)")
+    assert applied == [("dark", True, "#1f2124", None)]
+    page.open_manual("http://127.0.0.1:8123/static/manual/app/steps.html#load")
+    for handler in page._manual.events.shown:
+        handler()
+    assert applied[-1] == ("dark", True, "#1f2124", None)
+    assert titlebar.colorref("#1f2124") == 0x24211F
+    assert titlebar.colorref("#fff") is None
+
+
 def test_the_manual_wears_the_app_colours_where_material_sees_them():
     sheet = (DOCS_DIR / "assets" / "phoeniks.css").read_text("utf-8")
     style = (WEBAPP / "static" / "style.css").read_text("utf-8")
