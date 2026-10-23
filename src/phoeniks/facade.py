@@ -72,7 +72,7 @@ def extract(
                           max_echoes=cfg.echo.max_echoes,
                           main_pulse_half_width=cfg.echo.main_pulse_half_width)
     data = _run_window(data, cfg)
-    data = calculate_fft(data)
+    data = calculate_fft(data, noise_start=cfg.bandwidth.noise_start)
 
     _apply_bandwidth(data, cfg)
 

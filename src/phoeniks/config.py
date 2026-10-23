@@ -21,6 +21,7 @@ class WindowConfig: # -> window(auto_detect, window_start, window_end, t_rolloff
 class BandwidthConfig: # -> Applied in facade after calculate_fft()
     freq_low_floor: float | None = 0.2e12 # Clamp detected low edge up to this in (Hz). None disables it
     freq_range: tuple[float, float] | None = None # Manual band override (Hz, Hz). Wins over floor detection
+    noise_start: float | None = None # Noise floor read from here to the top of the spectrum (Hz). None = upper half
 
 @dataclass
 class OptimizeConfig: # -> OptimizationConfig

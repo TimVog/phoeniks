@@ -47,11 +47,12 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
         fs_original = 1 / dt_data
         ref_signal = butter_filter(data.cut.ref_signal, fs_original, highcut=max_frequency)
         sam_signal = butter_filter(data.cut.sam_signal, fs_original, highcut=max_frequency)
-        logger.warning(
-            f"Data supports {EngFormatter('Hz')(1 / (2 * dt_data))} but resampling to {EngFormatter('Hz')(max_frequency)}.\n"
-            f"If you expect signal beyond {EngFormatter('Hz')(max_frequency)}, set 'resample'=False or "
-            f"increase 'max_frequency' to preserve original resolution.\n"
-            f"If you **don't** expect signal beyond {EngFormatter('Hz')(max_frequency)}, this downsampling will accelerate processing."
+        # Info rather than a warning: max_frequency is the caller's choice, and above it only
+        # noise is expected
+        logger.info(
+            f"Resampled from {EngFormatter('s')(dt_data)} to {EngFormatter('s')(dt)}, keeps "
+            f"frequencies up to {EngFormatter('Hz')(max_frequency)}. Set 'resample'=False or a "
+            f"higher 'max_frequency' to keep the measured step."
         )
     else:
         dt = dt_data
