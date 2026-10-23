@@ -18,18 +18,17 @@ at once, and that field is the first one to try.
 
 A value, shown in the preprocessing pane.
 
-The time step of the measured traces and the highest frequency it resolves, \(1/(2\,\delta t)\).
-When the traces are sampled finer than a grid up to twice the
-[highest frequency with signal](steps.md#preprocess) needs, they are low-pass filtered at
-\(2 f_\text{s}\) and resampled. The reading then states both the measured and the new step, and
-carries a warning mark as a reminder that anything above \(2 f_\text{s}\) is gone. When only
-noise lies above \(f_\text{s}\), the warning can be ignored.
-
-!!! info "Which highest frequency to set"
-
-    A source with less bandwidth needs no lower \(f_\text{s}\): processing at the default is
-    already fast, and what matters is that only noise lies above \(f_\text{s}\). For a source
-    whose signal reaches beyond \(f_\text{s}\), raise it.
+The time step \(\delta t\) sets the highest frequency of the spectrum, the Nyquist frequency
+\(1/(2\,\delta t)\). Finer time steps allow higher frequencies, but they also mean more points
+to process. Resampling onto larger time steps reduces the number of points and makes
+processing faster. Larger steps hold only lower frequencies, so before resampling a low-pass
+filter has to remove everything they cannot hold, or it would fold back (aliasing) onto the
+lower frequencies. This is why the [preprocessing step](steps.md#preprocess) asks for
+\(f_\text{n}\), where the noise begins. Above \(f_\text{n}\) the spectrum holds only noise, so
+phoeniks removes the frequencies beyond \(2 f_\text{n}\) with a low-pass filter and resamples to
+time steps that hold frequencies up to \(2 f_\text{n}\). The signal is not affected. Traces
+whose Nyquist frequency lies below \(2 f_\text{n}\) stay as measured. The reading shows the
+measured time step and (after resampling) the new time step.
 
 ### Common time grid { #preprocess-grid }
 

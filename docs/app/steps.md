@@ -32,23 +32,22 @@ The two traces keep their own time axes here. Putting them on one grid is the ne
 
 | Field | Unit | Meaning |
 |-------|------|---------|
-| highest frequency with signal, \(f_\text{s}\) | THz | Where the signal in the spectrum ends. The grid resolves up to \(2 f_\text{s}\). Default \(f_\text{s}\) = 15 THz. |
+| noise from, \(f_\text{n}\) | THz | Where the noise level is read from, up to the highest frequency the traces hold. Default: halfway up to it. |
 
-phoeniks puts both traces on a grid that resolves frequencies up to \(2 f_\text{s}\), and
-reads the noise level from the band between \(f_\text{s}\) and \(2 f_\text{s}\), which must
-hold no signal. Time-domain
-data is often sampled much more finely than that, and a coarser grid loses nothing and makes
-processing in the following steps faster. Data sampled more coarsely stays as measured.
+A trace sampled every \(\delta t\) holds frequencies up to \(1/(2\,\delta t)\), and nothing
+above it was measured. Between the end of the signal and that frequency the spectrum holds
+only noise, and phoeniks reads the noise level from \(f_\text{n}\) up to there. Both traces go
+onto a grid that resolves at most \(2 f_\text{n}\). Data sampled more finely is low-pass
+filtered and resampled, which loses nothing and makes processing in the following steps
+faster. Data sampled more coarsely stays as measured.
 
-!!! info "Which highest frequency to set"
+!!! info "Where to set the noise"
 
-    The default \(f_\text{s}\) = 15 THz is more than sufficient for common THz sources, such as
-    photoconductive antennas and inorganic crystals like ZnTe or GaP. **A source with less
-    bandwidth needs no lower \(f_\text{s}\), so keep the default.** Processing at 15 THz is
-    already fast, and the only requirement is that nothing but noise lies above \(f_\text{s}\).
-    A source with signal beyond 15 THz needs a higher \(f_\text{s}\), set to where the signal in
-    the plot meets the noise floor. An \(f_\text{s}\) below the true end of the signal lets signal
-    into the noise band, so the noise level comes out too high and the usable band too narrow.
+    Any \(f_\text{n}\) between the end of the signal and the highest frequency the traces hold
+    works, and the default halfway up suits most measurements. In the plot, the grey band from
+    \(f_\text{n}\) upward should show only the flat noise floor. An \(f_\text{n}\) below the end
+    of the signal lets signal into the noise band, so the noise level comes out too high and the
+    usable band too narrow.
 
 The [main pane](index.md#layout) lists two values, the [sampling](checks.md#preprocess-sampling) and the
 [common grid](checks.md#preprocess-grid). The plot shows the amplitude spectra of both traces,
@@ -205,9 +204,9 @@ the window while the model still expects it puts ripples into \(n\) and \(\alpha
 
 After windowing, both traces are Fourier transformed and the usable band is detected: the
 range where the sample amplitude stands at least three times above the noise floor and the
-group delay of \(H\) is smooth. For the noise floor, phoeniks looks at the upper half of the
-computed spectrum, which holds no signal, and takes the largest reference amplitude found there.
-The top of the spectrum is \(2 f_\text{s}\) from the [preprocessing step](#preprocess), or the
+group delay of \(H\) is smooth. For the noise floor, phoeniks looks at the computed spectrum
+from \(f_\text{n}\) of the [preprocessing step](#preprocess) up to its top, and takes the
+largest reference amplitude found there. The top of the spectrum is \(2 f_\text{n}\), or the
 trace's own highest frequency when it is sampled more coarsely. How far the signal stands above
 that floor is the dynamic range of the measurement[^naftaly2009]. phoeniks assumes that the
 traces were already corrected, for example against dark traces with
