@@ -177,7 +177,7 @@ def prepare_spectrum(data: THzData, cfg: ExtractionConfig, report=None) -> THzDa
         data = phoeniks.window(data, auto_detect=True, t_rolloff=w.t_rolloff)
 
     announce("transforming")
-    data = phoeniks.calculate_fft(data)
+    data = phoeniks.calculate_fft(data, noise_start=cfg.bandwidth.noise_start)
 
     band, detected = cfg.bandwidth, data.windowed.freq_range
     if band.freq_range is not None:
@@ -280,13 +280,15 @@ def config_from(params: dict) -> ExtractionConfig:
                               window_end=params["window_end_ps"] * 1e-12,
                               t_rolloff=rolloff)
     floor_thz = params.get("freq_low_floor_thz", 0.2)
+    noise_thz = params.get("noise_from_thz")
     return ExtractionConfig(
         echo=EchoConfig(n_min=params.get("echo_n_min", 1.3),
                         n_max=params.get("echo_n_max", 8.0),
                         max_echoes=params.get("max_echoes", 5),
                         main_pulse_half_width=params.get("main_pulse_half_width", 2.0)),
         window=window,
-        bandwidth=BandwidthConfig(freq_low_floor=None if floor_thz is None else floor_thz * 1e12),
+        bandwidth=BandwidthConfig(freq_low_floor=None if floor_thz is None else floor_thz * 1e12,
+                                  noise_start=None if noise_thz is None else noise_thz * 1e12),
         optimize=OptimizeConfig(n_bounds=(params.get("n_min", 1.3), params.get("n_max", 8.0))),
     )
 

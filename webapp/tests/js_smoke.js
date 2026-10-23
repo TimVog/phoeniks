@@ -141,21 +141,26 @@ check(drawn[drawn.length - 1].layout.shapes.length === 0,
 check(api.tint("#2f6b46", 0.14) === "rgba(47, 107, 70, 0.14)", "tint must give rgba");
 check(api.tint("#abc", 0.5) === "rgba(170, 187, 204, 0.5)", "tint must read short hex");
 
-// The spectra as loaded, with the highest frequency with signal over them. COC reaches 15 THz,
-// so signal up to 15 THz (a 30 THz grid) takes nothing away, and signal up to 5 THz (a 10 THz
-// grid) takes away what lies above 10 THz.
-api.rawSpectrumPlot(payloads.raw_spectra.plot, 15);
+// The spectra as loaded, with where the noise starts over them. COC reaches 15 THz, so noise
+// from 7.5 THz (a 15 THz grid) takes nothing away and is read up to 15 THz, and noise from
+// 5 THz (a 10 THz grid) takes away what lies above 10 THz.
+api.rawSpectrumPlot(payloads.raw_spectra.plot, 7.5);
 checkTraces("spectra as loaded", 2);
 const names = function () {
   return drawn[drawn.length - 1].layout.shapes.map(function (s) { return s.name; });
 };
-check(names().indexOf("filtered out") < 0, "nothing is filtered out above the data's reach");
+check(names().indexOf("noise, dropped") < 0, "nothing is dropped above the data's reach");
+const noise = drawn[drawn.length - 1].layout.shapes.filter(function (s) {
+  return s.name === "noise level read here";
+})[0];
+check(noise && noise.x0 === 7.5 && Math.abs(noise.x1 - 15) < 1e-3,
+      "the noise must be read from 7.5 THz up to the data's 15 THz");
 api.rawSpectrumPlot(payloads.raw_spectra.plot, 5);
 const cut = drawn[drawn.length - 1].layout.shapes.filter(function (s) {
-  return s.name === "filtered out";
+  return s.name === "noise, dropped";
 })[0];
 check(cut && cut.x0 === 10 && Math.abs(cut.x1 - 15) < 1e-3,
-      "the part above 10 THz up to the data's 15 THz must be marked as filtered out");
+      "the part above 10 THz up to the data's 15 THz must be marked as dropped");
 
 const signalPlot = payloads.signal.plot;
 api.timePlot(signalPlot, signalPlot.window_ps, signalPlot.t_rolloff_ps);

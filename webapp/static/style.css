@@ -793,6 +793,8 @@ label.slide-row { grid-template-columns: var(--form-cols) minmax(8rem, 1.4fr); }
 }
 .pulse-form label.slide-row .name { white-space: nowrap; }
 button.small { height: auto; width: auto; padding: 0.1rem 0.5rem; font-size: 0.78rem; }
+/* A way back with nothing to go back to is hidden, keeping its room so nothing below it moves */
+button.small[hidden] { display: inline-block; visibility: hidden; }
 .note-row { grid-template-columns: 1fr; gap: 0.5rem; }
 .note-row .origin { display: inline; }
 .origin { color: var(--muted); font-style: italic; font-size: 0.8rem; }

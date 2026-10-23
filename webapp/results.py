@@ -30,6 +30,12 @@ from phoeniks.thickness import LOCAL_ALGORITHMS
 def preprocess_result(data, params: dict) -> dict:
     """The preprocessing step: the traces on their common grid, and the two readings on it."""
     started = timer.perf_counter()
+    time = data.interpolated.time
+    top = 1 / (2 * (time[1] - time[0]))
+    noise_thz = params.get("noise_from_thz")
+    if noise_thz is not None and noise_thz * 1e12 >= top:
+        raise ValueError(f"f_n = {noise_thz:g} THz leaves no noise to read: it has to lie below "
+                         f"{top / 1e12:.3g} THz, the highest frequency these traces hold.")
     return {
         "plot": serialize.trace_payload(data),
         "readings": readings_module.as_dicts(
@@ -53,9 +59,10 @@ def pulse_result(data, params: dict, echoes) -> dict:
 
 
 def max_frequency(params: dict) -> float:
-    """The highest frequency preprocessing keeps, in Hz: twice the highest frequency with
-    signal, so the upper half of the grid holds only noise."""
-    return 2 * params.get("signal_max_thz", 15.0) * 1e12
+    """The highest frequency preprocessing keeps, in Hz: twice where the noise starts, or the
+    library's 30 THz when that is not set."""
+    noise_thz = params.get("noise_from_thz")
+    return 30e12 if noise_thz is None else 2 * noise_thz * 1e12
 
 
 def signal_result(traces: tuple, params: dict, data=None) -> dict:
@@ -154,7 +161,8 @@ def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("a
     extra = ({"thickness_source": origin} if origin not in ("spectrum", "echo") else {}) | header
     extra |= {
         "max_frequency": f"{max_frequency(params) / 1e12!r} THz",
-        "signal_max": f"{params.get('signal_max_thz', 15.0)!r} THz",
+        "noise_from": ("upper half of the spectrum" if params.get("noise_from_thz") is None
+                       else f"{params['noise_from_thz']!r} THz"),
         "echo_n_range": f"{params.get('echo_n_min', 1.3)!r} to {params.get('echo_n_max', 8.0)!r}",
         "max_echoes": str(params.get("max_echoes", 5)),
         # The flat region on the sample. The reference's window is the same one shifted by

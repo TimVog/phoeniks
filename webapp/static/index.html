@@ -148,20 +148,24 @@
         <input type="file" id="file-input" hidden>
       </section>
 
-      <!-- Both traces onto one equidistant grid, resolving twice the highest frequency with
-           signal. Data sampled finer than that is low-pass filtered and resampled first. -->
+      <!-- Both traces onto one equidistant grid, resolving twice where the noise starts at
+           most. Data sampled finer than that is low-pass filtered and resampled first. -->
       <section class="panel" data-panel="preprocess">
-        <p class="lede say">Set f<sub>s</sub> to where the signal in the spectrum ends. Both
-          traces are put on one common time grid that resolves twice that frequency, and
-          phoeniks reads the noise level above f<sub>s</sub>. For a source with less bandwidth,
-          keep the default of 15 THz: what matters is that only noise lies above f<sub>s</sub>.</p>
-        <div class="split">
+        <p class="lede say">Set f<sub>n</sub> between the end of the signal and
+          <span id="noise-top"></span>, the highest frequency these traces hold. phoeniks reads
+          the noise level from f<sub>n</sub> upward. The default is halfway.</p>
+        <div class="split window-split pulse-form">
           <div>
             <fieldset>
               <legend>grid</legend>
-              <label><span class="name">highest frequency with signal</span>
-                <span class="var">f<sub>s</sub></span>
-                <input id="signal_max_thz" inputmode="decimal" value="15"><span class="unit">THz</span></label>
+              <label class="slide-row"><span class="name">noise from
+                  <span class="tag" id="noise-from-tag">default</span></span>
+                <span class="var">f<sub>n</sub></span>
+                <input id="noise_from_thz" inputmode="decimal"><span class="unit">THz</span>
+                <input type="range" id="noise_from_slide" step="0.1"></label>
+              <div class="label note-row">
+                <span><button type="button" class="small" id="noise-auto" hidden>back to the
+                  default</button></span></div>
             </fieldset>
           </div>
           <div><ul class="step-values" data-values="preprocess"></ul></div>
@@ -183,7 +187,7 @@
                 <input id="main_pulse_half_width" inputmode="decimal" value="2"><span class="unit">× FWHM</span>
                 <input type="range" id="half_width_slide" min="0.5" max="6" step="0.1" value="2"></label>
               <div class="label note-row">
-                <span><button type="button" class="small" id="pulse-auto" disabled>back to the
+                <span><button type="button" class="small" id="pulse-auto" hidden>back to the
                   default</button></span></div>
             </fieldset>
             <fieldset>
@@ -233,7 +237,7 @@
                 <input id="window_end_ps" inputmode="decimal"><span class="unit">ps</span>
                 <input type="range" id="window_end_slide"></label>
               <div class="label note-row">
-                <span><button type="button" class="small" id="window-auto" disabled>back to the
+                <span><button type="button" class="small" id="window-auto" hidden>back to the
                   suggestion</button></span></div>
             </fieldset>
           </div>

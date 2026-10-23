@@ -80,7 +80,7 @@ function form() {
     echo_n_min: number("echo_n_min"),
     echo_n_max: number("echo_n_max"),
     max_echoes: number("max_echoes"),
-    signal_max_thz: number("signal_max_thz"),
+    noise_from_thz: $("noise_from_thz").value.trim() === "" ? null : number("noise_from_thz"),
     main_pulse_half_width: number("main_pulse_half_width"),
     n_min: number("n_min"),
     n_max: number("n_max"),
@@ -393,12 +393,12 @@ function echoPlot(p, windowPs, rolloffPs, c) {
 }
 
 /* The preprocessing step's spectrum: each trace as loaded, in dB below the reference's
- * peak, with the highest frequency with signal over it. Below it is the signal, from it to
- * twice it the band the noise level is read from, and what the low-pass takes away before
- * resampling, above twice it, is red. The spectra are computed once per pair, the lines
+ * peak, with where the noise starts over it. From there to the top of the grid, twice it at
+ * most, is the band the noise level is read from. Above twice it the low-pass drops what is
+ * left before resampling, noise only, tinted in a dark red because it is gone. The spectra are computed once per pair, the lines
  * move here without asking the server. */
-function rawSpectrumPlot(p, fsignal) {
-  const fmax = 2 * fsignal;
+function rawSpectrumPlot(p, fnoise) {
+  const fmax = 2 * fnoise;
   const c = theme();
   const roles = [["reference", c.ink, 1.1], ["sample", c.accent, 1.3]];
   const traces = roles.map(([role, color, width]) => ({
@@ -406,13 +406,12 @@ function rawSpectrumPlot(p, fsignal) {
     hovertemplate: "%{y:.1f} dB",
     name: p[role].interpolated ? `${role}, uneven steps, spline onto its smallest` : role,
   }));
-  const nyquist = Math.max(p.reference.nyquist_thz, p.sample.nyquist_thz);
+  const nyquist = rawTop(p);
   const shapes = [
-    band(0, Math.min(fsignal, nyquist), tint(c.good, 0.14), "signal"),
-    band(fsignal, Math.min(fmax, nyquist), tint(c.muted, 0.10), "noise level read here"),
-    marker(fsignal, c.warn, "dash", "highest frequency with signal"),
+    band(fnoise, Math.min(fmax, nyquist), tint(c.muted, 0.10), "noise level read here"),
+    marker(fnoise, c.warn, "dash", "noise from"),
   ];
-  if (nyquist > fmax) shapes.push(band(fmax, nyquist, tint(c.bad, 0.14), "filtered out"));
+  if (nyquist > fmax) shapes.push(band(fmax, nyquist, tint(c.bad, 0.12), "noise, dropped"));
   $("raw-spectrum-plot").hidden = false;
   Plotly.react($("raw-spectrum-plot"), traces, Object.assign(base(c, `raw ${tracesRevision}`), {
     margin: { l: 70, r: 15, t: 28, b: 60 },
@@ -430,7 +429,67 @@ function rawSpectrumPlot(p, fsignal) {
 function drawRawSpectrum() {
   const show = current === "preprocess" && lastRawSpectra !== null;
   $("raw-spectrum-plot").hidden = !show;
-  if (show) rawSpectrumPlot(lastRawSpectra, Number($("signal_max_thz").value));
+  if (show) rawSpectrumPlot(lastRawSpectra, Number($("noise_from_thz").value));
+}
+
+// The highest frequency the traces hold in THz, the finer of the two
+function rawTop(p) {
+  return Math.max(p.reference.nyquist_thz, p.sample.nyquist_thz);
+}
+
+// A frequency in THz as the fields show it, three significant digits without trailing zeros
+function thz(value) {
+  return String(Number(value.toPrecision(3)));
+}
+
+// Whether the noise is read from somewhere inside the spectrum
+function noiseFromValid() {
+  const field = $("noise_from_thz").value.trim();
+  const value = field === "" ? NaN : Number(field);
+  return lastRawSpectra === null || (value > 0 && value < rawTop(lastRawSpectra));
+}
+
+// f_n set by hand, which a new pair of traces does not override
+let noiseFromTyped = false;
+
+// Halfway up the traces' spectrum, unless set by hand, and the top named in the step's text.
+// The slider spans the spectrum, short of its top by one step.
+function noiseFromDefault() {
+  const top = rawTop(lastRawSpectra);
+  $("noise-top").textContent = `${thz(top)} THz`;
+  $("noise_from_slide").min = "0.1";
+  $("noise_from_slide").max = String(Math.floor(top * 10 - 1) / 10);
+  if (!noiseFromTyped || !noiseFromValid()) {
+    noiseFromTyped = false;
+    $("noise_from_thz").value = thz(top / 2);
+  }
+  $("noise_from_slide").value = $("noise_from_thz").value;
+  showNoiseOrigin();
+}
+
+function showNoiseOrigin() {
+  const off = noiseFromTyped && lastRawSpectra !== null
+    && Number($("noise_from_thz").value) !== Number(thz(rawTop(lastRawSpectra) / 2));
+  $("noise-from-tag").hidden = off;
+  $("noise-auto").hidden = !off;
+}
+
+function noiseFromChanged(from) {
+  noiseFromTyped = true;
+  if (from === "slide") $("noise_from_thz").value = thz(Number($("noise_from_slide").value));
+  else $("noise_from_slide").value = $("noise_from_thz").value;
+  showNoiseOrigin();
+  tracesRevision += 1;
+  drawRawSpectrum();
+  if (noiseFromValid()) changed("preprocess");
+}
+
+function useNoiseDefault() {
+  noiseFromTyped = false;
+  noiseFromDefault();
+  tracesRevision += 1;
+  drawRawSpectrum();
+  changed("preprocess");
 }
 
 /* n and alpha over the usable band. Drawn empty, axes and titles only, as soon as the
@@ -1280,7 +1339,7 @@ let traceSpan = null;
 function showWindowOrigin() {
   $("window-start-tag").hidden = windowOverridden;
   $("window-end-tag").hidden = windowOverridden;
-  $("window-auto").disabled = !windowOverridden;
+  $("window-auto").hidden = !windowOverridden;
 }
 
 function showWindow(windowPs) {
@@ -1396,6 +1455,7 @@ function runPreprocess() {
     readings.preprocess = [];
     if (lastRawSpectra === null) {
       lastRawSpectra = (await call("POST", "/api/raw_spectra", form())).plot;
+      noiseFromDefault();
     }
     const out = await call("POST", "/api/preprocess", form());
     readings.preprocess = out.readings;
@@ -1425,7 +1485,7 @@ function runPulse() {
 function showPulseOrigin() {
   const off = Number($("main_pulse_half_width").value) !== 2;
   $("half-width-tag").hidden = off;
-  $("pulse-auto").disabled = !off;
+  $("pulse-auto").hidden = !off;
 }
 
 function pulseChanged(from) {
@@ -2199,11 +2259,14 @@ function mount() {
     el.setSelectionRange(caret, caret);
   }, true);
   // Each field belongs to one step.
-  $("signal_max_thz").addEventListener("input", () => {
-    tracesRevision += 1;
-    drawRawSpectrum();
-    changed("preprocess");
+  // A value on its way, 1 before 12, waits; one left behind invalid goes to the server, which
+  // says what is wrong with it.
+  $("noise_from_thz").addEventListener("input", () => noiseFromChanged("field"));
+  $("noise_from_thz").addEventListener("change", () => {
+    if (!noiseFromValid()) changed("preprocess");
   });
+  $("noise_from_slide").addEventListener("input", () => noiseFromChanged("slide"));
+  $("noise-auto").addEventListener("click", useNoiseDefault);
   for (const id of ["n_min", "n_max"]) {
     $(id).addEventListener("input", () => {
       lastResult = null;

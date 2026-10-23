@@ -42,7 +42,7 @@ def apply(chosen: str, dark: bool, caption: str | None = None, text: str | None 
             _apply_macos(chosen)
         elif sys.platform.startswith("win"):
             _apply_windows(dark, colorref(caption), colorref(text))
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
 
 

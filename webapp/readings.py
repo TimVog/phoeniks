@@ -190,8 +190,8 @@ def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
             label="Sampling",
             value=f"{measured * 1e15:.1f} fs measured, low-pass at {max_frequency / 1e12:g} THz "
                   f"and resampled to {dt * 1e15:.1f} fs",
-            state="warn",
-            better=f"no signal expected above {max_frequency / 2e12:g} THz",
+            state="ok",
+            better="",
         )
     else:
         sampling = Reading(

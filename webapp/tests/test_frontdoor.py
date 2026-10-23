@@ -188,24 +188,35 @@ def test_uneven_steps_are_splined_onto_the_smallest_one():
 
 
 def test_a_lower_frequency_limit_resamples_and_says_so():
-    """The COC example is sampled at 33.3 fs, 15 THz. Signal up to 5 THz means a 10 THz grid,
+    """The COC example is sampled at 33.3 fs, 15 THz. Noise from 5 THz on means a 10 THz grid,
     so it has to filter, resample to 50 fs, and say so, and the echo analysis has to run on
-    that grid, not a cached one."""
-    request = main.SignalRequest(**measurement(), signal_max_thz=5.0)
+    that grid, not a cached one. What is dropped lies above f_n, noise only, so it is no
+    warning."""
+    request = main.SignalRequest(**measurement(), noise_from_thz=5.0)
     out = main.preprocess(request)
     sampling = {r["id"]: r for r in out["readings"]}["preprocess.sampling"]
-    assert sampling["state"] == "warn"
+    assert sampling["state"] == "ok"
     assert "low-pass at 10 THz" in sampling["value"] and "50.0 fs" in sampling["value"]
     time_ps = main.signal(request)["plot"]["time_ps"]
     assert time_ps[1] - time_ps[0] == pytest.approx(0.05, rel=1e-3)
 
 
 def test_the_frequency_limit_is_in_the_result_header():
-    """A saved run has to say which limit preprocessing applied."""
+    """A saved run has to say which limit preprocessing applied and where the noise was read."""
     out = main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
                                            n_min=1.4, n_max=1.7))
     assert "# max_frequency = 30.0 THz\n" in out["csv"]
-    assert "# signal_max = 15.0 THz\n" in out["csv"]
+    assert "# noise_from = upper half of the spectrum\n" in out["csv"]
+    out = main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
+                                           n_min=1.4, n_max=1.7, noise_from_thz=7.5))
+    assert "# max_frequency = 15.0 THz\n" in out["csv"]
+    assert "# noise_from = 7.5 THz\n" in out["csv"]
+
+
+def test_noise_from_the_top_of_the_spectrum_is_refused():
+    """COC holds frequencies up to 15 THz, so noise read from 15 THz on would be no noise."""
+    with pytest.raises(main.HTTPException, match="below 15 THz"):
+        main.preprocess(main.SignalRequest(**measurement(), noise_from_thz=15.0))
 
 
 def test_the_echo_step_states_its_rough_estimates():
