@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import multiprocessing
+import os
 import signal
 import socket
 import sys
@@ -204,7 +205,22 @@ def main() -> None:
         shut_down(server, thread)
 
 
+def give_output_somewhere() -> None:
+    """Point missing output streams at the null device.
+
+    A windowed build on Windows has no console, so sys.stdout and sys.stderr are None.
+    uvicorn's log formatter asks them whether they are a terminal and fails on None, and the
+    server never starts. Before the worker processes, which re-launch this file, and before
+    anything else that writes.
+    """
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            # Open for as long as the program runs, so no with block
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115
+
+
 if __name__ == "__main__":
+    give_output_somewhere()
     # Needed once this is packaged into an executable, and harmless before then.
     multiprocessing.freeze_support()
     main()
