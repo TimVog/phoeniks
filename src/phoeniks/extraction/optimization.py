@@ -1,4 +1,5 @@
 import logging
+import math
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -224,6 +225,15 @@ def _run_inner_optimizer(objective, n_i, k_i, config, jac=None):
                          f"Use 'TNC', 'L-BFGS-B', 'Nelder-Mead', or 'differential_evolution'.")
 
 
+def _close(a, b):
+    """np.isclose with its default tolerances, for two single numbers.
+
+    math.isclose replaces np.isclose for speed. The bound checks run once per frequency, and on
+    single numbers np.isclose took about half of a qs_scheller run.
+    """
+    return math.isclose(a, b, rel_tol=1e-5, abs_tol=1e-8)
+
+
 def _gauss_newton(omega_i, H_meas, transfer_function, transfer_function_dn, n0, k0,
                   n_bounds, k_bounds, d=None, max_iter=60, tol=1e-12):
     """LM-damped Gauss-Newton solve for (n,k) at one frequency using the analytic Jacobian.
@@ -283,8 +293,8 @@ def _gauss_newton(omega_i, H_meas, transfer_function, transfer_function_dn, n0, 
             break
     # A step clipped to a bound cannot lower the error, so there the damping grows until the
     # cap. That is the bounded minimum, not a failure.
-    at_bound = (np.isclose(n, n_bounds[0]) or np.isclose(n, n_bounds[1])
-                or np.isclose(k, k_bounds[0]) or np.isclose(k, k_bounds[1]))
+    at_bound = (_close(n, n_bounds[0]) or _close(n, n_bounds[1])
+                or _close(k, k_bounds[0]) or _close(k, k_bounds[1]))
     if err < GN_CONVERGED or at_bound:
         return n, k, None
     return n, k, stop
@@ -449,9 +459,9 @@ def _optimize_nk_loop(
         # Solutions on a bound, counted for one line at the end. n at either bound is
         # concerning. k at its upper bound is, k = 0 at the lower is normal for a
         # transparent material.
-        if np.isclose(result.x[0], config.n_bounds[0]) or np.isclose(result.x[0], config.n_bounds[1]):
+        if _close(result.x[0], config.n_bounds[0]) or _close(result.x[0], config.n_bounds[1]):
             n_on_bound += 1
-        if np.isclose(result.x[1], config.k_bounds[1]) and not np.isinf(config.k_bounds[1]):
+        if _close(result.x[1], config.k_bounds[1]) and not np.isinf(config.k_bounds[1]):
             k_on_bound += 1
 
     # One line for all of them: a hard band can fail at a thousand frequencies, and a warning
