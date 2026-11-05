@@ -21,7 +21,7 @@
 # around this folder, which is how desktop software is normally delivered anyway, and
 # on macOS the .app below is already a folder that the system presents as one item.
 #
-# Four things here are not defaults and each is here for a reason.
+# Five things here are not defaults and each is here for a reason.
 #
 # **The data files.** The frontend, its vendored Plotly and Vue, and the example
 # traces are read from disk at runtime, so PyInstaller has no way to find them by
@@ -42,6 +42,13 @@
 # program means the executable re-launching itself. `multiprocessing.freeze_support()`
 # at the very top of run.py is what makes that work rather than starting a second
 # copy of the whole application.
+#
+# **The splash screen.** On Windows the window needs .NET, and with Python's own start
+# the first pixel comes seconds after the double click. The splash is shown by
+# PyInstaller's launcher before Python runs, so the click is answered at once, and
+# run.py closes it when the window is up. macOS has no splash in PyInstaller and does
+# not need one, its window is up in a fraction of a second. The image is drawn here at
+# build time, with the line the window starts with.
 #
 # On Windows the built program also needs the Edge WebView2 runtime, which ships with
 # current Windows and otherwise installs from Microsoft. That is a runtime dependency
@@ -118,11 +125,37 @@ analysis = Analysis(
 
 pyz = PYZ(analysis.pure)
 
+splash = None
+if sys.platform != "darwin":
+    from PIL import Image, ImageDraw, ImageFont
+
+    def splash_font(size):
+        """Segoe UI Semibold where it exists, the font closest to the program's masthead."""
+        for name in ("seguisb.ttf", "DejaVuSans-Bold.ttf"):
+            try:
+                return ImageFont.truetype(name, size)
+            except OSError:
+                continue
+        return ImageFont.load_default(size)
+
+    splash_image = Path(workpath) / "splash.png"
+    splash_image.parent.mkdir(parents=True, exist_ok=True)
+    tile = Image.new("RGB", (420, 120), "#fbfbfa")
+    draw = ImageDraw.Draw(tile)
+    draw.rectangle((0, 0, 419, 119), outline="#d6d6d2")
+    draw.text((210, 60), "phoeniks is starting", fill="#1b1b1a", font=splash_font(22), anchor="mm")
+    tile.save(splash_image)
+    splash = Splash(str(splash_image), binaries=analysis.binaries, datas=analysis.datas)
+with_splash = [splash] if splash else []
+splash_binaries = [splash.binaries] if splash else []
+
 if options.onefile:
     # Everything inside the executable, unpacked into a temporary folder on every start
     exe = EXE(
         pyz,
         analysis.scripts,
+        *with_splash,
+        *splash_binaries,
         analysis.binaries,
         analysis.datas,
         [],
@@ -137,6 +170,7 @@ else:
     exe = EXE(
         pyz,
         analysis.scripts,
+        *with_splash,
         [],
         exclude_binaries=True,
         name="phoeniks",
@@ -148,6 +182,7 @@ else:
 
     collect = COLLECT(
         exe,
+        *splash_binaries,
         analysis.binaries,
         analysis.datas,
         strip=False,

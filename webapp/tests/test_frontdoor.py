@@ -741,7 +741,18 @@ def test_a_missing_window_toolkit_is_reported_differently_once_frozen(monkeypatc
 def fake_webview(opened: dict):
     """A stand-in for pywebview that records what the program asks of the window."""
 
+    class FakeEvent:
+        def __init__(self):
+            self.handlers = []
+
+        def __iadd__(self, handler):
+            self.handlers.append(handler)
+            return self
+
     class FakeWindow:
+        def __init__(self):
+            self.events = type("Events", (), {"shown": FakeEvent()})()
+
         def load_url(self, url):
             opened["url"] = url
             # The program is in the window now. Prove the server behind it is answering,
@@ -757,10 +768,13 @@ def fake_webview(opened: dict):
         def create_window(title, **kwargs):
             opened["title"] = title
             opened["kwargs"] = kwargs
-            return FakeWindow()
+            opened["window"] = FakeWindow()
+            return opened["window"]
 
         @staticmethod
         def start(func):
+            for handler in opened["window"].events.shown.handlers:
+                handler()
             func()  # the real one runs it in a thread of its own once the window is up
 
     return FakeWebview
@@ -791,6 +805,36 @@ def test_the_window_path_is_taken_and_gets_the_served_url(monkeypatch):
     assert opened["served"] == 200
     # main() returns only after shutting the server down, so the port is free again.
     assert not wait_for(f"http://127.0.0.1:{port}/api/build", timeout_s=3)
+
+
+def test_the_splash_screen_closes_when_the_window_is_shown(monkeypatch):
+    """A Windows build shows a splash before Python runs. It has to go once the window is up,
+    and the worker processes, which start the same executable, must not show it again."""
+    import run
+
+    class FakeSplash:
+        alive = True
+
+        @classmethod
+        def is_alive(cls):
+            return cls.alive
+
+        @classmethod
+        def close(cls):
+            assert opened.get("shown_before_close") is None, "closed only once"
+            opened["shown_before_close"] = "url" not in opened
+            cls.alive = False
+
+    opened = {}
+    monkeypatch.setitem(sys.modules, "pyi_splash", FakeSplash)
+    monkeypatch.setitem(sys.modules, "webview", fake_webview(opened))
+    monkeypatch.setattr(sys, "argv", ["run.py", "--port", str(run.free_port())])
+    run.main()
+
+    assert opened["shown_before_close"], "the splash goes when the window shows, not later"
+    assert not FakeSplash.alive
+    source = (WEBAPP / "run.py").read_text()
+    assert 'os.environ["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] = "1"' in source
 
 
 def test_a_server_that_cannot_start_says_so_in_the_window(monkeypatch):

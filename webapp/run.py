@@ -150,6 +150,17 @@ def plain_page(ground: str, message: str) -> str:
             f"</style></head><body>{html.escape(message)}</body></html>")
 
 
+def close_splash() -> None:
+    """Close the splash screen of a Windows build, which its launcher shows before Python runs.
+    From a checkout, or on macOS, there is no splash and pyi_splash does not exist."""
+    try:
+        import pyi_splash
+    except ImportError:
+        return
+    if pyi_splash.is_alive():
+        pyi_splash.close()
+
+
 def unblock_window_toolkit() -> None:
     """Remove the downloaded-from-the-internet mark from the bundled .NET assemblies.
 
@@ -184,6 +195,7 @@ def main() -> None:
     stop = stop_on_signal()
 
     if args.no_window:
+        close_splash()
         server, thread = serve(port)
         try:
             say(f"phoeniks is at {url}, press Ctrl+C to stop")
@@ -239,6 +251,9 @@ def main() -> None:
                                        width=1500, height=950, min_size=(1100, 700),
                                        js_api=Bridge(), background_color=ground)
 
+        # The window answers the double click from here on
+        window.events.shown += lambda *_: close_splash()
+
         def open_program() -> None:
             starter.join()
             if "served" in outcome:
@@ -257,6 +272,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        close_splash()
         starter.join()
         if "served" in outcome:
             shut_down(*outcome["served"])
@@ -278,6 +294,9 @@ def give_output_somewhere() -> None:
 
 if __name__ == "__main__":
     give_output_somewhere()
+    # The worker processes are this program started again, and its launcher would show each of
+    # them the splash screen once more. The workers inherit this and go without.
+    os.environ["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] = "1"
     # Needed once this is packaged into an executable, and harmless before then.
     multiprocessing.freeze_support()
     main()
