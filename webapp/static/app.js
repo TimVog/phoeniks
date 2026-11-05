@@ -30,6 +30,16 @@ const logBox = $("log");
 const lines = [];
 let serverLinesShown = 0;
 
+// The first line of a saved log. The lines carry the local clock time and no date, so the file
+// says which day it was saved and which zone the clock was in, without converting anything.
+function logHeading(date = new Date()) {
+  const two = (value) => String(value).padStart(2, "0");
+  const day = `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+  const east = -date.getTimezoneOffset();
+  const zone = `UTC${east < 0 ? "-" : "+"}${two(Math.floor(Math.abs(east) / 60))}:${two(Math.abs(east) % 60)}`;
+  return `saved ${day} ${date.toTimeString().slice(0, 8)}, times are local time (${zone})`;
+}
+
 function say(message) {
   lines.push(`${new Date().toTimeString().slice(0, 8)}  ${message}`);
   if (!logBox) return;   // the stub page in the tests has none
@@ -1970,7 +1980,7 @@ async function save() {
                             Object.assign({ job: lastResult.job }, fileOptions()));
     const out = await call("POST", "/api/save", {
       folder, name, reference: lastResult.reference, sample: lastResult.sample,
-      result: file.csv, log: runLog(lines, logMarks),
+      result: file.csv, log: `${logHeading()}\n${runLog(lines, logMarks)}`,
     });
     lastResult.savedWith = choice;
     lastResult.savedAs = `${out.session}/runs/${out.run}`;
@@ -2355,7 +2365,7 @@ function mount() {
   $("save-log").addEventListener("click", async () => {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
     const name = `phoeniks-${stamp}.log`;
-    const text = `${lines.join("\n")}\n`;
+    const text = `${logHeading()}\n${lines.join("\n")}\n`;
     const api = window.pywebview && window.pywebview.api;
     if (api && api.save_text) {
       const saved = await api.save_text(name, text);

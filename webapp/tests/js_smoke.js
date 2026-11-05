@@ -97,7 +97,7 @@ const sandbox = {
 // The script mounts itself when it finds its log box, so the stub page deliberately
 // has none: the tests drive the drawing directly rather than the whole page.
 const api = vm.runInNewContext(
-  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme, drawChecks, readings, runLog, slots, done, reachable, rawSpectrumPlot, tint, liveSpectrum, detailText});",
+  source + "\n;({timePlot, spectrumPlot, buildShapes, previewWindow, theme, goToField, goTo, mountPlotResize, form, darkIsShowing, applyTheme, toggleTheme, drawChecks, readings, runLog, logHeading, slots, done, reachable, rawSpectrumPlot, tint, liveSpectrum, detailText});",
   sandbox);
 
 const failures = [];
@@ -461,6 +461,11 @@ const cleared = api.runLog(["build", "run 4"], marks(0, 0, 0, ["s/runs/run-001"]
 check(cleared[0] === "build" && cleared[cleared.length - 1] === "run 4"
       && cleared.filter(function (l) { return l === "build"; }).length === 1,
       "a save after clearing the log must still be whole: " + JSON.stringify(cleared));
+
+// A saved log names the day and the zone of its clock times, the lines themselves stay as shown
+const heading = api.logHeading(new Date(2026, 10, 5, 22, 53, 44));
+check(/^saved 2026-11-05 22:53:44, times are local time \(UTC[+-]\d\d:\d\d\)$/.test(heading),
+      "the log heading must give the date, the time and the zone: " + JSON.stringify(heading));
 
 if (failures.length) {
   failures.forEach(function (f) { console.error("FAIL " + f); });
