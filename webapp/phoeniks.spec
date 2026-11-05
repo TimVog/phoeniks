@@ -101,6 +101,7 @@ excludes = [
     "PyQt5", "PyQt6", "PySide2", "PySide6",  # pywebview backends we do not use
     "tkinter",                               # matplotlib only ever renders to Agg here
     "IPython", "notebook", "pytest", "pyinstaller",
+    "tzdata",       # 600 files of named time zones. Times are UTC or local, both from the OS
 ]
 
 analysis = Analysis(
