@@ -11,7 +11,7 @@ step carries its own readings, which say how far the extraction trusts itself.
 
 Run it:
     pip install -e .                          # the library, from the repo root
-    pip install -r webapp/requirements.txt    # fastapi and uvicorn
+    pip install -r webapp/requirements.txt    # starlette, pydantic and uvicorn
     cd webapp && uvicorn main:app --reload     # http://127.0.0.1:8000
 """
 
@@ -19,9 +19,10 @@ from __future__ import annotations
 
 import base64
 import copy
+import inspect
 from contextlib import asynccontextmanager, contextmanager
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, get_type_hints
 
 import jobs
 import manual
@@ -32,11 +33,16 @@ import serialize
 import session
 import traces
 import work
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 from pipeline import config_from, echo_stage, prepare_spectrum, preprocess_stage
-from pydantic import BaseModel, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, Field, ValidationError, ValidationInfo, field_validator
+from pydantic_core import to_jsonable_python
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
 from phoeniks.utils.provenance import provenance
 
@@ -235,32 +241,66 @@ def _reported():
 
 
 RUNNER = jobs.JobRunner()
+ROUTES: list = []
+
+
+def route(method: str, path: str):
+    """Serve a plain function at path.
+
+    A parameter named in the path comes from the path. The other one, if any, is a pydantic
+    model read from the JSON body, and a body it refuses is answered with 422 and one entry
+    per field. The function runs in a worker thread, so a slow one does not hold up the
+    others, and what it returns goes out as JSON unless it is already a response.
+    """
+    def register(handler):
+        hints = get_type_hints(handler)
+        names = list(inspect.signature(handler).parameters)
+
+        async def endpoint(request: Request) -> Response:
+            arguments = dict(request.path_params)
+            for name in names:
+                if name not in arguments:
+                    try:
+                        arguments[name] = hints[name].model_validate_json(await request.body())
+                    except ValidationError as refused:
+                        detail = refused.errors(include_url=False, include_context=False,
+                                                include_input=False)
+                        return JSONResponse({"detail": detail}, status_code=422)
+            answer = await run_in_threadpool(handler, **arguments)
+            if isinstance(answer, Response):
+                return answer
+            return JSONResponse(to_jsonable_python(answer))
+
+        ROUTES.append(Route(path, endpoint, methods=[method]))
+        return handler
+    return register
+
+
+async def refusal(_request: Request, exc: HTTPException) -> JSONResponse:
+    """A refusal as {"detail": ...}, the form the screen reads. Starlette's own is plain text."""
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
+async def lifespan(_app: Starlette):
     """Take any running work down with the server."""
     yield
     RUNNER.shutdown()
 
 
-app = FastAPI(title="phoeniks", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
-
-
-@app.get("/")
+@route("GET", "/")
 def index() -> FileResponse:
     return FileResponse(STATIC / "index.html")
 
 
-@app.get("/api/build")
+@route("GET", "/api/build")
 def build() -> dict:
     """Version and commit of the library doing the work, as its output files state them."""
     prov = provenance()
     return {"build": prov["summary"].removeprefix("phoeniks "), "source": prov["source"]}
 
 
-@app.get("/api/manual")
+@route("GET", "/api/manual")
 def manual_topics() -> dict:
     """The whole topic map, fetched once when the page loads, so the page knows before anyone
     clicks which "?" has a destination. built is separate because a fresh checkout has the
@@ -270,7 +310,7 @@ def manual_topics() -> dict:
             "topics": {topic: manual.url_for(topic) for topic in manual.TOPICS}}
 
 
-@app.post("/api/parse")
+@route("POST", "/api/parse")
 def parse(request: ParseRequest) -> dict:
     """The Load step: read one slot's input and say what it holds."""
     with _reported():
@@ -278,13 +318,13 @@ def parse(request: ParseRequest) -> dict:
                             time_text=request.time_text, signal_text=request.signal_text)
 
 
-@app.get("/api/examples")
+@route("GET", "/api/examples")
 def examples() -> dict:
     """The bundled measurements, each a folder with reference.csv and sample.csv."""
     return {"examples": sorted(_examples())}
 
 
-@app.post("/api/example")
+@route("POST", "/api/example")
 def example(request: ExampleRequest) -> dict:
     """Both slots of a bundled measurement, through the same parser as any other file."""
     if request.name not in _examples():
@@ -305,14 +345,14 @@ def _examples() -> list[str]:
             if (d / "reference.csv").is_file() and (d / "sample.csv").is_file()]
 
 
-@app.post("/api/loaded")
+@route("POST", "/api/loaded")
 def loaded(request: SignalRequest) -> dict:
     """The Load step's plot: both traces as they were read, before any processing."""
     with _reported():
         return {"plot": serialize.loaded_payload(*_traces(request))}
 
 
-@app.post("/api/bounds")
+@route("POST", "/api/bounds")
 def bounds(request: SignalRequest) -> dict:
     """Entering the extraction step: the bounds against the echo's index, before any fit, and
     the band the fit will cover, so the empty plot already has its frequency axis."""
@@ -324,7 +364,7 @@ def bounds(request: SignalRequest) -> dict:
                 "band_thz": [low / 1e12, high / 1e12]}
 
 
-@app.post("/api/raw_spectra")
+@route("POST", "/api/raw_spectra")
 def raw_spectra(request: SignalRequest) -> dict:
     """The preprocessing step's spectrum: each trace as loaded, against the highest frequency
     kept. Computed once per pair, the highest frequency kept only moves a line over it."""
@@ -340,14 +380,14 @@ def _cached_raw_spectra(reference: tuple, sample: tuple) -> dict:
     return serialize.raw_spectra_payload(t_ref, ref, t_sam, sam)
 
 
-@app.post("/api/preprocess")
+@route("POST", "/api/preprocess")
 def preprocess(request: SignalRequest) -> dict:
     """The preprocessing step: both traces on one grid, and what that did to them."""
     with _reported():
         return results.preprocess_result(_preprocess_stage(request), request.model_dump())
 
 
-@app.post("/api/pulse")
+@route("POST", "/api/pulse")
 def pulse(request: SignalRequest) -> dict:
     """The main pulse step: its width and extent, the reference laid over the sample, and
     what the echo analysis made of the echoes with that extent."""
@@ -356,7 +396,7 @@ def pulse(request: SignalRequest) -> dict:
                                     _signal_stage(request).echoes)
 
 
-@app.post("/api/signal")
+@route("POST", "/api/signal")
 def signal(request: SignalRequest) -> dict:
     """Rail steps one and two: what the echo analysis found, and the window on it."""
     with _reported():
@@ -364,7 +404,7 @@ def signal(request: SignalRequest) -> dict:
                                      data=copy.deepcopy(_signal_stage(request)))
 
 
-@app.post("/api/thickness")
+@route("POST", "/api/thickness")
 def thickness(request: SignalRequest) -> dict:
     """Rail step three: ask the data what it thinks the thickness is."""
     with _reported():
@@ -372,7 +412,7 @@ def thickness(request: SignalRequest) -> dict:
                                         data=copy.deepcopy(_signal_stage(request)))
 
 
-@app.post("/api/thickness_jobs")
+@route("POST", "/api/thickness_jobs")
 def submit_thickness_job(request: SignalRequest) -> dict:
     """The thickness step's local algorithms in a worker: seconds each, so not in a request."""
     with _reported():
@@ -383,7 +423,7 @@ def submit_thickness_job(request: SignalRequest) -> dict:
     return {"id": job.id}
 
 
-@app.post("/api/extract")
+@route("POST", "/api/extract")
 def extract(request: ExtractRequest) -> dict:
     """Rail step three, run inside the request.
 
@@ -396,7 +436,7 @@ def extract(request: ExtractRequest) -> dict:
                                          header=_header(request))
 
 
-@app.post("/api/jobs")
+@route("POST", "/api/jobs")
 def submit_job(request: ExtractRequest) -> dict:
     """Hand the extraction to a worker process and answer immediately."""
     if request.thickness_mm is None:
@@ -417,7 +457,7 @@ def submit_job(request: ExtractRequest) -> dict:
     return {"id": job.id}
 
 
-@app.post("/api/result_file")
+@route("POST", "/api/result_file")
 def result_file(request: ResultFileRequest) -> dict:
     """The save step's file: the last extraction written with the columns and grid chosen."""
     job = RUNNER.get(request.job)
@@ -431,7 +471,7 @@ def result_file(request: ResultFileRequest) -> dict:
                                            full_grid=request.full_grid)}
 
 
-@app.post("/api/save")
+@route("POST", "/api/save")
 def save(request: SaveRequest) -> dict:
     """The save step: the inputs into the session's raw/, the result and log into a new run.
 
@@ -450,7 +490,7 @@ def save(request: SaveRequest) -> dict:
                                 request.log)
 
 
-@app.get("/api/jobs/{job_id}")
+@route("GET", "/api/jobs/{job_id}")
 def job_status(job_id: str) -> dict:
     """Where the work has got to, including its own log."""
     job = RUNNER.get(job_id)
@@ -459,10 +499,14 @@ def job_status(job_id: str) -> dict:
     return job.as_dict()
 
 
-@app.delete("/api/jobs/{job_id}")
+@route("DELETE", "/api/jobs/{job_id}")
 def cancel_job(job_id: str) -> dict:
     """Stop the work by terminating its process, which is the only way to stop it."""
     job = RUNNER.cancel(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail=f"no such job: {job_id}")
     return job.as_dict()
+
+
+app = Starlette(routes=[*ROUTES, Mount("/static", StaticFiles(directory=STATIC), name="static")],
+                exception_handlers={HTTPException: refusal}, lifespan=lifespan)

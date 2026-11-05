@@ -2,7 +2,8 @@
 # The webapp is a consumer of the library, never the other way round.
 # phoeniks itself is expected on the path via an editable install of the parent
 # repo: run "pip install -e ." from the repo root.
-fastapi>=0.115
+starlette>=0.46
+pydantic>=2.9
 uvicorn[standard]>=0.32
 
 # The native window. Not optional: the program is meant to ship as one executable

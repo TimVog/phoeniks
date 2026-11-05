@@ -55,7 +55,7 @@ fields at once, so naming the cause would be guessing.
 
 ```bash
 pip install -e .                          # the library, from the repo root
-pip install -r webapp/requirements.txt    # fastapi and uvicorn
+pip install -r webapp/requirements.txt    # starlette, pydantic and uvicorn
 
 cd webapp
 python run.py                             # a native window, needs pywebview
