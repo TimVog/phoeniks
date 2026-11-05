@@ -77,7 +77,9 @@ cd webapp && pyinstaller phoeniks.spec
 
 Produces `dist/phoeniks/`, and `dist/phoeniks.app` on macOS.
 
-There is deliberately no single-file build. It sounds tidier and is not: it is the
+`pyinstaller phoeniks.spec -- --onefile` builds `dist/phoeniks-onefile.exe` instead, to
+measure a single-file start on Windows against the folder build. The folder build is the
+one that ships. A single file sounds tidier and is not: it is the
 same program carrying a 126 MB archive that it unpacks into a fresh temporary
 directory on every start. Measured on macOS, past the first run of a new binary, this
 folder build answers in 1 second every time and a single-file build took between 22

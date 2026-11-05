@@ -1,10 +1,13 @@
 # PyInstaller build description for phoeniks as one program.
 #
 #     pyinstaller phoeniks.spec
+#     pyinstaller phoeniks.spec -- --onefile
 #
-# Produces dist/phoeniks/, and dist/phoeniks.app on macOS.
+# Produces dist/phoeniks/, and dist/phoeniks.app on macOS. With --onefile it produces
+# dist/phoeniks-onefile.exe instead, a single-file build kept for measuring its start on
+# Windows against the folder build. It is not the build that ships.
 #
-# **There is deliberately no single-file mode.** PyInstaller offers one, and it is
+# **The folder build is the one that ships.** PyInstaller offers a single file, and it is
 # tempting because "one executable" sounds like the tidier thing to ship. It is not a
 # smaller program. It is this same program carrying a 126 MB archive inside it, which
 # it unpacks into a fresh temporary directory on every start. Measured here on macOS,
@@ -44,9 +47,16 @@
 # current Windows and otherwise installs from Microsoft. That is a runtime dependency
 # of the machine, not something that can be bundled here.
 
+import argparse
 import subprocess
 import sys
 from pathlib import Path
+
+# Options after "--" on the pyinstaller command line
+parser = argparse.ArgumentParser()
+parser.add_argument("--onefile", action="store_true",
+                    help="one executable that unpacks itself on every start")
+options = parser.parse_args()
 
 # The program reads its version and commit from phoeniks/_version.py, which only
 # "pip install -e ." writes. A git pull since then leaves it naming an older commit, and every
@@ -107,30 +117,46 @@ analysis = Analysis(
 
 pyz = PYZ(analysis.pure)
 
-exe = EXE(
-    pyz,
-    analysis.scripts,
-    [],
-    exclude_binaries=True,
-    name="phoeniks",
-    console=False,          # no terminal window standing behind the app
-    disable_windowed_traceback=False,
-    argv_emulation=False,
-    target_arch=None,
-)
+if options.onefile:
+    # Everything inside the executable, unpacked into a temporary folder on every start
+    exe = EXE(
+        pyz,
+        analysis.scripts,
+        analysis.binaries,
+        analysis.datas,
+        [],
+        name="phoeniks-onefile",
+        console=False,
+        disable_windowed_traceback=False,
+        argv_emulation=False,
+        target_arch=None,
+        upx=False,
+    )
+else:
+    exe = EXE(
+        pyz,
+        analysis.scripts,
+        [],
+        exclude_binaries=True,
+        name="phoeniks",
+        console=False,          # no terminal window standing behind the app
+        disable_windowed_traceback=False,
+        argv_emulation=False,
+        target_arch=None,
+    )
 
-collect = COLLECT(
-    exe,
-    analysis.binaries,
-    analysis.datas,
-    strip=False,
-    upx=False,
-    name="phoeniks",
-)
+    collect = COLLECT(
+        exe,
+        analysis.binaries,
+        analysis.datas,
+        strip=False,
+        upx=False,
+        name="phoeniks",
+    )
 
 # The macOS application bundle, which is the shippable artifact on that platform. An
 # .app is itself a directory that the system presents as a single item, which is the
 # other half of why a single-file build buys nothing here.
-if sys.platform == "darwin":
+if sys.platform == "darwin" and not options.onefile:
     app = BUNDLE(collect, name="phoeniks.app",
                  bundle_identifier="io.github.timvog.phoeniks")
