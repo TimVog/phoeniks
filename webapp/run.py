@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import html
 import multiprocessing
 import os
 import signal
@@ -117,19 +118,36 @@ def desktop_ground() -> str:
     return "#17181a" if style == "Dark" else "#fbfbfa"
 
 
-def once(action):
-    """action, run on the first call only. On macOS show() also brings the window to the
-    front, so a second call would pull the app over the manual."""
-    lock = threading.Lock()
-    done = []
+def serve_in_background(port: int) -> tuple[threading.Thread, dict]:
+    """serve() in a thread of its own, so the window can come up while the server imports.
 
-    def run_once(*_args, **_kwargs):
-        with lock:
-            if done:
-                return
-            done.append(True)
-        action()
-    return run_once
+    The imports behind the server, numpy, scipy, sympy and the pipeline, take seconds on a slow
+    machine, and so does the window's own start. One after the other they add up. The outcome
+    dict gets "served" with what serve() returns, or "error" with what stopped it.
+    """
+    outcome: dict = {}
+
+    def start() -> None:
+        try:
+            outcome["served"] = serve(port)
+        except Exception as exc:
+            outcome["error"] = exc
+
+    starter = threading.Thread(target=start, daemon=True)
+    starter.start()
+    return starter, outcome
+
+
+def plain_page(ground: str, message: str) -> str:
+    """A page with one line on the window's own ground, shown while the program starts. The
+    line is set like the name in the program's masthead, in the program's own ink."""
+    ink = "#e8e8e5" if ground == "#17181a" else "#1b1b1a"
+    return ("<!doctype html><html><head><meta charset=\"utf-8\"><style>"
+            f"html, body {{ height: 100%; margin: 0; background: {ground}; color: {ink}; }}"
+            "body { display: flex; align-items: center; justify-content: center;"
+            " font: 600 16.8px system-ui, -apple-system, \"Segoe UI\", sans-serif;"
+            " letter-spacing: 0.02em; }"
+            f"</style></head><body>{html.escape(message)}</body></html>")
 
 
 def unblock_window_toolkit() -> None:
@@ -164,15 +182,21 @@ def main() -> None:
     port = args.port or free_port()
     url = f"http://127.0.0.1:{port}"
     stop = stop_on_signal()
-    server, thread = serve(port)
 
-    try:
-        if args.no_window:
+    if args.no_window:
+        server, thread = serve(port)
+        try:
             say(f"phoeniks is at {url}, press Ctrl+C to stop")
             while thread.is_alive() and not stop.is_set():
                 stop.wait(0.5)
-            return
+        except KeyboardInterrupt:
+            pass
+        finally:
+            shut_down(server, thread)
+        return
 
+    starter, outcome = serve_in_background(port)
+    try:
         unblock_window_toolkit()
         try:
             import webview
@@ -190,6 +214,10 @@ def main() -> None:
             # Without the window toolkit the same pages open in the browser
             import webbrowser
 
+            starter.join()
+            if "error" in outcome:
+                raise outcome["error"] from None
+            thread = outcome["served"][1]
             say(f"pywebview is not installed, so phoeniks opens in your browser at {url}.\n"
                 "Install it with 'pip install -r requirements.txt' for a window of its own.\n"
                 "Press Ctrl+C to stop.")
@@ -203,29 +231,35 @@ def main() -> None:
         # OS webview opens a blob URL inline instead of offering to save it.
         from bridge import Bridge
 
-        # Hidden until the page has loaded, so a dark desktop never sees the webview's white
-        # ground for the moment before the stylesheet paints. The window's own ground follows
-        # the desktop as well, for anything drawn before the page.
-        window = webview.create_window("phoeniks", url, width=1500, height=950,
-                                       min_size=(1100, 700), js_api=Bridge(), hidden=True,
-                                       background_color=desktop_ground())
-        # Shown once, when the page has loaded or after a few seconds if it never does.
-        # loaded fires again on every reload of the page.
-        show = once(window.show)
-        window.events.loaded += show
-        fallback = threading.Timer(5.0, show)
-        fallback.daemon = True
-        fallback.start()
+        # Up at once with one line on the desktop's ground, so the double click shows
+        # it was heard, and so a dark desktop never sees a white webview. The program
+        # takes its place once the server answers.
+        ground = desktop_ground()
+        window = webview.create_window("phoeniks", html=plain_page(ground, "phoeniks is starting"),
+                                       width=1500, height=950, min_size=(1100, 700),
+                                       js_api=Bridge(), background_color=ground)
+
+        def open_program() -> None:
+            starter.join()
+            if "served" in outcome:
+                window.load_url(url)
+            else:
+                error = outcome["error"]
+                window.load_html(plain_page(ground, "phoeniks could not start: "
+                                                    f"{type(error).__name__}: {error}"))
+
         if sys.platform == "darwin":
             # Every window stands on its own, so the manual opens beside the app also while
             # the app is in full screen
             from AppKit import NSWindow
             NSWindow.setAllowsAutomaticWindowTabbing_(False)
-        webview.start()  # returns when the window is closed
+        webview.start(open_program)  # returns when the window is closed
     except KeyboardInterrupt:
         pass
     finally:
-        shut_down(server, thread)
+        starter.join()
+        if "served" in outcome:
+            shut_down(*outcome["served"])
 
 
 def give_output_somewhere() -> None:

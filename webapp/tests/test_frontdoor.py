@@ -738,6 +738,34 @@ def test_a_missing_window_toolkit_is_reported_differently_once_frozen(monkeypatc
     assert "not assembled correctly" in str(raised.value)
 
 
+def fake_webview(opened: dict):
+    """A stand-in for pywebview that records what the program asks of the window."""
+
+    class FakeWindow:
+        def load_url(self, url):
+            opened["url"] = url
+            # The program is in the window now. Prove the server behind it is answering,
+            # which is the one thing a stub could otherwise paper over.
+            with urllib.request.urlopen(url + "/api/build", timeout=5) as answer:
+                opened["served"] = answer.status
+
+        def load_html(self, page):
+            opened["page"] = page
+
+    class FakeWebview:
+        @staticmethod
+        def create_window(title, **kwargs):
+            opened["title"] = title
+            opened["kwargs"] = kwargs
+            return FakeWindow()
+
+        @staticmethod
+        def start(func):
+            func()  # the real one runs it in a thread of its own once the window is up
+
+    return FakeWebview
+
+
 def test_the_window_path_is_taken_and_gets_the_served_url(monkeypatch):
     """Open the window against a stub rather than on someone's desktop.
 
@@ -749,50 +777,37 @@ def test_the_window_path_is_taken_and_gets_the_served_url(monkeypatch):
     import run
 
     opened = {}
-
-    class FakeEvent:
-        def __iadd__(self, handler):
-            opened["shown_on_load"] = handler
-            return self
-
-    class FakeWindow:
-        def __init__(self):
-            self.events = type("Events", (), {"loaded": FakeEvent()})()
-
-        def show(self):
-            opened["shows"] = opened.get("shows", 0) + 1
-
-    class FakeWebview:
-        @staticmethod
-        def create_window(title, url, **kwargs):
-            opened["title"] = title
-            opened["url"] = url
-            opened["kwargs"] = kwargs
-            return FakeWindow()
-
-        @staticmethod
-        def start():
-            # The window is up. Prove the server behind it is answering, which is
-            # the one thing a stub could otherwise paper over.
-            with urllib.request.urlopen(opened["url"] + "/api/build", timeout=5) as answer:
-                opened["served"] = answer.status
-
     port = run.free_port()
-    monkeypatch.setitem(sys.modules, "webview", FakeWebview)
+    monkeypatch.setitem(sys.modules, "webview", fake_webview(opened))
     monkeypatch.setattr(sys, "argv", ["run.py", "--port", str(port)])
     run.main()
 
     assert opened["title"] == "phoeniks"
+    # Up at once with a line on the desktop's ground, visible while the server starts
+    assert "phoeniks is starting" in opened["kwargs"]["html"]
+    assert opened["kwargs"]["background_color"] in opened["kwargs"]["html"]
+    assert not opened["kwargs"].get("hidden")
     assert opened["url"] == f"http://127.0.0.1:{port}"
     assert opened["served"] == 200
-    # Hidden until the page loaded, so a dark desktop sees no white flash
-    assert opened["kwargs"]["hidden"] is True and "shown_on_load" in opened
-    # Shown once: a reload fires loaded again, and show() would pull the app over the manual
-    opened["shown_on_load"]()
-    opened["shown_on_load"]()
-    assert opened["shows"] == 1
     # main() returns only after shutting the server down, so the port is free again.
     assert not wait_for(f"http://127.0.0.1:{port}/api/build", timeout_s=3)
+
+
+def test_a_server_that_cannot_start_says_so_in_the_window(monkeypatch):
+    """A windowed build has no console, so the window is the only place left to say it."""
+    import run
+
+    def broken(_port):
+        raise RuntimeError("no server today")
+
+    opened = {}
+    monkeypatch.setattr(run, "serve", broken)
+    monkeypatch.setitem(sys.modules, "webview", fake_webview(opened))
+    monkeypatch.setattr(sys, "argv", ["run.py", "--port", str(run.free_port())])
+    run.main()
+
+    assert "url" not in opened
+    assert "phoeniks could not start: RuntimeError: no server today" in opened["page"]
 
 
 def test_bundled_paths_follow_the_unpack_directory(monkeypatch, tmp_path):
