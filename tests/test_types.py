@@ -55,20 +55,9 @@ def test_accessors_raise_when_empty():
     data.initial = None
     data.optimized = None
     data.config = None
-    with pytest.raises(AttributeError):
-        data.n
-    with pytest.raises(AttributeError):
-        data.k
-    with pytest.raises(AttributeError):
-        data.alpha
-    with pytest.raises(AttributeError):
-        data.frequency
-    with pytest.raises(AttributeError):
-        data.freq_thz
-    with pytest.raises(AttributeError):
-        data.freq_range
-    with pytest.raises(AttributeError):
-        data.thickness_m
+    for name in ("n", "k", "alpha", "frequency", "freq_thz", "freq_range", "thickness_m"):
+        with pytest.raises(AttributeError):
+            getattr(data, name)
 
 def test_freq_range_none_when_not_ffted():
     # windowed present but FFT not run -> freq_range is the real None, not an error

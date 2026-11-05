@@ -711,11 +711,11 @@ def test_a_missing_window_toolkit_is_reported_differently_once_frozen(monkeypatc
     Driven through sys.modules rather than a subprocess: with pywebview installed,
     taking the real window path in a test would open a window on someone's screen.
     """
-    import resources
-    import run
-
     import threading
     import webbrowser
+
+    import resources
+    import run
 
     monkeypatch.setitem(sys.modules, "webview", None)  # makes "import webview" raise
     opened = []
