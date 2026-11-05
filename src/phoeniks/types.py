@@ -1,5 +1,6 @@
 import csv
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -474,7 +475,10 @@ class THzData:
         prov = provenance()
 
         deps = ", ".join(f"{name} {ver}" for name, ver in prov["dependencies"].items())
-        lines = [f"engine = {prov['summary']}", f"dependencies = {deps}"]
+        # When the file was written, in UTC, so a file read anywhere names the same moment
+        created = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        lines = [f"engine = {prov['summary']}", f"created = {created}",
+                 f"dependencies = {deps}"]
         if self.config is not None:
             o = self.config.optimize
             lines += [f"error_function = {o.error_function}",

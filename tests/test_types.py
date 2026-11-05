@@ -1,4 +1,5 @@
 import csv
+import re
 from pathlib import Path
 
 import numpy as np
@@ -72,6 +73,7 @@ def test_to_csv_roundtrip(tmp_path):
 
     text = p.read_text()
     assert "# engine = phoeniks" in text
+    assert re.search(r"^# created = \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", text, re.MULTILINE)
     assert "# sample_id = 80" in text
     assert "# n_bounds = (1.4, 1.7)\n" in text  # fixture-controlled -> pin exactly
     assert "# columns = frequency (THz), n, alpha (1/cm)\n" in text
