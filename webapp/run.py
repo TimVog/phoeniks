@@ -26,20 +26,7 @@ import socket
 import sys
 import threading
 import time
-
-import uvicorn
-
-
-class Server(uvicorn.Server):
-    """A uvicorn server that can run in a thread.
-
-    Signal handlers can only be installed from the main thread, and the main thread
-    here belongs to the window. Suppressing them is the documented way round it, and
-    shutdown goes through `should_exit` instead.
-    """
-
-    def install_signal_handlers(self) -> None:
-        return
+from typing import Any
 
 
 def say(message: str) -> None:
@@ -60,16 +47,29 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
-def serve(port: int) -> tuple[Server, threading.Thread]:
+def serve(port: int) -> tuple[Any, threading.Thread]:
     """Start the server in the background and return once it is answering.
 
     The app is imported here rather than named as the string "main:app". A packaged
     build is assembled by following imports, and a module that is only ever named in
     a string is a module that does not make it into the bundle. Importing inside the
     function keeps it out of the worker processes, which re-import this file and have
-    no use for the web framework.
+    no use for the web framework. uvicorn is imported here as well, so the window, which
+    waits for nothing else, does not wait for it either.
     """
+    import uvicorn
     from main import app
+
+    class Server(uvicorn.Server):
+        """A uvicorn server that can run in a thread.
+
+        Signal handlers can only be installed from the main thread, and the main thread
+        here belongs to the window. Suppressing them is the documented way round it, and
+        shutdown goes through should_exit instead.
+        """
+
+        def install_signal_handlers(self) -> None:
+            return
 
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
     server = Server(config)
@@ -82,7 +82,7 @@ def serve(port: int) -> tuple[Server, threading.Thread]:
     return server, thread
 
 
-def shut_down(server: Server, thread: threading.Thread) -> None:
+def shut_down(server: Any, thread: threading.Thread) -> None:
     """Stop the server and let its shutdown handler take the worker down with it."""
     server.should_exit = True
     thread.join(timeout=10)
