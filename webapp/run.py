@@ -17,6 +17,7 @@ level would run again in every worker.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import multiprocessing
 import os
 import signal
@@ -131,6 +132,27 @@ def once(action):
     return run_once
 
 
+def unblock_window_toolkit() -> None:
+    """Remove the downloaded-from-the-internet mark from the bundled .NET assemblies.
+
+    Windows marks a downloaded zip, and Explorer passes the mark on to every file it
+    extracts. On Windows the window runs through .NET Framework, which refuses to load an
+    assembly that carries the mark, so a build that was downloaded and unpacked stopped at
+    the window with "Failed to resolve Python.Runtime.Loader.Initialize". The mark is an
+    alternate data stream named Zone.Identifier beside each file, and deleting it is what
+    "Unblock" in the file's properties does. Runs before pywebview is imported, and leaves
+    a file it cannot change as it is.
+    """
+    import resources
+
+    if sys.platform != "win32" or not resources.is_frozen():
+        return
+    for folder in ("pythonnet", "clr_loader", "webview"):
+        for assembly in resources.bundled(folder).rglob("*.dll"):
+            with contextlib.suppress(OSError):
+                os.remove(f"{assembly}:Zone.Identifier")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run phoeniks.")
     parser.add_argument("--no-window", action="store_true",
@@ -151,6 +173,7 @@ def main() -> None:
                 stop.wait(0.5)
             return
 
+        unblock_window_toolkit()
         try:
             import webview
         except ImportError as missing:
