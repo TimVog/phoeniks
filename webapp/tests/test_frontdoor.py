@@ -640,6 +640,50 @@ def test_the_build_stamp_is_the_library_provenance():
     assert 'id="build"' in INDEX
 
 
+def spare_of(runner, timeout_s: float = 60.0):
+    """The runner's ready spare, once it has started."""
+    deadline = time.perf_counter() + timeout_s
+    while time.perf_counter() < deadline:
+        if runner._spare is not None:
+            return runner._spare[0]
+        time.sleep(0.05)
+    raise AssertionError("no spare was started")
+
+
+def test_a_spare_worker_takes_the_next_job_and_is_replaced():
+    """A worker started ahead, with the imports done, takes the next job, gives the same
+    answer as the request, and the runner starts the next spare. Stop and shutdown still
+    terminate what they should."""
+    import jobs
+    import work
+
+    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
+    payload = {"traces": main._traces(request), "params": request.model_dump(),
+               "header": main._header(request)}
+    runner = jobs.JobRunner(warm=("work",))
+    try:
+        runner.warm_up()
+        spare = spare_of(runner)
+        job = runner.submit("extraction", work.extract, payload)
+        assert runner._processes[job.id] is spare, "the job ran in the spare"
+        deadline = time.perf_counter() + 90
+        while job.status == "running" and time.perf_counter() < deadline:
+            time.sleep(0.05)
+        assert job.status == "done", job.error
+        assert job.result["plot"]["n"] == main.extract(request)["plot"]["n"]
+
+        following = spare_of(runner)
+        assert following is not spare, "a new spare replaces the one taken"
+        stopped = runner.submit("extraction", work.extract, payload)
+        assert runner._processes[stopped.id] is following
+        assert runner.cancel(stopped.id).status == "canceled"
+        last = spare_of(runner)
+    finally:
+        runner.shutdown()
+    last.join(timeout=10)
+    assert not last.is_alive(), "shutdown takes the idle spare down"
+
+
 def test_an_unknown_job_is_a_404():
     with pytest.raises(Exception) as raised:
         main.job_status("nosuchjob")

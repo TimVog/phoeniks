@@ -22,6 +22,8 @@ picklable. That is why `work.py` takes and returns plain dictionaries.
 
 from __future__ import annotations
 
+import atexit
+import importlib
 import multiprocessing as mp
 import os
 import queue
@@ -156,6 +158,20 @@ def _run(work: Work, payload: dict[str, Any], channel: Any) -> None:
                      scrub(traceback.format_exc())))
 
 
+def _standby(modules: Sequence[str], inbox: Any, channel: Any) -> None:
+    """A worker started before its job: the imports done ahead, then waiting for the work.
+
+    A fresh interpreter spends seconds importing numpy, scipy and the library before it can
+    compute, about two seconds on a modest Windows machine, and on Windows the program also
+    waited that long to hand a job its data. Done while nobody is waiting, the job starts at
+    once. Still one process per job, so stopping one is still terminating its process.
+    """
+    for name in modules:
+        importlib.import_module(name)
+    work, payload = inbox.get()
+    _run(work, payload, channel)
+
+
 def _duration(seconds: float) -> str:
     """A wait, with as many digits as it can distinguish.
 
@@ -175,11 +191,48 @@ class JobRunner:
     reader behind waiting on a queue nobody will write to.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, warm: Sequence[str] = ()) -> None:
+        """warm names the modules the work imports. With it, warm_up keeps one worker
+        ready with them imported, see _standby, and every job taken starts the next one."""
         self._jobs: dict[str, Job] = {}
         self._processes: dict[str, mp.process.BaseProcess] = {}
         self._lock = threading.Lock()
         self._context = mp.get_context("spawn")
+        self._warm = tuple(warm)
+        self._spare: tuple[mp.process.BaseProcess, Any, Any] | None = None
+        self._closed = False
+        # An idle spare is not daemonic, since the job it takes may own a pool, so
+        # multiprocessing would wait for it at exit. Registered after multiprocessing's own
+        # handler, so it runs first.
+        atexit.register(self._drop_spare)
+
+    def warm_up(self) -> None:
+        """Start a spare worker in the background, when this runner keeps one."""
+        if self._warm and not self._closed:
+            threading.Thread(target=self._make_spare, daemon=True).start()
+
+    def _make_spare(self) -> None:
+        inbox, channel = self._context.Queue(), self._context.Queue()
+        process = self._context.Process(target=_standby, args=(self._warm, inbox, channel))
+        process.start()
+        with self._lock:
+            keep = not self._closed and self._spare is None
+            if keep:
+                self._spare = (process, inbox, channel)
+        if not keep:
+            process.terminate()
+
+    def _take_spare(self) -> tuple[mp.process.BaseProcess, Any, Any] | None:
+        with self._lock:
+            spare, self._spare = self._spare, None
+        if spare is not None and not spare[0].is_alive():
+            return None
+        return spare
+
+    def _drop_spare(self) -> None:
+        spare = self._take_spare()
+        if spare is not None:
+            spare[0].terminate()
 
     def submit(self, kind: str, work: Work, payload: dict[str, Any],
                preamble: Sequence[str] = ()) -> Job:
@@ -195,6 +248,16 @@ class JobRunner:
         job.say(f"{kind} started")
         for line in preamble:
             job.say(line)
+        spare = self._take_spare()
+        if spare is not None:
+            process, inbox, channel = spare
+            with self._lock:
+                self._jobs[job.id] = job
+                self._processes[job.id] = process
+            inbox.put((work, payload))
+            threading.Thread(target=self._drain, args=(job, process, channel), daemon=True).start()
+            self.warm_up()
+            return job
         channel = self._context.Queue()
         # **Not daemonic, because a fit owns a pool and a daemonic process may not have
         # children**: `multiprocessing` refuses outright, so the parallel path failed with
@@ -209,6 +272,7 @@ class JobRunner:
             self._processes[job.id] = process
         process.start()
         threading.Thread(target=self._drain, args=(job, process, channel), daemon=True).start()
+        self.warm_up()
         return job
 
     def _drain(self, job: Job, process: mp.process.BaseProcess, channel: Any) -> None:
@@ -292,9 +356,11 @@ class JobRunner:
             return self._jobs.get(job_id)
 
     def shutdown(self) -> None:
-        """Stop everything still running, for when the window closes."""
+        """Stop everything still running, and the spare, for when the window closes."""
         with self._lock:
+            self._closed = True
             processes = list(self._processes.values())
+        self._drop_spare()
         for process in processes:
             if process.is_alive():
                 process.terminate()

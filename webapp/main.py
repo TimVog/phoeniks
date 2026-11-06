@@ -240,7 +240,8 @@ def _reported():
                             detail=f"{type(exc).__name__}: {exc}") from exc
 
 
-RUNNER = jobs.JobRunner()
+# The worker imports work and through it the library, so a spare can have them ready
+RUNNER = jobs.JobRunner(warm=("work",))
 ROUTES: list = []
 
 
@@ -283,7 +284,9 @@ async def refusal(_request: Request, exc: HTTPException) -> JSONResponse:
 
 @asynccontextmanager
 async def lifespan(_app: Starlette):
-    """Take any running work down with the server."""
+    """A worker ready with its imports while the server runs, and any running work taken
+    down with it."""
+    RUNNER.warm_up()
     yield
     RUNNER.shutdown()
 
