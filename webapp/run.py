@@ -166,6 +166,82 @@ def close_splash() -> None:
         pyi_splash.close()
 
 
+# The WebView2 runtime, in its four release channels, as pywebview looks for it
+WEBVIEW2_KEYS = ("{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", "{2CD8A007-E189-409D-A2C8-9AF4EF3C72AA}",
+                 "{0D50BFEC-CD6A-4F9A-964C-C7416E3ACB10}", "{65C35B14-6C1D-4122-AC46-7148CC9D6497}")
+
+
+def webview2_installed() -> bool:
+    """Whether Windows has the Edge WebView2 runtime the window draws with.
+
+    The same registry lookup pywebview makes before choosing its engine. Without the runtime it
+    falls back to the Internet Explorer engine, which cannot run this program's page, so the
+    program goes to the browser instead. Asked here rather than of pywebview, whose Windows
+    module loads .NET on import. True on other systems, which have their own webviews.
+    """
+    if sys.platform != "win32":
+        return True
+    import platform
+    import winreg
+
+    for key in WEBVIEW2_KEYS:
+        for hive in ("HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE"):
+            node = "" if hive == "HKEY_CURRENT_USER" or platform.machine() == "x86" else "WOW6432Node\\"
+            try:
+                with winreg.OpenKey(getattr(winreg, hive),
+                                    f"SOFTWARE\\{node}Microsoft\\EdgeUpdate\\Clients\\{key}") as found:
+                    version, _ = winreg.QueryValueEx(found, "pv")
+                if int(str(version).split(".")[0]) >= 86:
+                    return True
+            except (OSError, ValueError):
+                continue
+    return False
+
+
+def browser_note(url: str, missing_webview2: bool) -> str:
+    """What the box beside a browser tab says. Worded for the system's own Yes and No."""
+    lines = [f"phoeniks is open in your browser at {url}", ""]
+    if missing_webview2:
+        lines += ["For phoeniks in a window of its own, install the Microsoft Edge WebView2 "
+                  "Runtime.", ""]
+    return "\n".join([*lines, "Open phoeniks in the browser again? No quits phoeniks."])
+
+
+def ask_to_open_again(url: str, missing_webview2: bool) -> bool:
+    """A Windows message box, the one thing that keeps a windowless program in sight and lets
+    it be quit. A plain box needs no toolkit, and its Yes reopens a tab closed by accident."""
+    import ctypes
+
+    yes_no, information, foreground, yes = 0x04, 0x40, 0x10000, 6
+    answer = ctypes.windll.user32.MessageBoxW(None, browser_note(url, missing_webview2), "phoeniks",
+                                              yes_no | information | foreground)
+    return answer == yes
+
+
+def in_browser(url: str, starter: threading.Thread, outcome: dict, missing_webview2: bool,
+               stop: threading.Event) -> None:
+    """The program in the default browser, for --browser and for Windows without WebView2.
+
+    Opened once the server answers. On Windows a message box stands in for the window: Yes
+    opens the tab again, No quits. Elsewhere there is a terminal, and Ctrl+C quits.
+    """
+    import webbrowser
+
+    starter.join()
+    close_splash()
+    if "error" in outcome:
+        raise outcome["error"]
+    webbrowser.open(url)
+    if sys.platform == "win32":
+        while ask_to_open_again(url, missing_webview2):
+            webbrowser.open(url)
+        return
+    say(f"phoeniks is open in your browser at {url}, press Ctrl+C to stop")
+    thread = outcome["served"][1]
+    while thread.is_alive() and not stop.is_set():
+        stop.wait(0.5)
+
+
 def unblock_window_toolkit() -> None:
     """Remove the downloaded-from-the-internet mark from the bundled .NET assemblies.
 
@@ -193,6 +269,8 @@ def main() -> None:
                         help="serve to a browser instead of opening a window")
     parser.add_argument("--port", type=int, default=None,
                         help="port to serve on (default: one the system picks)")
+    parser.add_argument("--browser", action="store_true",
+                        help="open in the default browser instead of a window of its own")
     args = parser.parse_args()
 
     port = args.port or free_port()
@@ -214,6 +292,10 @@ def main() -> None:
 
     starter, outcome = serve_in_background(port)
     try:
+        missing_webview2 = not webview2_installed()
+        if args.browser or missing_webview2:
+            in_browser(url, starter, outcome, missing_webview2, stop)
+            return
         unblock_window_toolkit()
         try:
             import webview

@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from html.parser import HTMLParser
@@ -876,6 +877,82 @@ def test_behind_a_splash_a_failed_start_is_shown_too(monkeypatch):
 
     assert "phoeniks could not start" in opened["page"]
     assert opened["shows"] == 1 and not splash.alive
+
+
+class NoWindow:
+    """pywebview that must not be used: the browser path never builds a window."""
+
+    @staticmethod
+    def create_window(*_args, **_kwargs):
+        raise AssertionError("the browser path built a window")
+
+
+def opened_in_browser(monkeypatch) -> list:
+    """webbrowser.open recorded, with proof that the server answers the address it is given."""
+    import webbrowser
+
+    opened = []
+
+    def record(url):
+        with urllib.request.urlopen(url + "/api/build", timeout=5) as answer:
+            opened.append((url, answer.status))
+
+    monkeypatch.setattr(webbrowser, "open", record)
+    return opened
+
+
+def test_browser_flag_serves_to_the_browser_without_a_window(monkeypatch, capsys):
+    import run
+
+    opened = opened_in_browser(monkeypatch)
+    stopped = threading.Event()
+    stopped.set()  # as if Ctrl+C came right away, so the serving loop returns
+    monkeypatch.setattr(run, "stop_on_signal", lambda: stopped)
+    monkeypatch.setitem(sys.modules, "webview", NoWindow)
+    port = run.free_port()
+    monkeypatch.setattr(sys, "argv", ["run.py", "--browser", "--port", str(port)])
+    run.main()
+
+    assert opened == [(f"http://127.0.0.1:{port}", 200)]
+    assert "open in your browser" in capsys.readouterr().out
+    assert not wait_for(f"http://127.0.0.1:{port}/api/build", timeout_s=3)
+
+
+def test_windows_without_webview2_goes_to_the_browser_with_a_box(monkeypatch):
+    """Without WebView2, pywebview would fall back to the Internet Explorer engine, which cannot
+    run the page. The browser gets it instead, and a message box keeps the program in sight:
+    Yes opens the tab again, No quits."""
+    import run
+
+    answers = [True, False]
+    asked = []
+
+    def ask(url, missing):
+        asked.append(missing)
+        return answers.pop(0)
+
+    opened = opened_in_browser(monkeypatch)
+    monkeypatch.setattr(run.sys, "platform", "win32")
+    monkeypatch.setattr(run, "webview2_installed", lambda: False)
+    monkeypatch.setattr(run, "ask_to_open_again", ask)
+    monkeypatch.setitem(sys.modules, "webview", NoWindow)
+    port = run.free_port()
+    monkeypatch.setattr(sys, "argv", ["run.py", "--port", str(port)])
+    run.main()
+
+    assert len(opened) == 2, "opened, then once more for the Yes"
+    assert asked == [True, True]
+    assert not wait_for(f"http://127.0.0.1:{port}/api/build", timeout_s=3), "No quits"
+
+
+def test_the_box_names_webview2_only_when_it_is_missing():
+    import run
+
+    url = "http://127.0.0.1:8765"
+    assert "WebView2" in run.browser_note(url, missing_webview2=True)
+    assert "WebView2" not in run.browser_note(url, missing_webview2=False)
+    assert url in run.browser_note(url, missing_webview2=False)
+    assert run.browser_note(url, False).endswith("No quits phoeniks.")
 
 
 def test_a_server_that_cannot_start_says_so_in_the_window(monkeypatch):
