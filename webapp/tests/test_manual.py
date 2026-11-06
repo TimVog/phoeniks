@@ -6,6 +6,7 @@ registered. The build itself is one more test, skipped where the docs extra is n
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -177,7 +178,9 @@ def test_the_manual_builds(tmp_path):
     pytest.importorskip("material", reason="the docs extra is not installed")
     finished = subprocess.run(
         [sys.executable, "-m", "mkdocs", "build", "--strict", "--site-dir", str(tmp_path)],
-        cwd=DOCS_DIR.parent, capture_output=True, text=True, encoding="utf-8")
+        cwd=DOCS_DIR.parent, capture_output=True, text=True, encoding="utf-8",
+        # mkdocs writes in the system's code page unless told otherwise, cp1252 on Windows
+        env=os.environ | {"PYTHONUTF8": "1"})
     assert finished.returncode == 0, f"mkdocs build failed:\n{finished.stderr[-3000:]}"
 
     # The manual takes the app's theme by storing it as material's palette choice. Material

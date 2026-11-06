@@ -48,6 +48,16 @@ SAMPLE_MM = 1.5177          # the caliper thickness of the bundled COC example
 SAMPLE_N = 1.527            # its published index near 1 THz
 
 
+@pytest.fixture(autouse=True)
+def webview2_present(monkeypatch):
+    """Every test sees a Windows with WebView2, unless it says otherwise. Without it run.main
+    takes the browser path with a real message box, which on a machine lacking WebView2
+    would stop a test that meant to open a window."""
+    import run
+
+    monkeypatch.setattr(run, "webview2_installed", lambda: True)
+
+
 def measurement(name: str = "coc") -> dict:
     """Both traces of a bundled example, loaded through the Load step's own parser.
 
@@ -783,7 +793,11 @@ def test_the_shell_serves_and_leaves_nothing_behind():
         shell.terminate()
         shell.wait(timeout=20)
         assert not wait_for(f"http://127.0.0.1:{port}/api/build", timeout_s=3), "still serving"
-        time.sleep(0.5)
+        # On Windows terminate ends the shell outright, and its idle worker only learns of it
+        # from its pipe closing, once its imports are done. So the children get some seconds.
+        deadline = time.perf_counter() + 15
+        while child_pids(shell.pid) and time.perf_counter() < deadline:
+            time.sleep(0.5)
         assert not child_pids(shell.pid), "the worker process outlived the server"
     finally:
         if shell.poll() is None:
@@ -791,8 +805,14 @@ def test_the_shell_serves_and_leaves_nothing_behind():
 
 
 def child_pids(pid: int) -> list[str]:
-    """Children of a process, via pgrep, so the test needs no extra dependency."""
-    done = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True, encoding="utf-8")
+    """Children of a process, with what the system has, so the test needs no extra
+    dependency: pgrep on macOS and Linux, PowerShell on Windows."""
+    if sys.platform == "win32":
+        ask = ["powershell", "-NoProfile", "-Command",
+               f"(Get-CimInstance Win32_Process -Filter 'ParentProcessId={pid}').ProcessId"]
+    else:
+        ask = ["pgrep", "-P", str(pid)]
+    done = subprocess.run(ask, capture_output=True, text=True, encoding="utf-8", errors="replace")
     return [line.strip() for line in done.stdout.splitlines() if line.strip()]
 
 
@@ -999,8 +1019,11 @@ def opened_in_browser(monkeypatch) -> list:
 
 
 def test_browser_flag_serves_to_the_browser_without_a_window(monkeypatch, capsys):
+    """The path with a terminal, as on macOS and Linux. Windows shows a message box instead,
+    which the test after this one covers with the box stood in for."""
     import run
 
+    monkeypatch.setattr(run.sys, "platform", "linux")
     opened = opened_in_browser(monkeypatch)
     stopped = threading.Event()
     stopped.set()  # as if Ctrl+C came right away, so the serving loop returns
