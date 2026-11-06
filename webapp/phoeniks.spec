@@ -125,6 +125,10 @@ analysis = Analysis(
 
 pyz = PYZ(analysis.pure)
 
+# The program's icon, made from static/logo.svg by icons/make_icons.py. On Windows the
+# window and the taskbar take it from the executable.
+ICON = str(Path(SPECPATH) / "icons" / ("phoeniks.icns" if sys.platform == "darwin" else "phoeniks.ico"))
+
 splash = None
 if sys.platform != "darwin":
     from PIL import Image, ImageDraw, ImageFont
@@ -141,9 +145,11 @@ if sys.platform != "darwin":
     splash_image = Path(workpath) / "splash.png"
     splash_image.parent.mkdir(parents=True, exist_ok=True)
     tile = Image.new("RGB", (420, 120), "#fbfbfa")
+    logo = Image.open(Path(SPECPATH) / "icons" / "splash_logo.png").convert("RGBA")
+    tile.paste(logo, (16, (120 - logo.height) // 2), logo)
     draw = ImageDraw.Draw(tile)
     draw.rectangle((0, 0, 419, 119), outline="#d6d6d2")
-    draw.text((210, 60), "phoeniks is starting", fill="#1b1b1a", font=splash_font(22), anchor="mm")
+    draw.text((132, 60), "phoeniks is starting", fill="#1b1b1a", font=splash_font(22), anchor="lm")
     tile.save(splash_image)
     splash = Splash(str(splash_image), binaries=analysis.binaries, datas=analysis.datas)
 with_splash = [splash] if splash else []
@@ -160,6 +166,7 @@ if options.onefile:
         analysis.datas,
         [],
         name="phoeniks-onefile",
+        icon=ICON,
         console=False,
         disable_windowed_traceback=False,
         argv_emulation=False,
@@ -174,6 +181,7 @@ else:
         [],
         exclude_binaries=True,
         name="phoeniks",
+        icon=ICON,
         console=False,          # no terminal window standing behind the app
         disable_windowed_traceback=False,
         argv_emulation=False,
@@ -194,5 +202,5 @@ else:
 # .app is itself a directory that the system presents as a single item, which is the
 # other half of why a single-file build buys nothing here.
 if sys.platform == "darwin" and not options.onefile:
-    app = BUNDLE(collect, name="phoeniks.app",
+    app = BUNDLE(collect, name="phoeniks.app", icon=str(Path(SPECPATH) / "icons" / "phoeniks.icns"),
                  bundle_identifier="io.github.timvog.phoeniks")

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Crest: flame feathers sweeping to the right, dark outer ones pushed up by the strap -->
+  <g id="crest">
+    <path d="M72 58 C66 80 80 100 80 120 L62 126 C54 104 60 80 72 58 Z" fill="#9c1f1f"/>
+    <path d="M222 74 C204 86 202 106 200 128 L184 122 C188 100 200 84 222 74 Z" fill="#9c1f1f"/>
+    <path d="M104 26 C98 52 112 80 106 112 L78 116 C70 90 84 56 104 26 Z" fill="#d23a22"/>
+    <path d="M100 58 C96 76 102 94 98 114 L84 116 C80 98 88 76 100 58 Z" fill="#f07a1e"/>
+    <path d="M200 30 C186 56 190 90 182 118 L150 114 C152 82 168 52 200 30 Z" fill="#d23a22"/>
+    <path d="M190 62 C178 80 178 98 172 116 L158 116 C160 94 170 76 190 62 Z" fill="#f07a1e"/>
+    <path d="M152 6 C146 40 172 70 160 112 L100 112 C94 76 126 50 152 6 Z" fill="#d23a22"/>
+    <path d="M146 36 C142 60 156 84 146 112 L114 112 C110 84 128 62 146 36 Z" fill="#f07a1e"/>
+    <path d="M140 64 C138 82 144 96 136 112 L120 112 C118 96 128 82 140 64 Z" fill="#f8b62c"/>
+  </g>
+  <!-- Chest feathers, a flame in the middle -->
+  <g id="body">
+    <path d="M70 160 C60 196 46 224 38 252 L218 252 C210 224 196 196 186 160 Z" fill="#d23a22"/>
+    <path d="M44 252 C50 226 62 206 78 194 C82 214 80 236 74 252 Z" fill="#9c1f1f"/>
+    <path d="M212 252 C206 226 194 206 178 194 C174 214 176 236 182 252 Z" fill="#9c1f1f"/>
+    <path d="M78 252 C82 230 92 212 106 200 C108 220 104 238 98 252 Z" fill="#f07a1e"/>
+    <path d="M178 252 C174 230 164 212 150 200 C148 220 152 238 158 252 Z" fill="#f07a1e"/>
+    <path d="M128 194 C147 210 153 232 143 252 L113 252 C103 232 109 210 128 194 Z" fill="#f8b62c"/>
+    <path d="M128 216 C137 228 139 241 134 252 L122 252 C117 241 119 228 128 216 Z" fill="#ffe58a"/>
+  </g>
+  <!-- Head -->
+  <g id="head">
+    <ellipse cx="128" cy="134" rx="64" ry="56" fill="#d23a22"/>
+  </g>
+  <!-- Laser safety goggles: strap with side pieces, white frame, teal lenses -->
+  <g id="goggles">
+    <rect x="44" y="117" width="168" height="18" rx="6" fill="#2a2a2e"/>
+    <rect x="58" y="112" width="16" height="28" rx="5" fill="#1b1b1e"/>
+    <rect x="182" y="112" width="16" height="28" rx="5" fill="#1b1b1e"/>
+    <rect x="68" y="102" width="120" height="48" rx="24" fill="#f4f4f0" stroke="#b9bec4" stroke-width="3"/>
+    <ellipse cx="100" cy="126" rx="21" ry="16" fill="#0f5e63"/>
+    <ellipse cx="156" cy="126" rx="21" ry="16" fill="#0f5e63"/>
+    <ellipse cx="92" cy="119" rx="7" ry="4" fill="#9fe8e0" transform="rotate(-20 92 119)"/>
+    <ellipse cx="148" cy="119" rx="7" ry="4" fill="#9fe8e0" transform="rotate(-20 148 119)"/>
+  </g>
+  <!-- Beak -->
+  <g id="beak">
+    <path d="M110 146 C118 139 138 139 146 146 C147 162 138 178 128 188 C118 178 109 162 110 146 Z" fill="#f8b62c"/>
+    <path d="M128 141 C136 141 142 143 146 146 C147 162 138 178 128 188 Z" fill="#e0901c"/>
+  </g>
+</svg>

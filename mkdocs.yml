@@ -17,6 +17,8 @@ theme:
   # One template override, so the manual takes the app's theme from the link that opens it
   custom_dir: overrides
   language: en
+  # The program's logo as the tab icon, a copy that webapp/icons/make_icons.py keeps in step
+  favicon: assets/logo.svg
   # The theme fetches Roboto from Google Fonts by default, which is a request to a
   # third party on every page view and a request that simply hangs with no network.
   # false falls back to the reader's system font stack. Vendoring the woff2 files is
