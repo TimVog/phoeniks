@@ -1630,9 +1630,21 @@ let thicknessAsked = 0;
 
 function runThickness() {
   const asked = ++thicknessAsked;
+  // Until its first answer the quasi-space box says it is running, as the algorithm boxes do
+  qsWaiting = !qsTried;
+  drawTree();
   return attempt(async () => {
     readings.thickness = [];
-    const out = await call("POST", "/api/thickness", { ...form(), compute_spectrum: true });
+    let out;
+    try {
+      out = await call("POST", "/api/thickness", { ...form(), compute_spectrum: true });
+    } finally {
+      // Answered or refused, the newest request ends the waiting
+      if (asked === thicknessAsked && qsWaiting) {
+        qsWaiting = false;
+        drawTree();
+      }
+    }
     if (asked !== thicknessAsked) return;
     readings.thickness = out.readings;
     computedMm = out.spectrum_um === null ? null : out.spectrum_um / 1e3;
@@ -1662,6 +1674,7 @@ function runThickness() {
 // What quasi-space found on entry, the index the pulse delay implies at the seed, and what
 // the local algorithms gave, null until they ran on the inputs as they are
 let qsTried = false;
+let qsWaiting = false;
 let pulseIndex = null;
 let lastQs = null;
 let treeResult = null;
@@ -1697,7 +1710,8 @@ function drawTree(plots = true) {
   $("node-echo").hidden = echoMm === null;
   if (echoMm === null && $("thickness_from_echo").checked) $("thickness_from_data").checked = true;
   const from = source();
-  $("seed-qs").textContent = computedMm !== null ? length(computedMm)
+  $("seed-qs").classList.toggle("running", qsWaiting);
+  $("seed-qs").textContent = qsWaiting ? "running" : computedMm !== null ? length(computedMm)
     : qsTried ? "no peak found" : "";
   $("seed-echo").textContent = echoMm === null ? "" : length(echoMm);
   $("node-qs").classList.toggle("on", from === "spectrum");
