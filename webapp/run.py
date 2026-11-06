@@ -150,14 +150,19 @@ def plain_page(ground: str, message: str) -> str:
             f"</style></head><body>{html.escape(message)}</body></html>")
 
 
-def close_splash() -> None:
-    """Close the splash screen of a Windows build, which its launcher shows before Python runs.
-    From a checkout, or on macOS, there is no splash and pyi_splash does not exist."""
+def splash_is_up() -> bool:
+    """Whether the splash screen of a Windows build is showing. Its launcher shows it before
+    Python runs. From a checkout, or on macOS, there is none and pyi_splash does not exist."""
     try:
         import pyi_splash
     except ImportError:
-        return
-    if pyi_splash.is_alive():
+        return False
+    return pyi_splash.is_alive()
+
+
+def close_splash() -> None:
+    if splash_is_up():
+        import pyi_splash
         pyi_splash.close()
 
 
@@ -243,19 +248,41 @@ def main() -> None:
         # OS webview opens a blob URL inline instead of offering to save it.
         from bridge import Bridge
 
-        # Up at once with one line on the desktop's ground, so the double click shows
-        # it was heard, and so a dark desktop never sees a white webview. The program
-        # takes its place once the server answers.
+        # Without a splash the window is up at once with one line on the desktop's ground, so
+        # the double click shows it was heard, and a dark desktop never sees a white webview.
+        # With one, the splash is that answer, and the window stays hidden until the program
+        # has loaded, so the start is announced once.
         ground = desktop_ground()
+        splash = splash_is_up()
         window = webview.create_window("phoeniks", html=plain_page(ground, "phoeniks is starting"),
                                        width=1500, height=950, min_size=(1100, 700),
-                                       js_api=Bridge(), background_color=ground)
+                                       js_api=Bridge(), background_color=ground, hidden=splash)
+        revealed = threading.Event()
+        program_requested = threading.Event()
 
-        # The window answers the double click from here on
-        window.events.shown += lambda *_: close_splash()
+        def reveal() -> None:
+            """Show the window and close the splash, once. A reload fires loaded again, and
+            show() would pull the program over the manual."""
+            if revealed.is_set():
+                return
+            revealed.set()
+            if splash:
+                window.show()
+            close_splash()
+
+        if splash:
+            # The program, not the start line, ends the splash. A start that never finishes
+            # still gets its window in the end.
+            window.events.loaded += lambda *_: program_requested.is_set() and reveal()
+            fallback = threading.Timer(60.0, reveal)
+            fallback.daemon = True
+            fallback.start()
+        else:
+            window.events.shown += lambda *_: reveal()
 
         def open_program() -> None:
             starter.join()
+            program_requested.set()
             if "served" in outcome:
                 window.load_url(url)
             else:
