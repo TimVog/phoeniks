@@ -698,6 +698,42 @@ def test_no_animation_is_named_after_a_keyword_of_the_shorthand():
     assert not names & keywords, names & keywords
 
 
+def test_a_program_with_an_idle_spare_still_exits():
+    """An idle spare is not a daemon, so multiprocessing waits for it at exit unless the
+    runner ends it first. That has to hold without anyone calling shutdown, as in a script
+    or this test run, which hung at exit when the order of the exit handlers was wrong."""
+    script = ("import sys, time\n"
+              f"sys.path.insert(0, {str(WEBAPP)!r})\n"
+              "import jobs\n"
+              "runner = jobs.JobRunner(warm=('work',))\n"
+              "runner.warm_up()\n"
+              "while runner._spare is None:\n"
+              "    time.sleep(0.05)\n"
+              # Long enough that the spare has its imports and waits for work
+              "time.sleep(3)\n")
+    finished = subprocess.run([sys.executable, "-c", script], timeout=30, capture_output=True)
+    assert finished.returncode == 0, finished.stderr.decode()[-2000:]
+
+
+def test_a_program_that_stopped_a_job_at_once_still_exits():
+    """A job stopped before the spare had read all of it left the thread that hands it over
+    waiting, and multiprocessing waited for that thread at exit."""
+    script = ("import sys, time\n"
+              f"sys.path.insert(0, {str(WEBAPP)!r})\n"
+              "import numpy as np\n"
+              "import jobs, work\n"
+              "runner = jobs.JobRunner(warm=('work',))\n"
+              "runner.warm_up()\n"
+              "while runner._spare is None:\n"
+              "    time.sleep(0.05)\n"
+              "time.sleep(3)\n"
+              # More than a pipe holds, so the spare reads it in pieces
+              "job = runner.submit('extraction', work.extract, {'traces': [np.zeros(200_000)]})\n"
+              "runner.cancel(job.id)\n")
+    finished = subprocess.run([sys.executable, "-c", script], timeout=30, capture_output=True)
+    assert finished.returncode == 0, finished.stderr.decode()[-2000:]
+
+
 def test_an_unknown_job_is_a_404():
     with pytest.raises(Exception) as raised:
         main.job_status("nosuchjob")

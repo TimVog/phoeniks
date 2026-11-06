@@ -25,8 +25,13 @@ from __future__ import annotations
 import atexit
 import importlib
 import multiprocessing as mp
+
+# Imported here for its exit handler, so that it is registered before JobRunner's own. Exit
+# handlers run newest first, and multiprocessing's waits for every child that is not a
+# daemon, which an idle spare is not: registered later, it waited for a spare that the
+# runner's handler, never reached, would have ended.
+import multiprocessing.util
 import os
-import queue
 import signal
 import threading
 import time
@@ -143,18 +148,19 @@ def _terminate_children(signum: int, _frame: Any) -> None:
 
 
 def _run(work: Work, payload: dict[str, Any], channel: Any) -> None:
-    """The worker side, in the spawned interpreter."""
+    """The worker side, in the spawned interpreter. channel is the sending end of a pipe to
+    the runner, see JobRunner._make_spare for why not a queue."""
     signal.signal(signal.SIGTERM, _terminate_children)
 
     def report(done: int, total: int, note: str = "",
                extend: dict[str, list[float]] | None = None,
                replace: dict[str, Any] | None = None) -> None:
-        channel.put(("progress", done, total, note, extend, replace))
+        channel.send(("progress", done, total, note, extend, replace))
 
     try:
-        channel.put(("result", work(payload, report)))
+        channel.send(("result", work(payload, report)))
     except Exception as exc:
-        channel.put(("error", scrub(f"{type(exc).__name__}: {exc}"),
+        channel.send(("error", scrub(f"{type(exc).__name__}: {exc}"),
                      scrub(traceback.format_exc())))
 
 
@@ -168,7 +174,10 @@ def _standby(modules: Sequence[str], inbox: Any, channel: Any) -> None:
     """
     for name in modules:
         importlib.import_module(name)
-    work, payload = inbox.get()
+    try:
+        work, payload = inbox.recv()
+    except EOFError:
+        return  # the runner let it go without a job
     _run(work, payload, channel)
 
 
@@ -188,7 +197,7 @@ class JobRunner:
 
     One reader thread per job drains the worker's channel. The thread ends when the worker
     posts a terminal message or the process goes away, so a terminated job does not leave a
-    reader behind waiting on a queue nobody will write to.
+    reader behind waiting on a pipe nobody will write to.
     """
 
     def __init__(self, warm: Sequence[str] = ()) -> None:
@@ -200,27 +209,45 @@ class JobRunner:
         self._context = mp.get_context("spawn")
         self._warm = tuple(warm)
         self._spare: tuple[mp.process.BaseProcess, Any, Any] | None = None
+        self._warming = False
         self._closed = False
         # An idle spare is not daemonic, since the job it takes may own a pool, so
         # multiprocessing would wait for it at exit. Registered after multiprocessing's own
-        # handler, so it runs first.
-        atexit.register(self._drop_spare)
+        # handler (see the import of multiprocessing.util), so it runs first.
+        atexit.register(self.shutdown)
 
     def warm_up(self) -> None:
-        """Start a spare worker in the background, when this runner keeps one."""
-        if self._warm and not self._closed:
-            threading.Thread(target=self._make_spare, daemon=True).start()
+        """Start a spare worker in the background, when this runner keeps one and none is
+        ready or on its way."""
+        with self._lock:
+            if not self._warm or self._closed or self._warming or self._spare is not None:
+                return
+            self._warming = True
+        threading.Thread(target=self._make_spare, daemon=True).start()
 
     def _make_spare(self) -> None:
-        inbox, channel = self._context.Queue(), self._context.Queue()
-        process = self._context.Process(target=_standby, args=(self._warm, inbox, channel))
+        """A spare caught starting while the runner shuts down is ended once it has started,
+        here, since shutdown cannot know it yet."""
+        # Pipes, not multiprocessing queues, here and in submit. With queues, a worker started
+        # beside the spare sometimes died at once, unable to open its queue's semaphores, and
+        # a job stopped right after the hand-over left the queue's writer thread holding the
+        # program open at exit. A pipe has neither semaphores nor a writer thread.
+        inbox_out, inbox = self._context.Pipe(duplex=False)
+        channel, channel_in = self._context.Pipe(duplex=False)
+        process = self._context.Process(target=_standby, args=(self._warm, inbox_out, channel_in))
         process.start()
+        # The child's ends are the child's: closed here, a worker that dies is an end of file
+        inbox_out.close()
+        channel_in.close()
         with self._lock:
+            self._warming = False
             keep = not self._closed and self._spare is None
             if keep:
                 self._spare = (process, inbox, channel)
         if not keep:
             process.terminate()
+            inbox.close()
+            channel.close()
 
     def _take_spare(self) -> tuple[mp.process.BaseProcess, Any, Any] | None:
         with self._lock:
@@ -251,14 +278,23 @@ class JobRunner:
         spare = self._take_spare()
         if spare is not None:
             process, inbox, channel = spare
-            with self._lock:
-                self._jobs[job.id] = job
-                self._processes[job.id] = process
-            inbox.put((work, payload))
-            threading.Thread(target=self._drain, args=(job, process, channel), daemon=True).start()
-            self.warm_up()
-            return job
-        channel = self._context.Queue()
+            try:
+                inbox.send((work, payload))
+            except OSError:
+                # Gone between the check and the hand-over: it takes no job, a fresh one does
+                process.terminate()
+                channel.close()
+            else:
+                with self._lock:
+                    self._jobs[job.id] = job
+                    self._processes[job.id] = process
+                threading.Thread(target=self._drain, args=(job, process, channel),
+                                 daemon=True).start()
+                self.warm_up()
+                return job
+            finally:
+                inbox.close()
+        channel, channel_in = self._context.Pipe(duplex=False)
         # **Not daemonic, because a fit owns a pool and a daemonic process may not have
         # children**: `multiprocessing` refuses outright, so the parallel path failed with
         # "daemonic processes are not allowed to have children" rather than merely running
@@ -266,20 +302,32 @@ class JobRunner:
         # already does that job from a `finally` on both of the program's exit paths, with
         # `_terminate_children` carrying it one level further down. Neither the flag nor
         # `shutdown` survives a `SIGKILL`, so nothing is lost that was there before.
-        process = self._context.Process(target=_run, args=(work, payload, channel))
+        process = self._context.Process(target=_run, args=(work, payload, channel_in))
         with self._lock:
             self._jobs[job.id] = job
             self._processes[job.id] = process
         process.start()
+        channel_in.close()
         threading.Thread(target=self._drain, args=(job, process, channel), daemon=True).start()
         self.warm_up()
         return job
 
     def _drain(self, job: Job, process: mp.process.BaseProcess, channel: Any) -> None:
+        try:
+            self._read(job, process, channel)
+        finally:
+            channel.close()
+
+    def _read(self, job: Job, process: mp.process.BaseProcess, channel: Any) -> None:
         while True:
             try:
-                message = channel.get(timeout=0.2)
-            except queue.Empty:
+                message = channel.recv() if channel.poll(0.2) else None
+            except (EOFError, OSError):
+                # The worker's end closed with no result: it ended or was ended
+                process.join(timeout=5)
+                self._finish_if_dead(job, process)
+                return
+            if message is None:
                 if not process.is_alive():
                     self._finish_if_dead(job, process)
                     return
