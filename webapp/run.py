@@ -26,6 +26,7 @@ import socket
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 
@@ -265,6 +266,15 @@ def unblock_window_toolkit() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run phoeniks.")
+def program_icon() -> str | None:
+    """The icon for the Dock or the taskbar when running from a checkout, where they would
+    show the Python interpreter's. A build carries its own, in the executable or the app, and
+    has no icons folder beside it, so there this is None."""
+    icon = Path(__file__).resolve().parent / "icons" / (
+        "phoeniks.icns" if sys.platform == "darwin" else "phoeniks.ico")
+    return str(icon) if icon.is_file() else None
+
+
     parser.add_argument("--no-window", action="store_true",
                         help="serve to a browser instead of opening a window")
     parser.add_argument("--port", type=int, default=None,
@@ -377,7 +387,7 @@ def main() -> None:
             # the app is in full screen
             from AppKit import NSWindow
             NSWindow.setAllowsAutomaticWindowTabbing_(False)
-        webview.start(open_program)  # returns when the window is closed
+        webview.start(open_program, icon=program_icon())  # returns when the window is closed
     except KeyboardInterrupt:
         pass
     finally:

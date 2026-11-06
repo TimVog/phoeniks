@@ -842,7 +842,8 @@ def fake_webview(opened: dict):
             return window
 
         @staticmethod
-        def start(func):
+        def start(func, icon=None):
+            opened["icon"] = icon
             window = opened["window"]
             if not opened["kwargs"].get("hidden"):
                 window.events.shown.fire()
@@ -875,6 +876,8 @@ def test_the_window_path_is_taken_and_gets_the_served_url(monkeypatch):
     assert not opened["kwargs"].get("hidden")
     assert opened["url"] == f"http://127.0.0.1:{port}"
     assert opened["served"] == 200
+    # From a checkout the Dock or the taskbar shows the program's icon, not Python's
+    assert opened["icon"] and Path(opened["icon"]).is_file()
     # main() returns only after shutting the server down, so the port is free again.
     assert not wait_for(f"http://127.0.0.1:{port}/api/build", timeout_s=3)
 
