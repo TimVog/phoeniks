@@ -1016,6 +1016,32 @@ def test_the_box_names_webview2_only_when_it_is_missing():
     assert run.browser_note(url, False).endswith("No quits phoeniks.")
 
 
+def test_a_port_in_use_is_named_in_the_window(monkeypatch):
+    """--port on a port another program holds: the window says which port and what to do,
+    rather than that a server thread stopped."""
+    import socket
+
+    import run
+
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        port = other.getsockname()[1]
+        opened = {}
+        monkeypatch.setitem(sys.modules, "webview", fake_webview(opened))
+        monkeypatch.setattr(sys, "argv", ["run.py", "--port", str(port)])
+        run.main()
+        assert "url" not in opened
+        assert (f"phoeniks could not start: port {port} is in use by another program"
+                in opened["page"])
+        assert "Error" not in opened["page"], "no exception type in a message for a person"
+
+        monkeypatch.setattr(sys, "argv", ["run.py", "--no-window", "--port", str(port)])
+        with pytest.raises(SystemExit, match=f"port {port} is in use"):
+            run.main()
+    assert run.port_free(port), "free again once the other program let go"
+
+
 def test_a_server_that_cannot_start_says_so_in_the_window(monkeypatch):
     """A windowed build has no console, so the window is the only place left to say it."""
     import run

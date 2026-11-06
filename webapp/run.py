@@ -48,6 +48,24 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
+class StartError(Exception):
+    """A reason the program cannot start, written for the person who started it."""
+
+
+def port_free(port: int) -> bool:
+    """Whether the server could listen on port. With the address reuse uvicorn asks for on
+    macOS and Linux, so a port that a phoeniks just closed still counts as free. On Windows
+    the same option would let a second program take a port in use, so it stays off there."""
+    with socket.socket() as probe:
+        if sys.platform != "win32":
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
 def serve(port: int) -> tuple[Any, threading.Thread]:
     """Start the server in the background and return once it is answering.
 
@@ -58,6 +76,11 @@ def serve(port: int) -> tuple[Any, threading.Thread]:
     no use for the web framework. uvicorn is imported here as well, so the window, which
     waits for nothing else, does not wait for it either.
     """
+    # A port the system picked is free. One asked for with --port may not be, and the server
+    # would only say so in a console a windowed build does not have.
+    if not port_free(port):
+        raise StartError(f"port {port} is in use by another program. Start phoeniks without "
+                           "--port and it picks a free port itself.")
     import uvicorn
     from main import app
 
@@ -243,6 +266,15 @@ def in_browser(url: str, starter: threading.Thread, outcome: dict, missing_webvi
         stop.wait(0.5)
 
 
+def program_icon() -> str | None:
+    """The icon for the Dock or the taskbar when running from a checkout, where they would
+    show the Python interpreter's. A build carries its own, in the executable or the app, and
+    has no icons folder beside it, so there this is None."""
+    icon = Path(__file__).resolve().parent / "icons" / (
+        "phoeniks.icns" if sys.platform == "darwin" else "phoeniks.ico")
+    return str(icon) if icon.is_file() else None
+
+
 def unblock_window_toolkit() -> None:
     """Remove the downloaded-from-the-internet mark from the bundled .NET assemblies.
 
@@ -266,15 +298,6 @@ def unblock_window_toolkit() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run phoeniks.")
-def program_icon() -> str | None:
-    """The icon for the Dock or the taskbar when running from a checkout, where they would
-    show the Python interpreter's. A build carries its own, in the executable or the app, and
-    has no icons folder beside it, so there this is None."""
-    icon = Path(__file__).resolve().parent / "icons" / (
-        "phoeniks.icns" if sys.platform == "darwin" else "phoeniks.ico")
-    return str(icon) if icon.is_file() else None
-
-
     parser.add_argument("--no-window", action="store_true",
                         help="serve to a browser instead of opening a window")
     parser.add_argument("--port", type=int, default=None,
@@ -289,7 +312,10 @@ def program_icon() -> str | None:
 
     if args.no_window:
         close_splash()
-        server, thread = serve(port)
+        try:
+            server, thread = serve(port)
+        except StartError as failure:
+            raise SystemExit(f"phoeniks could not start: {failure}") from None
         try:
             say(f"phoeniks is at {url}, press Ctrl+C to stop")
             while thread.is_alive() and not stop.is_set():
@@ -379,8 +405,9 @@ def program_icon() -> str | None:
                 window.load_url(url)
             else:
                 error = outcome["error"]
-                window.load_html(plain_page(ground, "phoeniks could not start: "
-                                                    f"{type(error).__name__}: {error}"))
+                # A failure written for the person goes out as it is, any other names its type
+                said = str(error) if isinstance(error, StartError) else f"{type(error).__name__}: {error}"
+                window.load_html(plain_page(ground, f"phoeniks could not start: {said}"))
 
         if sys.platform == "darwin":
             # Every window stands on its own, so the manual opens beside the app also while
