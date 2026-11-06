@@ -401,8 +401,9 @@ button:disabled { opacity: 0.45; cursor: default; }
    told about it invisible rather than a plot spilling over its border. */
 .plot { height: max(22rem, 55vh); overflow: hidden; border: 1px solid var(--line);
         border-radius: 6px; }
-/* Three panes from the echo step on, each needing room for its own axis. */
-#time-plot { height: max(36rem, 80vh); }
+/* Three panes from the echo step on, each needing room for its own axis. Before that the
+   time plot holds the loaded traces in one pane and keeps the height every plot has. */
+#time-plot.panes { height: max(36rem, 80vh); }
 /* The footer and the log sit above whatever is behind them, so nothing shows through
    even while a redraw is in flight. */
 .foot, .console, .grip { position: relative; z-index: 1; }

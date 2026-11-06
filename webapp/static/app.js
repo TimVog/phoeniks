@@ -266,7 +266,10 @@ function drawTime() {
   drawPulse();
   drawSpectrum();
   drawThicknessPlots();
-  if (lastEchoPayload && at >= STEPS.indexOf("signal")) {
+  // Three panes from the echo step on need the taller plot, the loaded traces are one
+  const panes = Boolean(lastEchoPayload && at >= STEPS.indexOf("signal"));
+  $("time-plot").classList.toggle("panes", panes);
+  if (panes) {
     // From the window step on, whenever its fields hold a window, also while it is being
     // moved and its step is running again.
     const withWindow = at >= STEPS.indexOf("window") && $("window_start_ps").value !== "";
