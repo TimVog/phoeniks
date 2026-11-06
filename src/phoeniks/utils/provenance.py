@@ -31,7 +31,7 @@ def _git(*args: str) -> str | None:
         # Without a window: on Windows a console program started from a windowed one would
         # flash a console window
         result = subprocess.run(["git", "-C", str(_REPO_ROOT), *args],
-                                capture_output=True, text=True, timeout=5,
+                                capture_output=True, text=True, encoding="utf-8", timeout=5,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError):
         return None

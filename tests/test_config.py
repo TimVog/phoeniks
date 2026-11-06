@@ -33,7 +33,8 @@ def test_from_toml_reads_file(tmp_path):
     p.write_text(
       "[optimize]\n"
       "n_bounds = [1.2, 1.6]\n"
-      "k_bounds = [-0.05, inf]\n"
+      "k_bounds = [-0.05, inf]\n",
+      encoding="utf-8",
     )
     cfg = ExtractionConfig.from_toml(p)
     assert isinstance(cfg, ExtractionConfig)

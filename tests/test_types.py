@@ -71,7 +71,7 @@ def test_to_csv_roundtrip(tmp_path):
     p = data.to_csv(tmp_path / "out.csv", header_extra={"sample_id": 80})
     assert isinstance(p, Path)
 
-    text = p.read_text()
+    text = p.read_text(encoding="utf-8")
     assert "# engine = phoeniks" in text
     assert re.search(r"^# created = \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", text, re.MULTILINE)
     assert "# sample_id = 80" in text
@@ -105,7 +105,7 @@ def test_to_csv_omits_config_line_when_none(tmp_path):
     p = data.to_csv(tmp_path / "out.csv", header_extra={"sample_id": 80})
     assert isinstance(p, Path)
 
-    text = p.read_text()
+    text = p.read_text(encoding="utf-8")
     assert "# engine = " in text
     assert "# error_function" not in text
     assert "# thickness = " in text
@@ -129,7 +129,7 @@ def _make_dense():
 
 
 def _rows(path):
-    return [r for r in csv.reader(path.read_text().splitlines()) if r and not r[0].startswith("#")]
+    return [r for r in csv.reader(path.read_text(encoding="utf-8").splitlines()) if r and not r[0].startswith("#")]
 
 
 def test_adapted_grid_spans_the_trace_resolution():
@@ -147,7 +147,7 @@ def test_to_csv_writes_every_step_th_computed_frequency_as_computed(tmp_path):
     assert [float(r[1]) for r in rows] == list(data.n[band[::20]])
     assert [float(r[2]) for r in rows] == list(data.alpha[band[::20]])
     assert "# frequency_grid = adapted, 10.0 GHz, 1 in 20 computed frequencies\n" \
-        in path.read_text()
+        in path.read_text(encoding="utf-8")
 
 
 def test_to_csv_full_grid_writes_every_computed_frequency(tmp_path):
@@ -155,14 +155,14 @@ def test_to_csv_full_grid_writes_every_computed_frequency(tmp_path):
     path = data.to_csv(tmp_path / "out.csv", full_grid=True)
     band = (data.frequency >= 0.2e12) & (data.frequency <= 0.8e12)
     assert len(_rows(path)) == band.sum()
-    assert "# frequency_grid = full, 0.5 GHz\n" in path.read_text()
+    assert "# frequency_grid = full, 0.5 GHz\n" in path.read_text(encoding="utf-8")
 
 
 def test_to_csv_columns_choose_alpha_and_k_in_a_fixed_order(tmp_path):
     data = _make_dense()
-    text = data.to_csv(tmp_path / "out.csv", columns=("k", "alpha")).read_text()
+    text = data.to_csv(tmp_path / "out.csv", columns=("k", "alpha")).read_text(encoding="utf-8")
     assert "# columns = frequency (THz), n, alpha (1/cm), k\n" in text
-    text = data.to_csv(tmp_path / "out.csv", columns=()).read_text()
+    text = data.to_csv(tmp_path / "out.csv", columns=()).read_text(encoding="utf-8")
     assert "# columns = frequency (THz), n\n" in text
     assert "# alpha = " not in text
     assert all(len(r) == 2 for r in _rows(tmp_path / "out.csv"))

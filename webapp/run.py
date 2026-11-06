@@ -136,7 +136,7 @@ def desktop_ground() -> str:
 
     try:
         style = subprocess.run(["defaults", "read", "-g", "AppleInterfaceStyle"],
-                               capture_output=True, text=True, timeout=2).stdout.strip()
+                               capture_output=True, text=True, encoding="utf-8", timeout=2).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         style = ""
     return "#17181a" if style == "Dark" else "#fbfbfa"

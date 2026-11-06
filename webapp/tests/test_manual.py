@@ -177,7 +177,7 @@ def test_the_manual_builds(tmp_path):
     pytest.importorskip("material", reason="the docs extra is not installed")
     finished = subprocess.run(
         [sys.executable, "-m", "mkdocs", "build", "--strict", "--site-dir", str(tmp_path)],
-        cwd=DOCS_DIR.parent, capture_output=True, text=True)
+        cwd=DOCS_DIR.parent, capture_output=True, text=True, encoding="utf-8")
     assert finished.returncode == 0, f"mkdocs build failed:\n{finished.stderr[-3000:]}"
 
     # The manual takes the app's theme by storing it as material's palette choice. Material

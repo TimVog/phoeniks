@@ -39,10 +39,10 @@ import main  # noqa: E402
 import readings  # noqa: E402
 import work  # noqa: E402
 
-INDEX = (WEBAPP / "static" / "index.html").read_text()
-APP_JS = (WEBAPP / "static" / "app.js").read_text()
-READINGS_PY = (WEBAPP / "readings.py").read_text()
-STYLE = (WEBAPP / "static" / "style.css").read_text()
+INDEX = (WEBAPP / "static" / "index.html").read_text(encoding="utf-8")
+APP_JS = (WEBAPP / "static" / "app.js").read_text(encoding="utf-8")
+READINGS_PY = (WEBAPP / "readings.py").read_text(encoding="utf-8")
+STYLE = (WEBAPP / "static" / "style.css").read_text(encoding="utf-8")
 
 SAMPLE_MM = 1.5177          # the caliper thickness of the bundled COC example
 SAMPLE_N = 1.527            # its published index near 1 THz
@@ -411,9 +411,9 @@ def test_javascript_runs_against_the_real_payloads(tmp_path):
                                                        n_min=1.4, n_max=1.7)),
     }
     path = tmp_path / "payloads.json"
-    path.write_text(json.dumps(payloads))
+    path.write_text(json.dumps(payloads), encoding="utf-8")
     done = subprocess.run([node, str(HERE / "js_smoke.js"), str(path)],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
     assert done.returncode == 0, done.stdout + done.stderr
 
 
@@ -692,7 +692,7 @@ def test_no_animation_is_named_after_a_keyword_of_the_shorthand():
                 "alternate-reverse", "forwards", "backwards", "both", "linear", "ease",
                 "ease-in", "ease-out", "ease-in-out", "step-start", "step-end", "initial",
                 "inherit", "unset", "revert", "auto"}
-    css = (WEBAPP / "static" / "style.css").read_text()
+    css = (WEBAPP / "static" / "style.css").read_text(encoding="utf-8")
     names = set(re.findall(r"@keyframes\s+([\w-]+)", css))
     assert names, "the stylesheet has keyframes"
     assert not names & keywords, names & keywords
@@ -777,7 +777,7 @@ def test_the_shell_serves_and_leaves_nothing_behind():
     shell = subprocess.Popen([sys.executable, str(WEBAPP / "run.py"),
                               "--no-window", "--port", str(port)],
                              cwd=WEBAPP, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             text=True)
+                             text=True, encoding="utf-8")
     try:
         assert wait_for(f"http://127.0.0.1:{port}/api/build"), "the shell never started serving"
         shell.terminate()
@@ -792,7 +792,7 @@ def test_the_shell_serves_and_leaves_nothing_behind():
 
 def child_pids(pid: int) -> list[str]:
     """Children of a process, via pgrep, so the test needs no extra dependency."""
-    done = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True)
+    done = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True, encoding="utf-8")
     return [line.strip() for line in done.stdout.splitlines() if line.strip()]
 
 
@@ -954,7 +954,7 @@ def test_behind_a_splash_the_window_waits_for_the_program(monkeypatch):
     assert opened["program_there_at_close"], "the start line alone must not end the splash"
     assert opened["shows_at_close"] == 1 and opened["shows"] == 1, "shown once, despite a reload"
     assert not splash.alive
-    source = (WEBAPP / "run.py").read_text()
+    source = (WEBAPP / "run.py").read_text(encoding="utf-8")
     assert 'os.environ["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] = "1"' in source
 
 

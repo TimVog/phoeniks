@@ -15,7 +15,7 @@ VERSION = re.compile(r"^\d{4}\.\d{1,2}\.\d{1,2}(\.post\d+)?$|^0\.0\.post\d+$")
 
 def test_a_checkout_reads_git():
     head = subprocess.run(["git", "-C", str(prov._REPO_ROOT), "rev-parse", "--short", "HEAD"],
-                          capture_output=True, text=True).stdout.strip()
+                          capture_output=True, text=True, encoding="utf-8").stdout.strip()
     p = phoeniks.provenance()
     assert p["source"] == "git"
     assert p["commit"] == head
