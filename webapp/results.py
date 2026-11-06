@@ -18,6 +18,7 @@ from pipeline import (
     estimate_thickness,
     extraction_stage,
     main_pulse,
+    prepare_spectrum,
     pulse_index,
     refine_side_by_side,
     signal_stage,
@@ -259,8 +260,10 @@ def refine_result(traces: tuple, params: dict, data=None, report=None) -> dict:
         if not seed_mm:
             raise ValueError("no seed: quasi-space found no value, enter a thickness instead")
         seed = seed_mm * 1e-3
+    # Windowed and transformed once, for the index below and for every algorithm
+    prepared = prepare_spectrum(data, cfg)
     typed = params.get("n_guess")
-    n_guess = typed if typed else pulse_index(data, cfg, seed)
+    n_guess = typed if typed else pulse_index(data, cfg, seed, prepared)
     algorithms = [name for name in LOCAL_ALGORITHMS if name in params.get("thickness_algorithms", [])]
     voting = bool(params.get("quasi_space_in_median"))
     if not algorithms and not voting:
@@ -278,7 +281,7 @@ def refine_result(traces: tuple, params: dict, data=None, report=None) -> dict:
         qs_mm = params.get("spectrum_mm")
         votes = {"quasi_space": qs_mm * 1e-3 if qs_mm else None}
     seeded_by = {"spectrum": "quasi_space", "echo": "analyze_echoes"}.get(source, "entered value")
-    out = refine_side_by_side(data, cfg, seed, algorithms, n_guess,
+    out = refine_side_by_side(prepared, seed, algorithms, n_guess,
                               (params.get("echo_n_min", 1.3), params.get("echo_n_max", 8.0)),
                               seeded_by, report=each, votes=votes)
     return out | {"seed_m": seed, "n_guess": n_guess,

@@ -203,9 +203,10 @@ def estimate_thickness(data: THzData, cfg: ExtractionConfig, method: str) -> tup
     return float(result.thickness.value), result.thickness.method, result.thickness.debug
 
 
-def pulse_index(data: THzData, cfg: ExtractionConfig, d_m: float) -> float:
-    """The index the pulse delay implies at thickness d, on the spectrum the step works on."""
-    return thickness_refine.pulse_index(prepare_spectrum(data, cfg), d_m)
+def pulse_index(data: THzData, cfg: ExtractionConfig, d_m: float, prepared: THzData | None = None) -> float:
+    """The index the pulse delay implies at thickness d, on the spectrum the step works on.
+    prepared is that spectrum when the caller has it already."""
+    return thickness_refine.pulse_index(prepared or prepare_spectrum(data, cfg), d_m)
 
 
 def run_local(name: str, data: THzData, seed_m: float, n_guess: float,
@@ -222,12 +223,13 @@ def run_local(name: str, data: THzData, seed_m: float, n_guess: float,
             "trials": [[t, cost] for t, cost in finite]}
 
 
-def refine_side_by_side(data: THzData, cfg: ExtractionConfig, seed_m: float,
+def refine_side_by_side(prepared: THzData, seed_m: float,
                         algorithms: list[str], n_guess: float, n_range: tuple[float, float],
                         seeded_by: str, report=None,
                         votes: dict[str, float | None] | None = None) -> dict:
     """The library's refine_thickness, with the chosen local algorithms side by side in their
-    own processes, so each box shows its answer as it lands.
+    own processes, so each box shows its answer as it lands. prepared is the spectrum they
+    all start from, prepare_spectrum's answer, made once by the caller.
 
     votes are thicknesses that join the median without running here, by name, None for one
     that found nothing: quasi-space's, computed on entering the step. They come first.
@@ -235,7 +237,7 @@ def refine_side_by_side(data: THzData, cfg: ExtractionConfig, seed_m: float,
     vote and algorithm, in the order asked], "median_m", "chain"}.
     """
     entries = {}
-    _run_all(data, cfg, seed_m, algorithms, n_guess, n_range, entries, report)
+    _run_all(prepared, seed_m, algorithms, n_guess, n_range, entries, report)
     given = [{"name": name, "d_m": d, "reason": "" if d is not None else "no value found",
               "seconds": 0.0, "trials": []} for name, d in (votes or {}).items()]
     values = given + [entries[name] for name in algorithms]
@@ -247,11 +249,10 @@ def refine_side_by_side(data: THzData, cfg: ExtractionConfig, seed_m: float,
             "chain": median.method if found else None}
 
 
-def _run_all(data, cfg, seed_m, algorithms, n_guess, n_range, entries, report) -> None:
+def _run_all(prepared, seed_m, algorithms, n_guess, n_range, entries, report) -> None:
     """The algorithms side by side, each in its own process, into entries as they finish."""
     if not algorithms:
         return
-    prepared = prepare_spectrum(data, cfg)
     pool = ProcessPoolExecutor(max_workers=len(algorithms), mp_context=mp.get_context("spawn"))
     with pool:
         futures = {pool.submit(run_local, name, prepared, seed_m, n_guess, n_range): name
