@@ -684,6 +684,20 @@ def test_a_spare_worker_takes_the_next_job_and_is_replaced():
     assert not last.is_alive(), "shutdown takes the idle spare down"
 
 
+def test_no_animation_is_named_after_a_keyword_of_the_shorthand():
+    """A keyframes name that is also a value of the animation shorthand, such as running or
+    infinite, is read as that value, and the rule names no animation at all. The pulse of
+    the running boxes was silently off that way."""
+    keywords = {"none", "running", "paused", "infinite", "normal", "reverse", "alternate",
+                "alternate-reverse", "forwards", "backwards", "both", "linear", "ease",
+                "ease-in", "ease-out", "ease-in-out", "step-start", "step-end", "initial",
+                "inherit", "unset", "revert", "auto"}
+    css = (WEBAPP / "static" / "style.css").read_text()
+    names = set(re.findall(r"@keyframes\s+([\w-]+)", css))
+    assert names, "the stylesheet has keyframes"
+    assert not names & keywords, names & keywords
+
+
 def test_an_unknown_job_is_a_404():
     with pytest.raises(Exception) as raised:
         main.job_status("nosuchjob")

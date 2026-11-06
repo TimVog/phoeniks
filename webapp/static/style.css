@@ -932,9 +932,21 @@ code {
 .node-value input { width: 5.5rem; }
 .node-value select.unit { width: auto; }
 .node-value.failed { color: var(--warn); }
-.node-value.running { color: var(--muted); animation: running 1.2s ease-in-out infinite; }
-@keyframes running { 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .node-value.running { animation: none; } }
+/* Not named "running": in the animation shorthand that word is the play state, and the
+   rule then names no animation at all */
+.node-value.running { color: var(--muted); animation: busy 1.2s ease-in-out infinite; }
+@keyframes busy { 50% { opacity: 0.35; } }
+/* The box of a computation still running: its frame pulses with the word, in the accent, and
+   every running box in step with the others (app.js aligns them) */
+.node.busy { animation: busy-frame 1.2s ease-in-out infinite; }
+@keyframes busy-frame {
+  0%, 100% { border-color: var(--accent); }
+  50% { border-color: color-mix(in srgb, var(--accent) 25%, var(--line)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .node-value.running, .node.busy { animation: none; }
+  .node.busy { border-color: var(--accent); }
+}
 .node-sub { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between;
   gap: 0.4rem; color: var(--muted); font-size: 0.85rem; }
 .node-sub input { width: 5.5rem; height: 1.7rem; }

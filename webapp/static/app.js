@@ -1706,6 +1706,15 @@ function treeChanged() {
   changed("thickness");
 }
 
+// Every box still running pulses in step: each pulse started when its box began to run, so
+// they are set to one start on the page's clock, which a pulse that joins later shares
+function pulseTogether() {
+  if (!document.getAnimations) return;
+  for (const pulse of document.getAnimations()) {
+    if (pulse.animationName === "busy" || pulse.animationName === "busy-frame") pulse.startTime = 0;
+  }
+}
+
 function drawTree(plots = true) {
   if (!$("seed-qs")) return;
   const refine = refineOn();
@@ -1714,6 +1723,7 @@ function drawTree(plots = true) {
   if (echoMm === null && $("thickness_from_echo").checked) $("thickness_from_data").checked = true;
   const from = source();
   $("seed-qs").classList.toggle("running", qsWaiting);
+  $("node-qs").classList.toggle("busy", qsWaiting);
   $("seed-qs").textContent = qsWaiting ? "running" : computedMm !== null ? length(computedMm)
     : qsTried ? "no peak found" : "";
   $("seed-echo").textContent = echoMm === null ? "" : length(echoMm);
@@ -1728,12 +1738,14 @@ function drawTree(plots = true) {
     const pending = treeJob && ticked && !entry;
     box.classList.toggle("failed", Boolean(entry && entry.d_m === null));
     box.classList.toggle("running", pending);
+    $(`node-${name}`).classList.toggle("busy", pending);
     box.textContent = pending ? "running" : !entry ? "" : entry.d_m === null ? "failed"
       : length(entry.d_m * 1e3);
     box.title = entry ? (entry.reason || `${entry.seconds} s`) : "";
     $(`node-${name}`).classList.toggle("idle", !refine || !ticked);
     $(`node-${name}`).classList.toggle("on", refine && Boolean(entry && entry.d_m !== null));
   }
+  pulseTogether();
   $("n_guess").placeholder = pulseIndex === null ? "" : pulseIndex.toFixed(3);
   $("n_guess").title = pulseIndex === null ? ""
     : `${pulseIndex.toFixed(3)} from the pulse delay at the seed, type one to replace it`;
