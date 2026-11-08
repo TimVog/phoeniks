@@ -16,7 +16,12 @@
     <div class="about-top">
       <img class="about-logo" src="/static/logo.svg" alt="" width="88" height="88" />
       <h1>phoeniks</h1>
-      <img class="photo" src="/static/tim_vogel.jpg" alt="Tim Vogel" width="88" height="88" />
+      <!-- One file per screen density, each scaled to its exact size: a browser shrinking one
+           large photo draws it visibly softer -->
+      <img class="photo" src="/static/tim_vogel.jpg" alt="Tim Vogel" width="88" height="88"
+           srcset="/static/tim_vogel.jpg 1x, /static/tim_vogel@1.25x.jpg 1.25x,
+                   /static/tim_vogel@1.5x.jpg 1.5x, /static/tim_vogel@1.75x.jpg 1.75x,
+                   /static/tim_vogel@2x.jpg 2x, /static/tim_vogel@3x.jpg 3x" />
     </div>
     <p>phoeniks is made with <span class="heart" aria-label="love">&#9829;</span> in
       <svg class="flag" viewBox="0 0 32 32" width="15" height="15" role="img" aria-label="Switzerland">

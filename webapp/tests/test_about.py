@@ -78,6 +78,9 @@ def test_every_outside_link_leaves_for_the_system_browser():
         assert href.startswith("https://"), href
         assert 'target="_blank"' in anchor and 'rel="noopener"' in anchor, anchor
     assert 'src="/static/tim_vogel.jpg"' in ABOUT
+    for density in re.search(r'srcset="([^"]+)"', ABOUT).group(1).split(","):
+        url = density.split()[0]
+        assert url.startswith("/static/") and (WEBAPP / url.removeprefix("/")).is_file(), url
     loaded = re.findall(r'(?:src|href)="([^"]+)"', re.sub(r"<a\s[^>]*>", "", ABOUT))
     assert loaded and all(url.startswith("/static/") for url in loaded), loaded
     for link in ("https://orcid.org/0000-0002-0539-4331",

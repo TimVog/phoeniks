@@ -2438,6 +2438,19 @@ function mount() {
   mountPlotResize();
   $("theme-toggle").addEventListener("click", toggleTheme);
   $("about-open").addEventListener("click", openAbout);
+  // When the window opens on Windows, WebView2 hands the keyboard focus to the first control,
+  // which rang the about link and showed its hover text before anyone had touched the page.
+  // Focus that arrives before the first click or key press is let go, later focus is left alone.
+  let touched = false;
+  const touch = () => { touched = true; };
+  window.addEventListener("pointerdown", touch, { capture: true, once: true });
+  window.addEventListener("keydown", touch, { capture: true, once: true });
+  document.addEventListener("focusin", (event) => {
+    if (!touched && event.target instanceof HTMLElement) event.target.blur();
+  }, { capture: true });
+  if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+    document.activeElement.blur();
+  }
   applyTheme();
   // The window's api arrives after the page has run, so the title bar is themed again then
   window.addEventListener("pywebviewready", themeTitleBar);
