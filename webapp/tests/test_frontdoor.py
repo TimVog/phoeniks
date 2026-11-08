@@ -14,6 +14,7 @@ Run from the webapp directory so that `main` and its siblings are importable:
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -641,6 +642,64 @@ def test_cancelling_terminates_the_work():
 
     # Cancelling one job must not stop the next from running.
     assert wait_for_job(main.submit_job(request)["id"])["status"] == "done"
+
+
+def pool_that_waits(_payload, report):
+    """Work that owns a pool, as a thickness run does, and names the pool's worker."""
+    import multiprocessing as mp
+    from concurrent.futures import ProcessPoolExecutor
+
+    pool = ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"))
+    report(0, 1, note=str(pool.submit(os.getpid).result()))
+    pool.submit(time.sleep, 600).result()
+    return {}
+
+
+def running(pid: int) -> bool:
+    """Whether a process exists, without signaling it: os.kill(pid, 0) ends it on Windows."""
+    if sys.platform == "win32":
+        done = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace")
+        return f'"{pid}"' in done.stdout
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+@pytest.mark.parametrize("how", ["cancel", "shutdown"])
+def test_a_stopped_job_takes_its_pool_down(how):
+    """Stopping a job, or closing the program, ends the pool the job started as well.
+
+    On Windows terminate is a hard kill that runs no handler, and the pool of a stopped
+    thickness run outlived the program until the runner ended the whole process tree.
+    """
+    runner = jobs.JobRunner()
+    try:
+        job = runner.submit("thickness", pool_that_waits, {})
+        deadline = time.perf_counter() + 60
+        while not job.note and job.status == "running" and time.perf_counter() < deadline:
+            time.sleep(0.05)
+        assert job.note, (job.status, job.error)
+        pool_pid = int(job.note)
+        assert running(pool_pid)
+        if how == "cancel":
+            assert runner.cancel(job.id).status == "canceled"
+        else:
+            runner.shutdown()
+        deadline = time.perf_counter() + 15
+        while running(pool_pid) and time.perf_counter() < deadline:
+            time.sleep(0.2)
+        assert not running(pool_pid), "the pool worker outlived its job"
+        if how == "cancel":
+            time.sleep(0.5)  # the reader thread notices the process gone
+            assert job.status == "canceled", job.error
+    finally:
+        runner.shutdown()
 
 
 def test_the_build_stamp_is_the_library_provenance():

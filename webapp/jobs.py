@@ -33,6 +33,8 @@ import multiprocessing as mp
 import multiprocessing.util
 import os
 import signal
+import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -147,6 +149,29 @@ def _terminate_children(signum: int, _frame: Any) -> None:
     os.kill(os.getpid(), signum)
 
 
+def _end(process: mp.process.BaseProcess) -> None:
+    """End a worker together with every process it started.
+
+    On macOS and Linux terminate sends SIGTERM, and _terminate_children takes the worker's own
+    pool down with it. On Windows terminate is TerminateProcess, which runs no handler, so the
+    pool of a stopped thickness run kept running, about 130 MB per algorithm, and outlived
+    the program. taskkill /T ends the tree from outside instead. terminate stays as the
+    fallback for a worker that is already gone or a taskkill that cannot run.
+    """
+    if sys.platform == "win32" and process.pid is not None and process.is_alive():
+        taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "taskkill.exe")
+        try:
+            done = subprocess.run([str(taskkill), "/T", "/F", "/PID", str(process.pid)],
+                                  capture_output=True, timeout=10,
+                                  creationflags=subprocess.CREATE_NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        else:
+            if done.returncode == 0:
+                return
+    process.terminate()
+
+
 def _run(work: Work, payload: dict[str, Any], channel: Any) -> None:
     """The worker side, in the spawned interpreter. channel is the sending end of a pipe to
     the runner, see JobRunner._make_spare for why not a queue."""
@@ -245,7 +270,7 @@ class JobRunner:
             if keep:
                 self._spare = (process, inbox, channel)
         if not keep:
-            process.terminate()
+            _end(process)
             inbox.close()
             channel.close()
 
@@ -259,7 +284,7 @@ class JobRunner:
     def _drop_spare(self) -> None:
         spare = self._take_spare()
         if spare is not None:
-            spare[0].terminate()
+            _end(spare[0])
 
     def submit(self, kind: str, work: Work, payload: dict[str, Any],
                preamble: Sequence[str] = ()) -> Job:
@@ -282,7 +307,7 @@ class JobRunner:
                 inbox.send((work, payload))
             except OSError:
                 # Gone between the check and the hand-over: it takes no job, a fresh one does
-                process.terminate()
+                _end(process)
                 channel.close()
             else:
                 with self._lock:
@@ -393,10 +418,12 @@ class JobRunner:
             job, process = self._jobs.get(job_id), self._processes.get(job_id)
         if job is None or process is None or job.status != "running":
             return job
-        process.terminate()
+        # Marked first: taskkill takes a moment and leaves exit code 1, which the reader
+        # thread, seeing the process gone while the job still runs, would call a failure
         job.status, job.error = "canceled", "canceled"
         job.finished = time.monotonic()
         job.say(f"{job.kind} canceled after {_duration(job.elapsed)}")
+        _end(process)
         return job
 
     def get(self, job_id: str) -> Job | None:
@@ -411,4 +438,4 @@ class JobRunner:
         self._drop_spare()
         for process in processes:
             if process.is_alive():
-                process.terminate()
+                _end(process)
