@@ -25,6 +25,7 @@ from functools import lru_cache
 from typing import Literal, get_type_hints
 
 import jobs
+import licenses
 import manual
 import readings
 import resources
@@ -301,6 +302,15 @@ def build() -> dict:
     """Version and commit of the library doing the work, as its output files state them."""
     prov = provenance()
     return {"build": prov["summary"].removeprefix("phoeniks "), "source": prov["source"]}
+
+
+@route("GET", "/api/about")
+def about() -> dict:
+    """What the about window shows: the version to cite, and what phoeniks is built on with
+    each license. The version alone, there is at most one release a day."""
+    built_on = licenses.load()
+    return {"version": provenance()["version"], "phoeniks": built_on["phoeniks"],
+            "packages": built_on["packages"]}
 
 
 @route("GET", "/api/manual")

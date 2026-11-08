@@ -2229,9 +2229,10 @@ function hexColor(value) {
 }
 
 // A native window loads only absolute addresses, so the topic's path is resolved against the
-// page's own address first. The theme goes along, so the manual wears the one in force here:
+// page's own address first. The theme goes along, so the manual and the about page wear the
+// one in force here:
 // light or dark when pinned, auto while following the desktop.
-function manualHref(url) {
+function pageHref(url) {
   try {
     const href = new URL(url, window.location.href);
     href.searchParams.set("theme", document.documentElement.dataset.theme || "auto");
@@ -2247,7 +2248,7 @@ async function openManual(topic) {
     if (manualNote) say(manualNote);
     return;
   }
-  const href = manualHref(url);
+  const href = pageHref(url);
   const api = window.pywebview && window.pywebview.api;
   if (api && api.open_manual) {
     try {
@@ -2258,6 +2259,20 @@ async function openManual(topic) {
   }
   // In a browser, one named tab that every later "?" reuses
   window.open(href, "phoeniks-manual");
+}
+
+// The about page in its own window, reused like the manual's, with the theme in force here
+async function openAbout() {
+  const href = pageHref("/static/about.html");
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.open_about) {
+    try {
+      if (await api.open_about(href, hexGround())) return;
+    } catch (error) {
+      say(`about window: ${error.message || error}`);
+    }
+  }
+  window.open(href, "phoeniks-about");
 }
 
 // What produced this, in the masthead and as the first line of the log. A log is pasted into
@@ -2422,6 +2437,7 @@ function mount() {
   mountGrip();
   mountPlotResize();
   $("theme-toggle").addEventListener("click", toggleTheme);
+  $("about-open").addEventListener("click", openAbout);
   applyTheme();
   // The window's api arrives after the page has run, so the title bar is themed again then
   window.addEventListener("pywebviewready", themeTitleBar);

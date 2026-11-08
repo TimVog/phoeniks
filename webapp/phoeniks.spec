@@ -89,6 +89,16 @@ datas = [
     ("sample_data", "sample_data"),
 ]
 
+# What the program is built on, with every license text, for the about window. Written here
+# from the package metadata of the build environment, which the program does not carry. With
+# PyInstaller, whose launcher is part of the executable, and Tcl/Tk where the splash needs it.
+sys.path.insert(0, SPECPATH)
+import licenses
+
+built_on = licenses.write(Path(workpath) / licenses.BUNDLED_NAME, extra=["pyinstaller"],
+                          tcl_tk=sys.platform != "darwin")
+datas.append((str(built_on), "."))
+
 hiddenimports = [
     "uvicorn.logging",
     "uvicorn.loops",

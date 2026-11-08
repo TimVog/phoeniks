@@ -1,7 +1,7 @@
 """What the page may ask the operating system for, and nothing else.
 
 An open dialog, a save dialog, a folder picker for the session folder, and the file manager
-showing a saved session, and the manual in a window of its own.
+showing a saved session, and the manual and the about page in windows of their own.
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ class Bridge:
     def __init__(self) -> None:
         # The manual's window, so a second "?" navigates it rather than opening another one
         self._manual = None
+        # The about window, reused the same way
+        self._about = None
         # The page's theme as title_bar last had it, for a manual window opened later
         self._title_bar = None
 
@@ -55,26 +57,38 @@ class Bridge:
         Only addresses on this program's own server are opened. False sends the page to its
         browser fallback.
         """
-        import webview
-
         if not local_url(url):
             return False
-        if self._manual is not None and self._manual in webview.windows:
-            self._manual.load_url(url)
-            self._manual.restore()
-            self._manual.show()
-            return True
+        self._manual = self._beside(self._manual, "phoeniks manual", url, background, (900, 980))
+        return True
+
+    def open_about(self, url: str, background: str = "#ffffff") -> bool:
+        """The about page in its own small window at url, reused like the manual's."""
+        if not local_url(url):
+            return False
+        self._about = self._beside(self._about, "about phoeniks", url, background, (640, 820))
+        return True
+
+    def _beside(self, window, title: str, url: str, background: str, size: tuple[int, int]):
+        """window brought to the front at url while it is open, else a new one, returned."""
+        import webview
+
+        if window is not None and window in webview.windows:
+            window.load_url(url)
+            window.restore()
+            window.show()
+            return window
         ground = hex_triplet(background)
-        options = {"width": 900, "height": 980, "text_select": True}
+        options = {"width": size[0], "height": size[1], "text_select": True}
         if ground is not None:
             options["background_color"] = ground
-        self._manual = webview.create_window("phoeniks manual", url, **options)
+        window = webview.create_window(title, url, **options)
         if self._title_bar is not None:
             import titlebar
 
             state = self._title_bar
-            self._manual.events.shown += lambda: titlebar.apply(*state)
-        return True
+            window.events.shown += lambda: titlebar.apply(*state)
+        return window
 
     def open_text(self) -> dict | None:
         """A file chosen in the OS dialog, as its name and its bytes in base64.
