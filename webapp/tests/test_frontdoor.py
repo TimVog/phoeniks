@@ -60,13 +60,7 @@ def webview2_present(monkeypatch):
 
 
 def measurement(name: str = "coc") -> dict:
-    """Both traces of a bundled example, loaded through the Load step's own parser.
-
-    The COC example ships with the program. The others are local data that a public checkout
-    does not have, so their tests skip there.
-    """
-    if name not in main._examples():
-        pytest.skip(f"the {name} example is local data, not bundled")
+    """Both traces of a bundled example, loaded through the Load step's own parser."""
     loaded = main.example(main.ExampleRequest(name=name))
     keys = ("sha256", "time", "signal", "time_unit")
     return {role: {k: preview[k] for k in keys} for role, preview in loaded.items()}
