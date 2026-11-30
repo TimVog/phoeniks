@@ -62,7 +62,7 @@ def compute_initial_nk(ω: np.ndarray,
     H: np.ndarray
         Complex transfer function.
     n_0: float
-        Refractive index of air/vacuum which was before at the sample's position.
+        Refractive index of the air which was before at the sample's position.
     correct_phase: bool
         Large optical thickness show during extraction 1/x behavior, which is an artifact.
         If True, the phase gets automatically corrected to counteract this effect.
@@ -140,7 +140,7 @@ def get_initial_refractive_index(data: THzData,
         raise ValueError("Circular frequency not available. Please execute first 'calculate_fft(data)'.")
     if data.thickness is None or data.thickness.value is None:
         raise ValueError("Thickness not available...") # TODO
-    n_0 = 1.00027  # air/vacuum, surrounding the sample
+    n_0 = 1.00027  # air surrounding the sample
     ω = data.windowed.circular_frequency
     H = data.windowed.measured_transfer_function
 

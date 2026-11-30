@@ -217,7 +217,7 @@ def _dorney_initialize_nk(time: np.ndarray,
     d_guess: float
         Guess on sample thickness in (m).
     n_0: float
-        Refractive index of the surrounding medium. Default is 1.00027 (for air/vacuum).
+        Refractive index of the surrounding medium. Default is 1.00027 (air).
     k_max: float
         Maximum imaginary refractive index.
 
