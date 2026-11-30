@@ -1616,7 +1616,8 @@ def test_the_result_file_says_where_everything_came_from(coc_result):
     for role in ("reference", "sample"):
         assert header[f"{role}_sha256"] == specs[role]["sha256"]
         assert header[f"{role}_time_unit"] == "s, from the file"
-        assert "counted from 0" in header[f"{role}_columns"]
+        # The example files hold time in their first column and amplitude in their second
+        assert (header[f"{role}_time_column"], header[f"{role}_amplitude_column"]) == ("1", "2")
     assert header["window_origin"] == "suggested"
     # A plain number and its unit, which a NumPy scalar's repr would not be
     assert float(header["window_start"].removesuffix(" s")) < float(

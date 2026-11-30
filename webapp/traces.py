@@ -119,20 +119,15 @@ def header_lines(role: str, spec: dict) -> dict[str, str]:
     lines = {
         f"{role}_file": f"{role}.txt (pasted)" if loaded.pasted else tf.name,
         f"{role}_sha256": tf.sha256,
-        f"{role}_columns": f"time from column {time.index} {_label(time)}, amplitude from "
-                           f"column {signal.index} {_label(signal)}, counted from 0",
+        # Counted from 1, as people count columns. The names stand in the file itself.
+        f"{role}_time_column": str(time.index + 1),
+        f"{role}_amplitude_column": str(signal.index + 1),
         f"{role}_time_unit": f"{spec['time_unit']}, "
                              + ("from the file" if stated else "chosen by user"),
     }
     if loaded.converted:
         lines[f"{role}_decimal_comma"] = "converted to points"
     return lines
-
-
-def _label(column) -> str:
-    if not column.name:
-        return "(no name)"
-    return f'"{column.name} ({column.unit})"' if column.unit else f'"{column.name}"'
 
 
 def _find(spec: dict) -> Loaded | None:
