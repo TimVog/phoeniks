@@ -72,6 +72,12 @@ class ParseRequest(BaseModel):
     signal_text: str | None = None
 
 
+class HeadRequest(BaseModel):
+    """The first traces.HEAD bytes of a file in base64, checked before the whole file is sent."""
+    name: str
+    head: str
+
+
 class ExampleRequest(BaseModel):
     name: str
 
@@ -329,6 +335,14 @@ def parse(request: ParseRequest) -> dict:
     with _reported():
         return traces.parse(request.slot, request.name, data=request.data, text=request.text,
                             time_text=request.time_text, signal_text=request.signal_text)
+
+
+@route("POST", "/api/head")
+def head(request: HeadRequest) -> dict:
+    """Refuse a binary file by its start, so a large one is never read and sent in full."""
+    with _reported():
+        traces.refuse_binary(base64.b64decode(request.head), request.name)
+    return {}
 
 
 @route("GET", "/api/examples")

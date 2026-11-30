@@ -513,6 +513,8 @@ h1 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px;
   color: var(--muted); text-align: center; transition: border-color 0.12s, background 0.12s;
 }
 .drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+/* A file on its way in: the frame pulses like a running box until the slot shows it */
+.drop.reading { animation: busy-frame 1.2s ease-in-out infinite; }
 .drop svg { width: 3rem; height: auto; }
 .drop .arrow { stroke: var(--accent); stroke-width: 2.5; fill: none; stroke-linecap: round;
                stroke-linejoin: round; }
@@ -944,8 +946,8 @@ code {
   50% { border-color: color-mix(in srgb, var(--accent) 25%, var(--line)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .node-value.running, .node.busy { animation: none; }
-  .node.busy { border-color: var(--accent); }
+  .node-value.running, .node.busy, .drop.reading { animation: none; }
+  .node.busy, .drop.reading { border-color: var(--accent); }
 }
 .node-sub { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between;
   gap: 0.4rem; color: var(--muted); font-size: 0.85rem; }

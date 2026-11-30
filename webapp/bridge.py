@@ -95,8 +95,10 @@ class Bridge:
 
         The bytes rather than text, so the server decodes them with the library's rule and
         the checksum is that of the file. The name only, for the same reason save_text
-        returns only a name.
+        returns only a name. A binary file is refused by its start and comes back as the
+        reason instead, so it is never read in full and sent through the page.
         """
+        import traces
         import webview
 
         window = webview.windows[0]
@@ -104,6 +106,12 @@ class Bridge:
         if not chosen:
             return None
         path = Path(chosen if isinstance(chosen, str) else chosen[0])
+        with path.open("rb") as file:
+            head = file.read(traces.HEAD)
+        try:
+            traces.refuse_binary(head, path.name)
+        except ValueError as exc:
+            return {"name": path.name, "refused": str(exc)}
         return {"name": path.name, "data": base64.b64encode(path.read_bytes()).decode("ascii")}
 
     def pick_folder(self) -> str | None:

@@ -12,6 +12,11 @@ selected in the file dialog, or pasted as columns, for example straight from a s
 With "one column at a time", the time and the amplitude are pasted into two separate boxes.
 Every route ends in the same text reader, so a file and its pasted content give the same trace.
 
+Each file holds one averaged trace. When a measurement is saved as many single traces, for
+example in an HDF5 file, average them first with [flamingo](https://github.com/TimVog/flamingo)
+or [Correct@TDS](https://github.com/THzbiophotonics/Correct-TDS). Both also correct the small
+time shifts between the traces, which a plain mean would smear out.
+
 After reading, the slot shows the first rows and which column was taken as time and which as
 amplitude. The **time unit** is read from the file's header when the header states one. phoeniks does not
 guess the unit: without one in the header the field is required, and it pulses until a unit is

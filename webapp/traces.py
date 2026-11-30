@@ -37,6 +37,11 @@ _DECIMAL_COMMA = re.compile(r"(?<=\d),(?=\d)")
 
 SLOTS = ("reference", "sample")
 
+# How much of a file's start tells text from binary. The page and the open dialog send only
+# this much first, so a binary file is refused without reading all of it.
+HEAD = 4096
+HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
+
 
 @dataclasses.dataclass
 class Loaded:
@@ -176,15 +181,30 @@ def _suggest_roles(tf: TraceFile) -> tuple[int, int]:
     return time_col, signal_col
 
 
-def _decode(raw: bytes, name: str) -> str:
-    """The file's text, or a refusal that says what the file is and what to do instead."""
-    # A NUL byte never occurs in text. Workbooks, HDF5 and most other binary formats have
-    # one within their first few bytes, so there is no list of formats to keep up to date.
-    if b"\x00" in raw[:4096]:
+def refuse_binary(head: bytes, name: str) -> None:
+    """Refuse a binary file by its first HEAD bytes, before the rest of it is read.
+
+    A NUL byte never occurs in text. Workbooks, HDF5 and most other binary formats have one
+    within their first few bytes, so there is no list of formats to keep up to date. HDF5 is
+    the one named, because it usually holds the single traces of a measurement and the step
+    before phoeniks is to average them.
+    """
+    head = head[:HEAD]
+    if head.startswith(HDF5_SIGNATURE):
+        raise ValueError(f"{name} is an HDF5 file. phoeniks reads one averaged trace per file, "
+                         "as text in columns. Average the single traces first, for example "
+                         "with flamingo or Correct@TDS, and save the averaged trace as a "
+                         ".csv or .txt file")
+    if b"\x00" in head:
         raise ValueError(f"binary file detected ({name}), not text. Provide a UTF-8 text file "
                          "in columns, such as .csv or .txt: save it as CSV UTF-8 from the "
                          "program that wrote it, or copy the time and amplitude columns and "
                          "paste them here")
+
+
+def _decode(raw: bytes, name: str) -> str:
+    """The file's text, or a refusal that says what the file is and what to do instead."""
+    refuse_binary(raw, name)
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError as exc:

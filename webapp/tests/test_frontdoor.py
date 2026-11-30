@@ -38,6 +38,7 @@ import bridge  # noqa: E402
 import jobs  # noqa: E402
 import main  # noqa: E402
 import readings  # noqa: E402
+import traces  # noqa: E402
 import work  # noqa: E402
 
 INDEX = (WEBAPP / "static" / "index.html").read_text(encoding="utf-8")
@@ -1519,7 +1520,7 @@ def test_text_that_is_not_utf8_is_refused_rather_than_misread():
     assert "binary" in raised.value.detail
 
 
-@pytest.mark.parametrize("magic", [b"PK\x03\x04", b"\xd0\xcf\x11\xe0", b"\x89HDF\r\n"])
+@pytest.mark.parametrize("magic", [b"PK\x03\x04", b"\xd0\xcf\x11\xe0"])
 def test_a_binary_file_is_said_to_be_one_rather_than_bad_text(magic):
     """An xlsx is not text in the wrong encoding, so the message says binary and names it."""
     import base64
@@ -1528,6 +1529,58 @@ def test_a_binary_file_is_said_to_be_one_rather_than_bad_text(magic):
                                      data=base64.b64encode(magic + b"\x00" * 40).decode("ascii")))
     assert "binary file detected (measurement.xlsx)" in raised.value.detail
     assert "UTF-8 text file" in raised.value.detail
+
+
+def test_an_hdf5_file_is_named_and_the_averaging_step_pointed_to():
+    """HDF5 usually holds the single traces of a measurement, so saving it as text is not the
+    step that helps. Averaging is."""
+    import base64
+    with pytest.raises(Exception) as raised:
+        main.parse(main.ParseRequest(
+            slot="sample", name="run.h5",
+            data=base64.b64encode(traces.HDF5_SIGNATURE + b"\x00" * 40).decode("ascii")))
+    assert "run.h5 is an HDF5 file" in raised.value.detail
+    assert "Average the single traces first" in raised.value.detail
+
+
+def test_the_start_of_a_file_is_enough_to_refuse_it():
+    """The page sends only the start first. A binary start is refused, a text start passes."""
+    import base64
+    start = base64.b64encode(traces.HDF5_SIGNATURE + bytes(traces.HEAD)).decode("ascii")
+    with pytest.raises(Exception) as raised:
+        main.head(main.HeadRequest(name="run.h5", head=start))
+    assert raised.value.status_code == 422
+    assert "HDF5" in raised.value.detail
+    text = (WEBAPP / "sample_data" / "coc" / "sample.csv").read_bytes()[:traces.HEAD]
+    assert main.head(main.HeadRequest(name="sample.csv",
+                                      head=base64.b64encode(text).decode("ascii"))) == {}
+
+
+@pytest.mark.parametrize("binary", [True, False])
+def test_the_open_dialog_reads_a_binary_file_no_further_than_its_start(monkeypatch, tmp_path,
+                                                                         binary):
+    import base64
+
+    path = tmp_path / ("run.h5" if binary else "sample.csv")
+    path.write_bytes(traces.HDF5_SIGNATURE + bytes(100) if binary
+                     else (WEBAPP / "sample_data" / "coc" / "sample.csv").read_bytes())
+    window = type("Window", (), {"create_file_dialog": lambda self, *a, **k: (str(path),)})()
+    fake = type("Webview", (), {"windows": [window],
+                                "FileDialog": type("FileDialog", (), {"OPEN": 10})})
+    monkeypatch.setitem(sys.modules, "webview", fake)
+    if binary:
+        def read_in_full(self):
+            raise AssertionError("read in full")
+        monkeypatch.setattr(Path, "read_bytes", read_in_full)
+
+    chosen = bridge.Bridge().open_text()
+
+    assert chosen["name"] == path.name
+    if binary:
+        assert "data" not in chosen and "HDF5 file" in chosen["refused"]
+    else:
+        assert "refused" not in chosen
+        assert base64.b64decode(chosen["data"]) == path.read_bytes()
 
 
 def test_decimal_commas_from_a_spreadsheet_are_read_and_said():

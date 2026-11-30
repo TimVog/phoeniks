@@ -1257,8 +1257,36 @@ function toBase64(buffer) {
 // The bytes go to the server undecoded, so it decodes them with the library's own rule and
 // the checksum is that of the file. A FileReader decoding text would replace what it cannot
 // read, and a file that is not UTF-8 would be misread instead of refused.
+// The file's start goes first, the size of traces.HEAD on the server, so a binary file is
+// refused without being read and sent in full.
+const HEAD = 4096;
+
 async function readFile(role, file) {
-  await readInto(role, { name: file.name, data: toBase64(await file.arrayBuffer()) });
+  reading(role, file.name);
+  try {
+    slotError(role, "");
+    try {
+      const head = toBase64(await file.slice(0, HEAD).arrayBuffer());
+      await call("POST", "/api/head", { name: file.name, head });
+    } catch (error) {
+      slotError(role, String(error.message || error));
+      return;
+    }
+    await readInto(role, { name: file.name, data: toBase64(await file.arrayBuffer()) });
+  } finally {
+    reading(role, "");
+  }
+}
+
+// While a file is read and sent, its slot says so, so a large file does not look like a
+// program that stopped answering
+function reading(role, name) {
+  const drop = $(`${role}-drop`);
+  const say = drop.querySelector(".drop-say");
+  drop.dataset.say ??= say.textContent;
+  say.textContent = name ? `reading ${name}` : drop.dataset.say;
+  drop.classList.toggle("reading", Boolean(name));
+  if (name) pulseTogether();
 }
 
 // A real open dialog in the window. In a browser the file input stands in for it.
@@ -1266,7 +1294,17 @@ async function openFile(role) {
   const api = window.pywebview && window.pywebview.api;
   if (api && api.open_text) {
     const chosen = await api.open_text();
-    if (chosen) await readInto(role, chosen);
+    if (!chosen) return;
+    if (chosen.refused) {
+      slotError(role, chosen.refused);
+      return;
+    }
+    reading(role, chosen.name);
+    try {
+      await readInto(role, chosen);
+    } finally {
+      reading(role, "");
+    }
     return;
   }
   const input = $("file-input");
