@@ -48,6 +48,8 @@ nav:
   - Theory:
       - The model behind the numbers: theory/model.md
       - "PathBuilder: modeling the transfer function": theory/path-enumeration.md
+  - Files:
+      - The result file: files/result-file.md
 
 # A manual of a few pages is read by its headings, so it carries no plugins
 plugins: []

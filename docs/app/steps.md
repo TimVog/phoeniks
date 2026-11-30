@@ -358,8 +358,9 @@ together.
 
 The median plot shows each answer as a point, the seed dashed and the median solid. The
 [spread of the estimates](checks.md#thickness-spread) compares the thicknesses at hand, and the
-result file's header records how the thickness came about in `thickness_method`, for example
-"median of oe, tv_dorney, tv_goumarre, seeded by quasi_space".
+result file's header records how the thickness came about in
+[`sample_layer1_thickness_method`](../files/result-file.md#layers), for example "median of oe,
+tv_dorney, tv_goumarre, seeded by quasi_space".
 
 ## 7. Extraction { #extract }
 
@@ -406,13 +407,16 @@ The zip holds:
 ```
 <name>.zip
   <name>/raw/              the reference and the sample exactly as they arrived
-  <name>/runs/run-001/     results.csv and log.txt
+  <name>/runs/run-001/     <material>.csv and log.txt
 ```
 
-`raw/` keeps both files byte for byte. `results.csv` carries every setting in its header,
-including the thickness, how it was found, and a fingerprint of both input files (their
-sha256 checksum, which changes when a single byte of the file changes), so a run names the
-files it came from and the zip holds them. A later save of the same traces into the same zip
+`raw/` keeps both files byte for byte. The result file is named after the material, the name
+the sample file's header gives, else the sample file's own name, and "material" for pasted
+columns. Its header carries every
+setting, including the thickness, how it was found, and where in `raw/` the two input files
+are, with a fingerprint of each (their sha256 checksum, which changes when a single byte of the
+file changes), so a run names the files it came from and the zip holds them. The
+[result file](../files/result-file.md) page describes every key. A later save of the same traces into the same zip
 adds `run-002` beside the first. A zip holding other traces refuses the save.
 
 The **adapted grid** keeps every \(m\)-th computed frequency, with \(m\) the largest whole number
