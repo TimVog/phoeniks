@@ -75,7 +75,7 @@ def test_to_csv_roundtrip(tmp_path):
     assert "# engine = phoeniks" in text
     assert re.search(r"^# created = \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", text, re.MULTILINE)
     assert "# sample_id = 80" in text
-    assert "# n_bounds = (1.4, 1.7)\n" in text  # fixture-controlled -> pin exactly
+    assert "# n_bounds = 1.4 to 1.7\n" in text  # fixture-controlled -> pin exactly
     assert "# columns = frequency (THz), n, alpha (1/cm)\n" in text
     assert "# alpha = power absorption coefficient, alpha = 4 * pi * f * k / c\n" in text
     assert "\r" not in text
@@ -108,7 +108,7 @@ def test_to_csv_omits_config_line_when_none(tmp_path):
     text = p.read_text(encoding="utf-8")
     assert "# engine = " in text
     assert "# error_function" not in text
-    assert "# thickness = " in text
+    assert "# sample_layer1_thickness = " in text
     assert "# columns = " in text
     assert "nan" in text
 
@@ -146,8 +146,9 @@ def test_to_csv_writes_every_step_th_computed_frequency_as_computed(tmp_path):
     assert [float(r[0]) for r in rows] == list(data.freq_thz[band[::20]])
     assert [float(r[1]) for r in rows] == list(data.n[band[::20]])
     assert [float(r[2]) for r in rows] == list(data.alpha[band[::20]])
-    assert "# frequency_grid = adapted, 10.0 GHz, 1 in 20 computed frequencies\n" \
-        in path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
+    assert "# frequency_grid = adapted\n# frequency_grid_spacing = 10.0 GHz\n" \
+           "# frequency_grid_step = 20\n" in text
 
 
 def test_to_csv_full_grid_writes_every_computed_frequency(tmp_path):
@@ -155,7 +156,8 @@ def test_to_csv_full_grid_writes_every_computed_frequency(tmp_path):
     path = data.to_csv(tmp_path / "out.csv", full_grid=True)
     band = (data.frequency >= 0.2e12) & (data.frequency <= 0.8e12)
     assert len(_rows(path)) == band.sum()
-    assert "# frequency_grid = full, 0.5 GHz\n" in path.read_text(encoding="utf-8")
+    assert "# frequency_grid = full\n# frequency_grid_spacing = 0.5 GHz\n" \
+           "# frequency_grid_step = 1\n" in path.read_text(encoding="utf-8")
 
 
 def test_to_csv_columns_choose_alpha_and_k_in_a_fixed_order(tmp_path):

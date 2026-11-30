@@ -127,12 +127,25 @@ def header_lines(role: str, spec: dict) -> dict[str, str]:
         # Counted from 1, as people count columns. The names stand in the file itself.
         f"{role}_time_column": str(time.index + 1),
         f"{role}_amplitude_column": str(signal.index + 1),
-        f"{role}_time_unit": f"{spec['time_unit']}, "
-                             + ("from the file" if stated else "chosen by user"),
+        f"{role}_time_unit": spec["time_unit"],
+        f"{role}_time_unit_source": "file" if stated else "user",
     }
     if loaded.converted:
         lines[f"{role}_decimal_comma"] = "converted to points"
     return lines
+
+
+def material_name(spec: dict) -> str:
+    """What the sample is made of, as far as its input says: the material its header names,
+    else the file's name without its extension, else "material" for pasted columns."""
+    loaded = _loaded(spec)
+    stated = (loaded.file.header.get("material") or "").strip()
+    if stated:
+        return stated
+    if loaded.pasted:
+        return "material"
+    stem = loaded.file.name.rsplit("/", 1)[-1].rsplit(".", 1)[0].strip()
+    return stem or "material"
 
 
 def _find(spec: dict) -> Loaded | None:

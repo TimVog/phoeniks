@@ -1,0 +1,239 @@
+"""The result file format: what to_csv writes follows it, and the check names every breach.
+
+The stacks beyond the single slab are written by hand here. No code computes them yet, and the
+examples hold the format to what such a file will look like.
+"""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from phoeniks.io.result_header import check
+from phoeniks.types import Layer, LayerStack
+
+sys.path.insert(0, str(Path(__file__).parent))
+from test_types import _make_full
+
+SHA = "03b00a424dcd3920ea5d27ba915ffcdb7173dce5d7a0cc676ef8ab168da32a4f"
+
+SLAB = f"""\
+# format = 1
+# material = COC
+# engine = phoeniks 2026.12.1 (abc1234)
+# created = 2026-12-01T20:00:00Z
+# dependencies = python 3.12.11, numpy 2.3.0
+# reference_file = raw/reference.csv
+# reference_sha256 = {SHA}
+# reference_time_column = 1
+# reference_amplitude_column = 2
+# reference_time_unit = s
+# reference_time_unit_source = file
+# sample_file = raw/sample.csv
+# sample_sha256 = {SHA}
+# sample_time_column = 1
+# sample_amplitude_column = 2
+# sample_time_unit = ps
+# sample_time_unit_source = user
+# sample_layer1_material = COC
+# sample_layer1_thickness = 1.5177 mm
+# sample_layer1_thickness_source = algorithm
+# sample_layer1_thickness_method = quasi_space
+# known_material1 = air
+# known_material1_n = 1.00027
+# known_material1_k = 0.0
+# ambient = air
+# columns = frequency (THz), n, alpha (1/cm)
+0.5,1.527,0.3
+"""
+
+# The empty cell against air gives the window.
+CUVETTE_WINDOW = f"""\
+# format = 1
+# material = quartz
+# engine = phoeniks 2027.3.1 (abc1234)
+# created = 2027-03-01T20:00:00Z
+# reference_file = raw/air.csv
+# reference_sha256 = {SHA}
+# sample_file = raw/empty.csv
+# sample_sha256 = {SHA}
+# sample_layer1_material = quartz
+# sample_layer1_thickness = 1.25 mm
+# sample_layer1_thickness_source = user
+# sample_layer2_material = air
+# sample_layer2_thickness = 1.0 mm
+# sample_layer2_thickness_source = user
+# sample_layer3_material = quartz
+# sample_layer3_thickness = 1.25 mm
+# sample_layer3_thickness_source = user
+# known_material1 = air
+# known_material1_n = 1.00027
+# known_material1_k = 0.0
+# ambient = air
+# columns = frequency (THz), n, alpha (1/cm)
+"""
+
+# The filled cell against the empty one gives the liquid, the window known from the run.
+CUVETTE_LIQUID = f"""\
+# format = 1
+# material = ethanol
+# engine = phoeniks 2027.3.1 (abc1234)
+# created = 2027-03-01T20:00:00Z
+# reference_file = raw/empty.csv
+# reference_sha256 = {SHA}
+# reference_layer1_material = quartz
+# reference_layer1_thickness = 1.25 mm
+# reference_layer1_thickness_source = user
+# reference_layer2_material = air
+# reference_layer2_thickness = 1.0 mm
+# reference_layer2_thickness_source = user
+# reference_layer3_material = quartz
+# reference_layer3_thickness = 1.25 mm
+# reference_layer3_thickness_source = user
+# sample_file = raw/filled.csv
+# sample_sha256 = {SHA}
+# sample_layer1_material = quartz
+# sample_layer1_thickness = 1.25 mm
+# sample_layer1_thickness_source = user
+# sample_layer2_material = ethanol
+# sample_layer2_thickness = 1.0 mm
+# sample_layer2_thickness_source = user
+# sample_layer3_material = quartz
+# sample_layer3_thickness = 1.25 mm
+# sample_layer3_thickness_source = user
+# known_material1 = quartz
+# known_material1_file = runs/run-001/quartz.csv
+# known_material1_sha256 = {SHA}
+# known_material2 = air
+# known_material2_n = 1.00027
+# known_material2_k = 0.0
+# ambient = air
+# columns = frequency (THz), n, alpha (1/cm)
+"""
+
+# A film on a substrate against the bare substrate; the reference is padded with air.
+THIN_FILM = f"""\
+# format = 1
+# material = polyimide
+# engine = phoeniks 2027.3.1 (abc1234)
+# created = 2027-03-01T20:00:00Z
+# reference_file = raw/substrate.csv
+# reference_sha256 = {SHA}
+# reference_layer1_material = silicon
+# reference_layer1_thickness = 0.5 mm
+# reference_layer1_thickness_source = user
+# sample_file = raw/film.csv
+# sample_sha256 = {SHA}
+# sample_layer1_material = silicon
+# sample_layer1_thickness = 0.5 mm
+# sample_layer1_thickness_source = user
+# sample_layer2_material = polyimide
+# sample_layer2_thickness = 2.0 um
+# sample_layer2_thickness_source = user
+# known_material1 = silicon
+# known_material1_n = 3.4175
+# known_material1_k = 0.0
+# known_material2 = air
+# known_material2_n = 1.00027
+# known_material2_k = 0.0
+# ambient = air
+# columns = frequency (THz), n, alpha (1/cm)
+"""
+
+
+@pytest.mark.parametrize("text", [SLAB, CUVETTE_WINDOW, CUVETTE_LIQUID, THIN_FILM],
+                         ids=["slab", "cuvette window", "cuvette liquid", "thin film"])
+def test_the_examples_follow_the_format(text):
+    assert check(text) == []
+
+
+def test_what_to_csv_writes_follows_the_format(tmp_path):
+    data = _make_full()
+    text = data.to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
+    assert check(text, known_only=True) == []
+    assert text.startswith("# format = 1\n# material = COC\n")
+    assert "# sample_layer1_thickness_source = user\n" in text
+    assert "sample_layer1_thickness_method" not in text, "a typed thickness has no method"
+    assert "# known_material1 = air\n# known_material1_n = 1.00027\n" in text
+
+
+def test_a_thickness_the_algorithm_found_names_its_method(tmp_path):
+    data = _make_full()
+    data.thickness.method = "median of oe, tv_dorney, seeded by quasi_space"
+    text = data.to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
+    assert check(text, known_only=True) == []
+    assert ("# sample_layer1_thickness_source = algorithm\n"
+            "# sample_layer1_thickness_method = median of oe, tv_dorney, seeded by quasi_space\n"
+            in text)
+
+
+def test_the_caller_says_a_thickness_came_from_the_file(tmp_path):
+    data = _make_full()
+    text = data.to_csv(tmp_path / "out.csv", material="COC",
+                       header_extra={"sample_layer1_thickness_source": "file"}
+                       ).read_text(encoding="utf-8")
+    assert check(text, known_only=True) == []
+    assert text.count("sample_layer1_thickness_source") == 1
+    assert "# sample_layer1_thickness_source = file\n" in text
+
+
+def test_to_csv_refuses_what_the_format_cannot_hold_yet(tmp_path):
+    data = _make_full()
+    data.optimized.layer_stack = LayerStack([Layer("quartz", 1.25e-3, np.ones((3, 2))),
+                                             Layer("ethanol", 1e-3),
+                                             Layer("quartz", 1.25e-3, np.ones((3, 2)))])
+    with pytest.raises(NotImplementedError, match="single slab"):
+        data.to_csv(tmp_path / "out.csv", material="ethanol")
+    data.optimized.layer_stack = None
+    with pytest.raises(ValueError, match="surrounding medium"):
+        data.to_csv(tmp_path / "out.csv", material="air")
+    with pytest.raises(ValueError, match="needs a name"):
+        data.to_csv(tmp_path / "out.csv", material=" ")
+    with pytest.raises(ValueError, match="written by to_csv itself"):
+        data.to_csv(tmp_path / "out.csv", header_extra={"known_material2": "quartz"})
+
+
+def test_the_ambient_index_comes_from_the_stack(tmp_path):
+    data = _make_full()
+    data.optimized.layer_stack = LayerStack([Layer("COC", 1e-3)], n_ambient=1.0)
+    text = data.to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
+    assert "# known_material1_n = 1.0\n" in text
+
+
+@pytest.mark.parametrize("change, problem", [
+    (("# format = 1\n", "# format = 2\n"), "format is '2'"),
+    (("# material = COC\n", ""), "start with format, then material"),
+    (("# ambient = air\n", "# ambient = air\n# ambient = air\n"), "ambient appears twice"),
+    (("# known_material1 = air\n", "# sample_layer3_material = COC\n"
+      "# sample_layer3_thickness = 1.0 mm\n# sample_layer3_thickness_source = user\n"
+      "# known_material1 = air\n"), "without a gap"),
+    (("1.5177 mm", "1,5177 mm"), "decimal point"),
+    (("1.5177 mm", "1.5177 inch"), "the unit 'inch'"),
+    (("# sample_layer1_thickness_method = quasi_space\n", ""), "thickness_method"),
+    (("# sample_layer1_thickness_source = algorithm\n",
+      "# sample_layer1_thickness_source = guessed\n"), "user, file or algorithm"),
+    (("# known_material1_n = 1.00027\n# known_material1_k = 0.0\n",
+      f"# known_material1_file = raw/air.csv\n# known_material1_sha256 = {SHA}\n"
+      "# known_material1_n = 1.00027\n"), "either _file and _sha256"),
+    (("# known_material1_n = 1.00027\n", "# known_material1_n = 1,00027\n"), "decimal point"),
+    (("# ambient = air\n", "# ambient = water\n"), "not a known material"),
+    (("# sample_layer1_material = COC\n", "# sample_layer1_material = PEEK\n"),
+     "neither the file's material nor a known material"),
+    (("raw/sample.csv", "/raw/sample.csv"), "from the session's root"),
+    (("raw/sample.csv", "..\\raw\\sample.csv"), "forward slashes"),
+    (("# sample_time_column = 1\n", "# sample_time_column = 0\n"), "counted from 1"),
+    (("# sample_time_unit = ps\n", "# sample_time_unit = minutes\n"), "not one of"),
+])
+def test_the_check_names_each_breach(change, problem):
+    old, new = change
+    assert old in SLAB
+    problems = check(SLAB.replace(old, new, 1))
+    assert any(problem in p for p in problems), problems
+
+
+def test_an_unknown_record_key_is_a_decision_for_phoeniks_and_skipped_by_readers():
+    text = SLAB.replace("# columns", "# polish = 3\n# columns")
+    assert check(text) == []
+    assert check(text, known_only=True) == [
+        "polish is neither a core key nor a record key phoeniks writes"]

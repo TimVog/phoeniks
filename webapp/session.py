@@ -2,8 +2,8 @@
 
     <folder>/<name>.zip
       <name>/raw/              the reference and the sample exactly as they arrived
-      <name>/runs/run-001/     results.csv, the result with every setting in its header, and
-                               log.txt
+      <name>/runs/run-001/     <material>.csv, the result with every setting in its header,
+                               and log.txt
 
 One file, so that uploading, sharing or mailing a session carries all of it, the inputs with
 the runs that name them. Unpacking gives one folder rather than loose files. The text
@@ -17,9 +17,10 @@ lands beside the others. A run is added to a copy of the zip, which replaces the
 only once it is complete, so a save that fails halfway leaves the last good zip in place.
 
 raw/ is never rewritten: a file keeps its own name and bytes, only pasted text is written as
-<role>.txt. Each run's result header names both inputs by sha256, which is the checksum of
-the copy in raw/, so a run names its inputs and the zip proves them. Nothing here reads the
-files back, that is the replay reader, which comes with the data model.
+<role>.txt. Each run's result header names both inputs by their path in the session, from its
+root (raw/reference.csv), and by sha256, which is the checksum of the copy in raw/, so a run
+names its inputs and the zip proves them. Nothing here reads the files back, that is the
+replay reader, which comes with the data model.
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 DEFAULT_NAME = "sample"
 
 _RUN = re.compile(r"[^/]+/runs/run-(\d+)/")
+_INPUT_FILE = re.compile(r"^# (reference|sample)_file = .*$", re.MULTILINE)
+_MATERIAL = re.compile(r"^# material = (.*)$", re.MULTILINE)
 
 
 def clean_name(name: str) -> str:
@@ -58,16 +61,23 @@ def save_run(folder: str, name: str, inputs: list[tuple[str, str, bytes]], resul
     if new:
         top = archive.stem
         run = "run-001"
+        stored = {role: f"raw/{file_name}" for role, file_name, _ in _named(inputs)}
     else:
-        top, run = _next_run(archive, inputs)
+        top, run, held = _next_run(archive, inputs)
+        stored = {role: held[hashlib.sha256(data).hexdigest()] for role, _, data in inputs}
+    # The header names each input where the session keeps it, which may differ from the
+    # name it was loaded under when two inputs share a name
+    result = _INPUT_FILE.sub(lambda m: f"# {m.group(1)}_file = {stored[m.group(1)]}", result)
+    material = _MATERIAL.search(result)
+    result_name = f"{clean_name(material.group(1)) if material else 'material'}.csv"
 
     with _replacing(archive, copy=not new) as partial, ZipFile(partial, "a", ZIP_DEFLATED) as z:
         if new:
             for _, file_name, data in _named(inputs):
                 z.writestr(f"{top}/raw/{file_name}", data)
-        z.writestr(f"{top}/runs/{run}/results.csv", result.encode("utf-8"))
+        z.writestr(f"{top}/runs/{run}/{result_name}", result.encode("utf-8"))
         z.writestr(f"{top}/runs/{run}/log.txt", log.encode("utf-8"))
-    return {"session": top, "file": archive.name, "run": run, "new": new}
+    return {"session": top, "file": archive.name, "run": run, "new": new, "result": result_name}
 
 
 def _archive(target: Path, name: str) -> Path:
@@ -82,27 +92,29 @@ def _archive(target: Path, name: str) -> Path:
     return target / f"{name}.zip"
 
 
-def _next_run(archive: Path, inputs: list[tuple[str, str, bytes]]) -> tuple[str, str]:
-    """The folder inside an existing session and its next run, once its raw/ holds exactly
-    these traces. Refuses a zip that is not a session, or a session of other traces."""
+def _next_run(archive: Path, inputs: list[tuple[str, str, bytes]]
+              ) -> tuple[str, str, dict[str, str]]:
+    """The folder inside an existing session, its next run, and where raw/ keeps each input
+    by checksum, once its raw/ holds exactly these traces. Refuses a zip that is not a
+    session, or a session of other traces."""
     try:
         with ZipFile(archive) as z:
             names = z.namelist()
             tops = {n.split("/", 1)[0] for n in names}
             top = next(iter(tops)) if len(tops) == 1 else None
             raw = [n for n in names if top and n.startswith(f"{top}/raw/") and not n.endswith("/")]
-            held = {hashlib.sha256(z.read(n)).hexdigest() for n in raw}
+            held = {hashlib.sha256(z.read(n)).hexdigest(): n.split("/", 1)[1] for n in raw}
     except BadZipFile:
         top, raw = None, []
     if not top or not raw:
         raise ValueError(f"{archive.name} exists here and is not a phoeniks session. "
                          "Choose another name")
     wanted = {hashlib.sha256(data).hexdigest() for _, _, data in inputs}
-    if held != wanted:
+    if set(held) != wanted:
         raise ValueError(f"the session {archive.stem} holds other traces than the ones loaded. "
                          "Choose another name for this measurement")
     numbers = [int(m.group(1)) for n in names if (m := _RUN.match(n))]
-    return top, f"run-{max(numbers, default=0) + 1:03d}"
+    return top, f"run-{max(numbers, default=0) + 1:03d}", held
 
 
 @contextmanager

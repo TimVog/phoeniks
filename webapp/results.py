@@ -155,28 +155,30 @@ def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("a
     # float(), because the repr of a NumPy scalar is np.float64(...), not a number
     start, end = (float(t) for t in override or (data.echoes.window_start_suggestion,
                                                   data.echoes.window_end_suggestion))
-    # thickness_method, which to_csv writes just before these lines, says provided by user or
-    # names the algorithm. Only a provided value needs its source beside it, entered or read
-    # from the sample file's header: an algorithm already says where its value came from.
-    origin = params.get("thickness_origin") or "entered"
-    extra = ({"thickness_source": origin} if origin not in ("spectrum", "echo") else {}) | header
+    # The library says user for a provided thickness and algorithm for one it found. Only a
+    # value read from the sample file's header needs saying here.
+    extra = ({"sample_layer1_thickness_source": "file"}
+             if params.get("thickness_origin") == "sample file header" else {}) | header
+    noise = params.get("noise_from_thz")
     extra |= {
         "max_frequency": f"{max_frequency(params) / 1e12!r} THz",
-        "noise_from": ("upper half of the spectrum" if params.get("noise_from_thz") is None
-                       else f"{params['noise_from_thz']!r} THz"),
+        # The library's default reads the noise from the upper half of the spectrum
+        "noise_from": f"{float(data.frequency[-1]) / 2e12 if noise is None else noise!r} THz",
+        "noise_from_source": "default" if noise is None else "user",
         "echo_n_range": f"{params.get('echo_n_min', 1.3)!r} to {params.get('echo_n_max', 8.0)!r}",
         "max_echoes": str(params.get("max_echoes", 5)),
         # The flat region on the sample. The reference's window is the same one shifted by
         # the delay between the two pulses.
         "window_start": f"{start!r} s",
         "window_end": f"{end!r} s",
-        "window_origin": "set by hand" if override else "suggested",
+        "window_source": "user" if override else "algorithm",
         "window_rolloff": f"{float(data.config.window.t_rolloff)!r} s",
     }
     if params.get("freq_low_floor_thz") is not None:
         extra["band_floor"] = f"{params['freq_low_floor_thz']!r} THz"
     with tempfile.TemporaryDirectory() as folder:
-        path = data.to_csv(Path(folder) / "results.csv", columns=columns, full_grid=full_grid,
+        path = data.to_csv(Path(folder) / "results.csv", material=params.get("material")
+                           or "material", columns=columns, full_grid=full_grid,
                            header_extra=extra)
         return path.read_text(encoding="utf-8")
 

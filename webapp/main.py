@@ -149,6 +149,9 @@ class ExtractRequest(SignalRequest):
     """The earlier steps' knobs plus the last step's own."""
     # Where the thickness in force came from, for the result file. None outside the screen.
     thickness_origin: Literal["entered", "sample file header", "spectrum", "echo"] | None = None
+    # What the sample is made of, the name the result file gives its columns. None takes it
+    # from the sample's input, see traces.material_name.
+    material: str | None = None
 
 
 class ResultFileRequest(BaseModel):
@@ -176,6 +179,14 @@ def _header(request: SignalRequest) -> dict[str, str]:
     """What the result file says about the two inputs."""
     return (traces.header_lines("reference", request.reference.model_dump())
             | traces.header_lines("sample", request.sample.model_dump()))
+
+
+def _extract_params(request: ExtractRequest) -> dict:
+    """The request as the extraction reads it, with the material named."""
+    params = request.model_dump()
+    params["material"] = (request.material or "").strip() or traces.material_name(
+        request.sample.model_dump())
+    return params
 
 
 def _traces(request: SignalRequest) -> tuple:
@@ -458,7 +469,7 @@ def extract(request: ExtractRequest) -> dict:
     screen uses the job below, which is the same function in another process.
     """
     with _reported():
-        return results.extraction_result(None, request.model_dump(),
+        return results.extraction_result(None, _extract_params(request),
                                          data=copy.deepcopy(_signal_stage(request)),
                                          header=_header(request))
 
@@ -470,12 +481,12 @@ def submit_job(request: ExtractRequest) -> dict:
         raise HTTPException(status_code=422, detail="no thickness in force: type the measured "
                                                     "one, or take it from the data")
     with _reported():
-        arrays, header = _traces(request), _header(request)
+        arrays, header, params = _traces(request), _header(request), _extract_params(request)
     # The arrays travel with the job rather than a path: the worker reads no file, and
     # about 100 kB pickles without effort.
     job = RUNNER.submit(
         "extraction", work.extract,
-        {"traces": arrays, "params": request.model_dump(), "header": header},
+        {"traces": arrays, "params": params, "header": header},
         preamble=[f"{traces.name_of(request.reference.model_dump())} and "
                   f"{traces.name_of(request.sample.model_dump())} at "
                   f"{readings.length(request.thickness_mm * 1e-3)}, "

@@ -447,7 +447,8 @@ def optimize_refractive_index(
         alpha=0.01 * 2 * data.windowed.circular_frequency * k_full / c,
         n_echoes=n_echoes_to_use,
         error_function=config.error_function,
-        optimization_algorithm=config.optimizer
+        optimization_algorithm=config.optimizer,
+        layer_stack=layer_stack,
     )
 
     return replace(data, optimized=data_optimized)

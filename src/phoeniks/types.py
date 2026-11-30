@@ -7,10 +7,16 @@ from typing import Literal
 import numpy as np
 
 from .config import ExtractionConfig
+from .io.result_header import FORMAT, is_core
 from .utils.provenance import provenance
 
 # The optional result columns, in the order they are written, with their column label
 CSV_COLUMNS = {"alpha": "alpha (1/cm)", "k": "k"}
+
+# Refractive index of air at THz frequencies, the default surrounding medium, and its name in
+# the result file
+N_AIR = 1.00027
+AMBIENT_NAME = "air"
 
 
 @dataclass
@@ -280,6 +286,9 @@ class OptimizedResult:
         Error function used (e.g. "duvillaret")
     optimization_algorithm : str
         Optimizer used (e.g. "TNC")
+    layer_stack : LayerStack | None
+        The stack the transfer function was built from, which the result file describes.
+        None for a result not computed by optimize_refractive_index.
     """
     n: np.ndarray
     k: np.ndarray
@@ -287,6 +296,7 @@ class OptimizedResult:
     n_echoes: int
     error_function: str
     optimization_algorithm: str
+    layer_stack: "LayerStack | None" = None
 
 
 @dataclass
@@ -359,7 +369,7 @@ class LayerStack:
         Refractive index of surrounding medium. Default 1.00027 (air at THz frequencies).
     """
     layers: list[Layer]
-    n_ambient: float = 1.00027
+    n_ambient: float = N_AIR
 
 
 @dataclass
@@ -459,50 +469,95 @@ class THzData:
         step = max(1, int((1.0 / (time[-1] - time[0])) // computed))
         return step, float(step * computed)
 
-    def to_csv(self, path, *, columns: tuple[str, ...] = ("alpha",), full_grid: bool = False,
-               header_extra: dict | None = None) -> Path:
-        """Write the result in the valid band as text, the settings in a key = value header.
+    def to_csv(self, path, *, material: str = "material", columns: tuple[str, ...] = ("alpha",),
+               full_grid: bool = False, header_extra: dict | None = None) -> Path:
+        """Write the result in the valid band as text, how it was computed in a key = value
+        header that follows the result file format (see phoeniks.io.result_header).
 
+        material names what the columns describe, the material of the sample's layer.
         Frequency and n are always written. columns adds "alpha" (power absorption
         coefficient, 1/cm) and "k", in that order. The rows sit on the adapted grid, every
         step-th computed frequency (see adapted_grid), or on every computed frequency with
         full_grid. Values are written as computed, at repr.
+
+        header_extra adds keys the caller knows: reference_ and sample_ keys about the input
+        files join the inputs, a sample_layer1_ key replaces the one written here, and every
+        other key joins the settings.
         """
         unknown = set(columns) - set(CSV_COLUMNS)
         if unknown:
             raise ValueError(f"unknown column(s) {sorted(unknown)}, choose from {list(CSV_COLUMNS)}")
+        material = material.strip()
+        if not material or "\n" in material:
+            raise ValueError("the material needs a name of one line")
+        if material == AMBIENT_NAME:
+            raise ValueError(f"{AMBIENT_NAME} names the surrounding medium, choose another name "
+                             "for the material")
+        stack = self.optimized.layer_stack if self.optimized is not None else None
+        if stack is not None and len(stack.layers) != 1:
+            raise NotImplementedError("a result file describes a single slab so far, this "
+                                      f"result comes from a stack of {len(stack.layers)} layers")
+        n_ambient = stack.n_ambient if stack is not None else N_AIR
         chosen = [name for name in CSV_COLUMNS if name in columns]
         prov = provenance()
 
         deps = ", ".join(f"{name} {ver}" for name, ver in prov["dependencies"].items())
         # When the file was written, in UTC, so a file read anywhere names the same moment
         created = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        lines = [f"engine = {prov['summary']}", f"created = {created}",
-                 f"dependencies = {deps}"]
-        if self.config is not None:
-            o = self.config.optimize
-            lines += [f"error_function = {o.error_function}",
-                      f"optimizer = {o.optimizer}",
-                      f"n_bounds = {o.n_bounds}",
-                      f"k_bounds = {o.k_bounds}"]
+        head = {"format": str(FORMAT), "material": material, "engine": prov["summary"],
+                "created": created, "dependencies": deps}
+
         # In mm, the unit calipers read and the GUI asks for. repr is the shortest text that
         # reads back to the same float, so nothing is rounded beyond the unit conversion.
-        lines += [f"thickness = {float(self.thickness_m) * 1e3!r} mm",
-                  f"thickness_method = {self.thickness.method}"]
-        if header_extra is not None:
-            lines += [f"{key} = {value}" for key, value in header_extra.items()]
+        provided = self.thickness.method == "provided by user"
+        layer = {"sample_layer1_material": material,
+                 "sample_layer1_thickness": f"{float(self.thickness_m) * 1e3!r} mm",
+                 "sample_layer1_thickness_source": "user" if provided else "algorithm"}
+        if not provided:
+            layer["sample_layer1_thickness_method"] = self.thickness.method
+        surrounding = {"known_material1": AMBIENT_NAME,
+                       "known_material1_n": repr(float(n_ambient)),
+                       "known_material1_k": repr(0.0),
+                       "ambient": AMBIENT_NAME}
+
+        settings = {}
+        if self.config is not None:
+            o = self.config.optimize
+            # float(), because the repr of a NumPy scalar is np.float64(...), not a number
+            low_n, high_n, low_k, high_k = (float(v) for v in (*o.n_bounds, *o.k_bounds))
+            settings |= {"error_function": o.error_function, "optimizer": o.optimizer,
+                         "n_bounds": f"{low_n!r} to {high_n!r}",
+                         "k_bounds": f"{low_k!r} to {high_k!r}"}
+
+        inputs = {}
+        for key, value in (header_extra or {}).items():
+            value = str(value)
+            if "\n" in value:
+                raise ValueError(f"{key}: a header value is one line")
+            if key.startswith("sample_layer1_"):
+                layer[key] = value
+            elif key.startswith(("reference_", "sample_")):
+                inputs[key] = value
+            elif key in head or key in surrounding or is_core(key):
+                raise ValueError(f"{key} is written by to_csv itself")
+            else:
+                settings[key] = value
+        if layer["sample_layer1_thickness_source"] != "algorithm":
+            layer.pop("sample_layer1_thickness_method", None)
+
         step, spacing = self.adapted_grid
         if full_grid:
             step, spacing = 1, float(self.frequency[1] - self.frequency[0])
-            lines.append(f"frequency_grid = full, {spacing / 1e9!r} GHz")
-        else:
-            lines.append(f"frequency_grid = adapted, {spacing / 1e9!r} GHz, "
-                         f"1 in {step} computed frequencies")
+        settings |= {"frequency_grid": "full" if full_grid else "adapted",
+                     "frequency_grid_spacing": f"{spacing / 1e9!r} GHz",
+                     "frequency_grid_step": str(step)}
         if "alpha" in chosen:
-            lines.append("alpha = power absorption coefficient, alpha = 4 * pi * f * k / c")
+            settings["alpha"] = "power absorption coefficient, alpha = 4 * pi * f * k / c"
         # Same layout as the input files, so phoeniks.io.text reads a result back by name
-        lines.append("columns = " + ", ".join(["frequency (THz)", "n"]
-                                              + [CSV_COLUMNS[name] for name in chosen]))
+        settings["columns"] = ", ".join(["frequency (THz)", "n"]
+                                        + [CSV_COLUMNS[name] for name in chosen])
+        lines = [f"{key} = {value}" for key, value in
+                 (head | inputs | layer | surrounding | settings).items()]
 
         # Trim to the valid band: keep in-band rows (incl. in-band NaN), drop out-of-band
         fr = self.windowed.freq_range

@@ -210,14 +210,18 @@ def test_a_lower_frequency_limit_resamples_and_says_so():
 
 def test_the_frequency_limit_is_in_the_result_header():
     """A saved run has to say which limit preprocessing applied and where the noise was read."""
+    from phoeniks.io import text
     out = main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
                                            n_min=1.4, n_max=1.7))
     assert "# max_frequency = 30.0 THz\n" in out["csv"]
-    assert "# noise_from = upper half of the spectrum\n" in out["csv"]
+    # The default reads the noise from the upper half of the spectrum, which ends at 15 THz
+    header = text.loads(out["csv"], "results.csv").header
+    assert float(header["noise_from"].removesuffix(" THz")) == pytest.approx(7.5, rel=1e-5)
+    assert header["noise_from_source"] == "default"
     out = main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
                                            n_min=1.4, n_max=1.7, noise_from_thz=7.5))
     assert "# max_frequency = 15.0 THz\n" in out["csv"]
-    assert "# noise_from = 7.5 THz\n" in out["csv"]
+    assert "# noise_from = 7.5 THz\n# noise_from_source = user\n" in out["csv"]
 
 
 def test_noise_from_the_top_of_the_spectrum_is_refused():
@@ -581,7 +585,7 @@ def test_the_thickness_tree_refines_the_seed_and_takes_the_median():
                                   thickness_origin="spectrum", thickness_chain=out["chain"],
                                   n_min=1.4, n_max=1.7)
     header = text.loads(main.extract(extract)["csv"], "results.csv").header
-    assert header["thickness_method"] == out["chain"]
+    assert header["sample_layer1_thickness_method"] == out["chain"]
 
 
 def test_quasi_space_votes_in_the_median_of_an_entered_seed():
@@ -1657,21 +1661,26 @@ def coc_result() -> tuple[dict, str, float]:
 
 
 def test_the_result_file_says_where_everything_came_from(coc_result):
-    from phoeniks.io import text
+    from phoeniks.io import result_header, text
     specs, csv, spectrum_mm = coc_result
+    assert result_header.check(csv, known_only=True) == []
     result = text.loads(csv, "results.csv")
     header = result.header
+    # The COC example's header names its material
+    assert header["material"] == header["sample_layer1_material"] == "COC"
     # Unrounded: the header carries the spectrum's own value, not the field's four decimals.
     # Equal to float precision, the value goes through um, mm and m on its way
-    assert text.length(header["thickness"]) * 1e3 == pytest.approx(spectrum_mm, rel=1e-12)
-    assert header["thickness_method"] == "quasi_space"
-    assert "thickness_source" not in header, "the algorithm already says where it came from"
+    assert text.length(header["sample_layer1_thickness"]) * 1e3 == pytest.approx(
+        spectrum_mm, rel=1e-12)
+    assert header["sample_layer1_thickness_source"] == "algorithm"
+    assert header["sample_layer1_thickness_method"] == "quasi_space"
     for role in ("reference", "sample"):
         assert header[f"{role}_sha256"] == specs[role]["sha256"]
-        assert header[f"{role}_time_unit"] == "s, from the file"
+        assert header[f"{role}_time_unit"] == "s"
+        assert header[f"{role}_time_unit_source"] == "file"
         # The example files hold time in their first column and amplitude in their second
         assert (header[f"{role}_time_column"], header[f"{role}_amplitude_column"]) == ("1", "2")
-    assert header["window_origin"] == "suggested"
+    assert header["window_source"] == "algorithm"
     # A plain number and its unit, which a NumPy scalar's repr would not be
     assert float(header["window_start"].removesuffix(" s")) < float(
         header["window_end"].removesuffix(" s"))
@@ -1679,15 +1688,32 @@ def test_the_result_file_says_where_everything_came_from(coc_result):
 
 
 def test_a_provided_thickness_says_where_it_came_from():
-    """Entered or read from the file header, right beside the method that says provided."""
-    from phoeniks.io import text
-    for origin in ("entered", "sample file header"):
+    """Typed by the user or read from the sample file's header. Only a thickness an algorithm
+    found names a method."""
+    from phoeniks.io import result_header, text
+    for origin, source in (("entered", "user"), ("sample file header", "file")):
         request = main.ExtractRequest(**measurement(), thickness_mm=1.518, thickness_origin=origin)
-        header = text.loads(main.extract(request)["csv"], "results.csv").header
-        assert header["thickness_method"] == "provided by user"
-        assert header["thickness_source"] == origin
-        keys = list(header)
-        assert keys.index("thickness_source") == keys.index("thickness_method") + 1
+        csv = main.extract(request)["csv"]
+        assert result_header.check(csv, known_only=True) == []
+        header = text.loads(csv, "results.csv").header
+        assert header["sample_layer1_thickness_source"] == source
+        assert "sample_layer1_thickness_method" not in header
+
+
+def test_the_material_comes_from_the_request_or_else_the_sample_input():
+    """A name given wins. Without one, the sample header's material, else its file name."""
+    from phoeniks.io import text
+    specs = measurement()
+    named = main.ExtractRequest(**specs, thickness_mm=1.518, material="Topas 6017")
+    assert text.loads(main.extract(named)["csv"], "r.csv").header["material"] == "Topas 6017"
+    import base64
+    columns = b"# columns = time (ps), amplitude\n0,1\n1,2\n2,1\n"
+    reference = traces.parse("reference", "day1/trace.csv",
+                             data=base64.b64encode(columns).decode())
+    assert traces.material_name({"sha256": reference["sha256"]}) == "trace"
+    pasted = traces.parse("reference", "pasted", text="0,1\n1,2\n2,1\n")
+    assert traces.material_name({"sha256": pasted["sha256"]}) == "material"
+    measurement()  # the example back in the slots, for the tests after this one
 
 
 def save_request(folder, name, specs, csv) -> main.SaveRequest:
@@ -1705,21 +1731,44 @@ def test_the_first_save_writes_the_zip_and_later_ones_add_runs(coc_result, tmp_p
     """One zip per session, one folder inside it, raw/ byte for byte, and a run per save."""
     specs, csv, _ = coc_result
     first = main.save(save_request(tmp_path, "COC 80", specs, csv))
-    assert first == {"session": "COC 80", "file": "COC 80.zip", "run": "run-001", "new": True}
+    assert first == {"session": "COC 80", "file": "COC 80.zip", "run": "run-001", "new": True,
+                     "result": "COC.csv"}
     held = zipped(tmp_path / "COC 80.zip")
     assert {n.split("/", 1)[0] for n in held} == {"COC 80"}, "unpacking must give one folder"
     for role in ("reference", "sample"):
         original = WEBAPP / "sample_data" / "coc" / f"{role}.csv"
         assert held[f"COC 80/raw/{role}.csv"] == original.read_bytes()
-    assert held["COC 80/runs/run-001/results.csv"].decode() == csv
+    # The result is named after its material, and names each input where raw/ keeps it
+    saved = held["COC 80/runs/run-001/COC.csv"].decode()
+    assert saved == csv.replace("# reference_file = coc/reference.csv",
+                                "# reference_file = raw/reference.csv").replace(
+        "# sample_file = coc/sample.csv", "# sample_file = raw/sample.csv")
     assert b"a log line" in held["COC 80/runs/run-001/log.txt"]
 
     second = main.save(save_request(tmp_path, "COC 80", specs, csv))
     assert second["run"] == "run-002" and second["new"] is False
     held = zipped(tmp_path / "COC 80.zip")
-    assert "COC 80/runs/run-001/results.csv" in held, "an added run must keep the ones before"
+    assert "COC 80/runs/run-001/COC.csv" in held, "an added run must keep the ones before"
     assert "COC 80/runs/run-002/log.txt" in held
     assert [p.name for p in tmp_path.iterdir()] == ["COC 80.zip"], "no scratch file left behind"
+
+
+def test_inputs_of_the_same_name_are_named_by_their_place_in_the_session(tmp_path):
+    """Two files called trace.csv from two folders land in raw/ under their role, and every
+    run's header names them there, the first save's and a later one's alike."""
+    import session
+    inputs = [("reference", "trace.csv", b"0,1\n"), ("sample", "trace.csv", b"0,2\n")]
+    result = ("# format = 1\n# material = PE-300\n# reference_file = day1/trace.csv\n"
+              "# sample_file = day2/trace.csv\n")
+    first = session.save_run(str(tmp_path), "pe", inputs, result, "")
+    again = session.save_run(str(tmp_path), "pe", inputs, result, "")
+    held = zipped(tmp_path / "pe.zip")
+    assert held["pe/raw/reference_trace.csv"] == b"0,1\n"
+    for run in (first, again):
+        assert run["result"] == "PE-300.csv"
+        saved = held[f"pe/runs/{run['run']}/PE-300.csv"].decode()
+        assert "# reference_file = raw/reference_trace.csv\n" in saved
+        assert "# sample_file = raw/sample_trace.csv\n" in saved
 
 
 def test_choosing_the_zip_itself_adds_a_run_to_it(coc_result, tmp_path):

@@ -216,6 +216,7 @@ def test_an_exported_thickness_reads_back_exactly(tmp_path):
     data = _make_full()
     data.thickness.value = np.float64(1.5188897123456789e-3)   # as an optimizer returns it
     tf = read(data.to_csv(tmp_path / "out.csv"))
-    assert tf.header["thickness"].endswith(" mm")
+    written = tf.header["sample_layer1_thickness"]
+    assert written.endswith(" mm")
     # The mm conversion may move the last bit, 2e-16 relative, nothing physical
-    assert length(tf.header["thickness"]) == pytest.approx(data.thickness_m, rel=1e-15)
+    assert length(written) == pytest.approx(data.thickness_m, rel=1e-15)

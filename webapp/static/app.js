@@ -1984,7 +1984,7 @@ function drawSave() {
   drawGrid();
 }
 
-// The columns and the grid chosen for results.csv, the same for every run of a sitting until
+// The columns and the grid chosen for the result file, the same for every run of a sitting until
 // changed
 function fileOptions() {
   return { columns: [["alpha", "save-alpha"], ["k", "save-k"]]
@@ -2060,7 +2060,7 @@ async function save() {
     const wrote = out.new ? `new session ${out.file}, with raw/ and runs/${out.run}`
       : `runs/${out.run} added to ${out.file}`;
     const opts = fileOptions();
-    say(`saved: ${wrote}, results.csv with ${["n", ...opts.columns].join(", ")} on the `
+    say(`saved: ${wrote}, ${out.result} with ${["n", ...opts.columns].join(", ")} on the `
         + `${opts.full_grid ? "full" : "adapted"} grid`);
     logMarks.savedUpTo = lines.length;
     $("save-report").textContent = `saved: ${wrote}`;

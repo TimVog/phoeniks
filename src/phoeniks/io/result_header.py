@@ -1,0 +1,233 @@
+"""The header of a result file: which keys it holds, and a check that it follows the format.
+
+A result file holds n and alpha (or k) of one material, frequency by frequency, below "# key =
+value" lines that record how they were computed. The format is described in the manual's page
+on the result file. In short:
+
+- format = 1 comes first, material = <name> second: the material the columns belong to.
+- Every result is one transfer function, the sample's spectrum over the reference's, and the
+  keys of each input start with its role, reference_ or sample_.
+- What the beam passed through in each measurement is a stack of layers in beam order,
+  <role>_layerK_material and <role>_layerK_thickness, K counted from 1 because the model counts
+  the surrounding medium as layer 0. A role without layer keys had only the surrounding medium
+  in the beam.
+- Every layer's material is the file's material or a known material, known_materialJ = <name>
+  with either a file (_file, _sha256) or constant n and k (_n, _k). ambient names the known
+  material around the stack.
+
+Core keys define the format and keep their meaning for as long as format stays 1. A key that
+changes the meaning of the numbers, such as an angle of incidence, raises the format. Record
+keys hold the settings of the computation; a later phoeniks may add or drop them without a new
+format, and a reader skips record keys it does not know.
+"""
+
+import re
+
+from .text import LENGTH_UNITS, TIME_UNITS
+
+FORMAT = 1
+
+ROLES = ("reference", "sample")
+
+# Where a value came from: typed or chosen in the GUI, read from an input file's header,
+# computed by phoeniks, or phoeniks's own default.
+SOURCES = ("user", "file", "algorithm", "default")
+
+# The core keys, as patterns. Every key of format 1 that a reader may rely on is listed here.
+CORE = tuple(re.compile(pattern) for pattern in (
+    r"format",
+    r"material",
+    r"engine",
+    r"created",
+    r"dependencies",
+    r"(reference|sample)_(file|sha256|time_column|amplitude_column|time_unit"
+    r"|time_unit_source|decimal_comma)",
+    r"(reference|sample)_layer[1-9][0-9]*_(material|thickness|thickness_source|thickness_method)",
+    r"known_material[1-9][0-9]*",
+    r"known_material[1-9][0-9]*_(file|sha256|n|k)",
+    r"ambient",
+    r"columns",
+))
+
+# The record keys phoeniks writes today: the settings of the computation.
+RECORD = (
+    "error_function", "optimizer", "n_bounds", "k_bounds",
+    "max_frequency", "noise_from", "noise_from_source",
+    "echo_n_range", "max_echoes",
+    "window_start", "window_end", "window_source", "window_rolloff",
+    "band_floor",
+    "frequency_grid", "frequency_grid_spacing", "frequency_grid_step",
+    "alpha",
+)
+
+_KEY_VALUE = re.compile(r"#\s*([A-Za-z_][\w-]*)\s*=\s*(.*?)\s*$")
+_LAYER = re.compile(r"(reference|sample)_layer([1-9][0-9]*)_(\w+)")
+_KNOWN = re.compile(r"known_material([1-9][0-9]*)(?:_(\w+))?")
+_NUMBER = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?|[+-]?inf")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def is_core(key: str) -> bool:
+    """Whether the key belongs to the format itself."""
+    return any(pattern.fullmatch(key) for pattern in CORE)
+
+
+def check(text: str, *, known_only: bool = False) -> list[str]:
+    """What is wrong with a result file's header, one sentence per problem. Empty when it
+    follows the format.
+
+    text is the whole file or its header. known_only also refuses record keys that phoeniks
+    does not write, which is how phoeniks's own tests make every new key a decision about the
+    format. A reader leaves it off and skips unknown record keys.
+    """
+    problems: list[str] = []
+    keys: dict[str, str] = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("#"):
+            continue
+        match = _KEY_VALUE.match(stripped)
+        if not match:
+            continue
+        key, value = match.group(1), match.group(2)
+        if key in keys:
+            problems.append(f"{key} appears twice")
+        keys[key] = value
+
+    order = list(keys)
+    if order[:2] != ["format", "material"]:
+        problems.append("the header has to start with format, then material")
+    if keys.get("format") != str(FORMAT):
+        problems.append(f"format is {keys.get('format')!r}, this check knows format {FORMAT}")
+    for key in ("material", "engine", "created", "columns", "ambient"):
+        if not keys.get(key):
+            problems.append(f"{key} is missing or empty")
+    for key in keys:
+        if not is_core(key) and known_only and key not in RECORD:
+            problems.append(f"{key} is neither a core key nor a record key phoeniks writes")
+
+    problems += _check_inputs(keys)
+    layer_materials = _check_layers(keys, problems)
+    known = _check_known(keys, problems)
+
+    material = keys.get("material", "")
+    if material and material in known.values():
+        problems.append(f"{material} is the file's material and a known material at once")
+    if material and material not in layer_materials.get("sample", set()):
+        problems.append(f"the material {material} is in no layer of the sample")
+    ambient = keys.get("ambient")
+    if ambient and ambient not in known.values():
+        problems.append(f"the ambient {ambient} is not a known material")
+    for role, names in layer_materials.items():
+        for name in sorted(names - set(known.values()) - {material}):
+            problems.append(f"{role}: layer material {name} is neither the file's material "
+                            "nor a known material")
+    return problems
+
+
+def _check_inputs(keys: dict[str, str]) -> list[str]:
+    problems = []
+    for role in ROLES:
+        if f"{role}_file" in keys:
+            problems += _path(f"{role}_file", keys[f"{role}_file"])
+            if not _SHA256.fullmatch(keys.get(f"{role}_sha256", "")):
+                problems.append(f"{role}_sha256 has to be the 64 hexadecimal digits of sha256")
+        for column in ("time_column", "amplitude_column"):
+            value = keys.get(f"{role}_{column}")
+            if value is not None and not (value.isdigit() and int(value) >= 1):
+                problems.append(f"{role}_{column} is {value!r}, a column counted from 1")
+        unit = keys.get(f"{role}_time_unit")
+        if unit is not None and unit not in TIME_UNITS:
+            problems.append(f"{role}_time_unit {unit!r} is not one of {', '.join(TIME_UNITS)}")
+        source = keys.get(f"{role}_time_unit_source")
+        if source is not None and source not in ("user", "file"):
+            problems.append(f"{role}_time_unit_source is {source!r}, user or file")
+    return problems
+
+
+def _check_layers(keys: dict[str, str], problems: list[str]) -> dict[str, set[str]]:
+    """The material names of each role's layers, after checking the layer keys."""
+    layers: dict[str, dict[int, dict[str, str]]] = {role: {} for role in ROLES}
+    for key, value in keys.items():
+        match = _LAYER.fullmatch(key)
+        if match:
+            role, number, field = match.group(1), int(match.group(2)), match.group(3)
+            layers[role].setdefault(number, {})[field] = value
+
+    materials: dict[str, set[str]] = {}
+    for role, numbered in layers.items():
+        if not numbered:
+            continue
+        if sorted(numbered) != list(range(1, len(numbered) + 1)):
+            problems.append(f"{role}: layers are numbered {sorted(numbered)}, they have to run "
+                            "from 1 without a gap")
+        for number, fields in sorted(numbered.items()):
+            name = f"{role}_layer{number}"
+            if not fields.get("material"):
+                problems.append(f"{name}_material is missing or empty")
+            if "thickness" not in fields:
+                problems.append(f"{name}_thickness is missing")
+            else:
+                problems += _length(f"{name}_thickness", fields["thickness"])
+            source = fields.get("thickness_source")
+            if source not in ("user", "file", "algorithm"):
+                problems.append(f"{name}_thickness_source is {source!r}, user, file or algorithm")
+            if (source == "algorithm") != ("thickness_method" in fields):
+                problems.append(f"{name}_thickness_method belongs to a thickness the algorithm "
+                                "found, and only there")
+        materials[role] = {fields["material"] for fields in numbered.values()
+                           if fields.get("material")}
+    return materials
+
+
+def _check_known(keys: dict[str, str], problems: list[str]) -> dict[int, str]:
+    """The known materials by number, after checking their keys."""
+    known: dict[int, dict[str, str]] = {}
+    for key, value in keys.items():
+        match = _KNOWN.fullmatch(key)
+        if match:
+            known.setdefault(int(match.group(1)), {})[match.group(2) or "name"] = value
+    if sorted(known) != list(range(1, len(known) + 1)):
+        problems.append(f"known materials are numbered {sorted(known)}, they have to run from "
+                        "1 without a gap")
+    names: dict[int, str] = {}
+    for number, fields in sorted(known.items()):
+        name = f"known_material{number}"
+        if not fields.get("name"):
+            problems.append(f"{name} is missing or empty")
+            continue
+        if fields["name"] in names.values():
+            problems.append(f"{fields['name']} is known twice")
+        names[number] = fields["name"]
+        from_file = "file" in fields or "sha256" in fields
+        inline = "n" in fields or "k" in fields
+        if from_file == inline:
+            problems.append(f"{name} needs either _file and _sha256, or _n and _k")
+        elif from_file:
+            problems += _path(f"{name}_file", fields.get("file", ""))
+            if not _SHA256.fullmatch(fields.get("sha256", "")):
+                problems.append(f"{name}_sha256 has to be the 64 hexadecimal digits of sha256")
+        else:
+            for part in ("n", "k"):
+                if not _NUMBER.fullmatch(fields.get(part, "")):
+                    problems.append(f"{name}_{part} is {fields.get(part)!r}, a number written "
+                                    "with a decimal point")
+    return names
+
+
+def _path(key: str, value: str) -> list[str]:
+    """A path inside the session, from its root, written with forward slashes."""
+    if not value:
+        return [f"{key} is empty"]
+    if value.startswith("/") or "\\" in value or ".." in value.split("/"):
+        return [f"{key} is {value!r}, a path from the session's root with forward slashes"]
+    return []
+
+
+def _length(key: str, value: str) -> list[str]:
+    number, _, unit = value.partition(" ")
+    if not _NUMBER.fullmatch(number) or "," in number:
+        return [f"{key} is {value!r}, a number with a decimal point, a space and a unit"]
+    if unit not in LENGTH_UNITS:
+        return [f"{key} has the unit {unit!r}, one of {', '.join(LENGTH_UNITS)}"]
+    return []
