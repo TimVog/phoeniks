@@ -155,10 +155,12 @@ class ExtractRequest(SignalRequest):
 
 
 class ResultFileRequest(BaseModel):
-    """The result file of a finished extraction job, with the columns and grid chosen."""
+    """The result file of a finished extraction job, with the columns and grid chosen, and
+    the material's name when it was changed after the run."""
     job: str
     columns: list[Literal["alpha", "k"]] = ["alpha"]
     full_grid: bool = False
+    material: str | None = None
 
 
 class SaveRequest(BaseModel):
@@ -503,8 +505,11 @@ def result_file(request: ResultFileRequest) -> dict:
         raise HTTPException(status_code=409, detail="this result is no longer held. Run the "
                                                     "extraction again, then save")
     kept = job.kept
+    # The name only heads the file, so a new one needs no new run
+    params = kept["params"] | ({"material": request.material.strip()}
+                               if request.material and request.material.strip() else {})
     with _reported():
-        return {"csv": results.result_file(kept["data"], kept["params"], kept["header"],
+        return {"csv": results.result_file(kept["data"], params, kept["header"],
                                            columns=tuple(request.columns),
                                            full_grid=request.full_grid)}
 

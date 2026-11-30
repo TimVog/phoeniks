@@ -16,7 +16,7 @@ const $ = (id) => document.getElementById(id);
 // they drift: these names are the stylesheet's, not new ones.
 const MARKS = { ok: "●", warn: "▲", bad: "■", unknown: "–" };
 const STATE_CLASS = { ok: "", warn: "warn", bad: "error", unknown: "absent" };
-const STEPS = ["load", "preprocess", "pulse", "signal", "window", "thickness", "extract", "save"];
+const STEPS = ["geometry", "load", "preprocess", "pulse", "signal", "window", "thickness", "extract", "save"];
 const SLOTS = ["reference", "sample"];
 // Picoseconds per unit, for stating an axis the way the plots show it.
 const PS_PER = { fs: 1e-3, ps: 1, ns: 1e3, s: 1e12 };
@@ -98,6 +98,7 @@ function form() {
     freq_low_floor_thz: $("freq_low_floor_thz").value === "" ? null : number("freq_low_floor_thz"),
     thickness_source: source(),
     thickness_method: "quasi_space",
+    material: materialName(),
     thickness_refine: refineOn(),
     thickness_algorithms: ALGORITHMS.filter((name) => $(`alg-${name}`).checked),
     n_guess: $("n_guess").value.trim() === "" ? null : number("n_guess"),
@@ -726,7 +727,7 @@ function toggleTheme() {
 // holds every check that has run, in step order, one short value each with the rest on hover,
 // and a line between the steps. Values go to their step's own pane. Every row is a button: one
 // that names a field goes there, focuses it and pulses it, the others go to their step.
-const readings = { load: [], preprocess: [], pulse: [], signal: [], window: [], thickness: [], extract: [],
+const readings = { geometry: [], load: [], preprocess: [], pulse: [], signal: [], window: [], thickness: [], extract: [],
                    save: [] };
 const STEP_OF_FIELD = {};
 
@@ -877,11 +878,11 @@ function clearAfter(step) {
 // A step can be chosen once every step before it has run, and the save step once there is
 // a result to save.
 function reachable(step) {
-  if (step === "load") return true;
+  if (step === "geometry" || step === "load") return true;
   if (!loaded()) return false;
   if (step === "save" && !lastResult) return false;
   if (STEPS.indexOf(step) > STEPS.indexOf("thickness") && thicknessInForce() === null) return false;
-  return STEPS.slice(1, STEPS.indexOf(step)).every((s) => done.has(s));
+  return STEPS.slice(STEPS.indexOf("preprocess"), STEPS.indexOf(step)).every((s) => done.has(s));
 }
 
 function goTo(step) {
@@ -952,7 +953,7 @@ function updateRail() {
   $("compute").hidden = !toCompute;
   if (toCompute) $("next").hidden = true;
   $("next").disabled = following === undefined || !reachable(following)
-    || (current !== "load" && current !== "extract" && !done.has(current));
+    || (!["geometry", "load", "extract"].includes(current) && !done.has(current));
 }
 
 // Shown in the slot it belongs to, and written to the log as well, because a log pasted
@@ -988,6 +989,7 @@ function adopt(role, preview, fromFile) {
   say(`${role}: ${preview.name}, ${preview.rows} rows`);
   if (declared) say(`${role}: time unit ${preview.time_unit}, from the file`);
   if (role === "sample") {
+    suggestMaterial(preview.material);
     takeStatedThickness(preview);
     suggestSessionName(fromFile ? preview.name : "");
   }
@@ -1955,6 +1957,23 @@ let savedSession = null;
 let nameFrom = null;
 const FOLDER_KEY = "phoeniks.save.folder";
 
+// The material's name, from the geometry step. The sample's input suggests one: the material
+// its header names, else its file name, "material" for a paste. A typed name is kept, and a
+// field left empty takes the suggestion back, as a result file needs a name for its columns.
+let materialFrom = null;
+let materialSuggested = "";
+
+function suggestMaterial(name) {
+  materialSuggested = name || "";
+  if (materialFrom === "user") return;
+  $("material").value = materialSuggested;
+  materialFrom = materialSuggested ? "input" : null;
+}
+
+function materialName() {
+  return $("material").value.trim() || null;
+}
+
 // The sample file's name without its extension, "coc/sample.csv" giving "coc_sample". A
 // paste has no name to offer, and the field stays empty.
 function suggestSessionName(fileName) {
@@ -1989,7 +2008,7 @@ function drawSave() {
 function fileOptions() {
   return { columns: [["alpha", "save-alpha"], ["k", "save-k"]]
              .filter(([, id]) => $(id).checked).map(([name]) => name),
-           full_grid: $("save-grid-full").checked };
+           full_grid: $("save-grid-full").checked, material: materialName() };
 }
 
 function fileChoice() {
@@ -2395,6 +2414,16 @@ function mount() {
     nameFrom = "user";
     drawSave();
   });
+  $("material").addEventListener("input", () => {
+    materialFrom = "user";
+    drawSave();
+  });
+  $("material").addEventListener("change", () => {
+    if ($("material").value.trim() !== "") return;
+    materialFrom = null;
+    suggestMaterial(materialSuggested);
+    drawSave();
+  });
   try { $("save-folder").value = localStorage.getItem(FOLDER_KEY) || ""; } catch { /* none */ }
   // Clicking into the field is choosing it, whether to fill it or to type over the header's.
   $("thickness_mm").addEventListener("focus", () => {
@@ -2514,7 +2543,7 @@ function mount() {
     event.stopPropagation();
     openManual(mark.dataset.manual);
   });
-  goTo("load");
+  goTo("geometry");
   stamp().then(loadManual).then(loadExamples);
 }
 

@@ -336,13 +336,16 @@ check(computeButton.hidden === true && nextButton.hidden === false,
       "passing the seed through, next is the way on");
 check(api.reachable("extract") === true, "a seed passed through is the thickness in force");
 
-api.goTo("load");
+api.goTo("geometry");
 const prev = sandbox.document.getElementById("prev");
 const next = sandbox.document.getElementById("next");
 const run = sandbox.document.getElementById("run");
 check(prev.disabled === true, "back should be disabled on the first step");
 check(next.hidden !== true, "next should be offered anywhere but the last step");
 check(run.hidden === true, "the run button belongs to the extraction step only");
+check(next.disabled === false, "the geometry step needs nothing before the traces are loaded");
+api.goTo("load");
+check(prev.disabled === false, "back leads from loading to the geometry");
 
 api.goTo("extract");
 check(run.hidden === false, "the run button must appear on the extraction step");

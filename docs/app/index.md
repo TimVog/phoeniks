@@ -22,16 +22,17 @@ the bottom right can be made taller or shorter by dragging the line above it.
 
 ## The steps { #rail }
 
-The steps pane at the top left lists the eight steps of an extraction:
+The steps pane at the top left lists the nine steps of an extraction:
 
-1. [load traces](steps.md#load)
-2. [preprocessing](steps.md#preprocess)
-3. [main pulse](steps.md#pulse)
-4. [signal and echoes](steps.md#signal)
-5. [window and band](steps.md#window)
-6. [thickness](steps.md#thickness)
-7. [extraction](steps.md#extract)
-8. [save](steps.md#save)
+1. [geometry](steps.md#geometry)
+2. [load traces](steps.md#load)
+3. [preprocessing](steps.md#preprocess)
+4. [main pulse](steps.md#pulse)
+5. [signal and echoes](steps.md#signal)
+6. [window and band](steps.md#window)
+7. [thickness](steps.md#thickness)
+8. [extraction](steps.md#extract)
+9. [save](steps.md#save)
 
 Each step is evaluated when it is opened, with the inputs as they are at that moment, and
 shows its results right away. The log records every step in the order it ran, together with the

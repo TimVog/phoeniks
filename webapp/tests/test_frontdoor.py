@@ -550,6 +550,11 @@ def test_the_save_step_writes_the_chosen_columns_on_the_chosen_grid():
     assert [c.name for c in full.columns] == ["frequency", "n", "alpha", "k"]
     assert len(full.columns[0].values) == grid["full_rows"]
 
+    # A name changed after the run heads the file without running again
+    renamed = text.loads(main.result_file(main.ResultFileRequest(
+        job=first["id"], material="Topas 6017"))["csv"], "results.csv")
+    assert renamed.header["material"] == renamed.header["sample_layer1_material"] == "Topas 6017"
+
     second = wait_for_job(main.submit_job(request)["id"])
     with pytest.raises(main.HTTPException) as refused:
         main.result_file(main.ResultFileRequest(job=first["id"]))
@@ -1751,6 +1756,16 @@ def test_the_first_save_writes_the_zip_and_later_ones_add_runs(coc_result, tmp_p
     assert "COC 80/runs/run-001/COC.csv" in held, "an added run must keep the ones before"
     assert "COC 80/runs/run-002/log.txt" in held
     assert [p.name for p in tmp_path.iterdir()] == ["COC 80.zip"], "no scratch file left behind"
+
+
+def test_the_geometry_step_offers_the_slab_and_shows_the_cuvette_to_come():
+    """The single slab is chosen, the cuvette is drawn and cannot be chosen yet, and the
+    material's name is filled from the sample once it is loaded."""
+    assert re.search(r'<input type="radio" name="geometry" id="geometry-slab" value="slab" checked>',
+                     INDEX)
+    assert re.search(r'<input type="radio" name="geometry" id="geometry-cuvette" value="cuvette" '
+                     r'disabled>', INDEX)
+    assert main.example(main.ExampleRequest(name="coc"))["sample"]["material"] == "COC"
 
 
 def test_inputs_of_the_same_name_are_named_by_their_place_in_the_session(tmp_path):

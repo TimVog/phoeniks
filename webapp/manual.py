@@ -35,6 +35,7 @@ TOPICS: dict[str, str] = {
     "app.checks": "app/index.html#checks",
 
     # The rail, one per step
+    "step.geometry": "app/steps.html#geometry",
     "step.load": "app/steps.html#load",
     "step.preprocess": "app/steps.html#preprocess",
     "step.pulse": "app/steps.html#pulse",

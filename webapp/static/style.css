@@ -1065,3 +1065,27 @@ button.link {
 .license-text::-webkit-scrollbar-track { background: var(--panel); border-radius: 0.3rem; }
 .license-text::-webkit-scrollbar-thumb { background: var(--line); border-radius: 0.3rem; }
 .license-text::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+/* The geometry step: one card per stack, its drawing on top. A card that cannot be chosen yet
+   stays visible and dimmed, so it says what is coming. */
+.geometries { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0.4rem 0 1.4rem; }
+.geometry {
+  display: grid; grid-template-columns: auto 1fr; align-items: center; align-content: start;
+  gap: 0.35rem 0.5rem;
+  width: 17rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); cursor: pointer;
+}
+.geometry svg { grid-column: 1 / -1; width: 100%; height: auto; margin-bottom: 0.3rem; }
+.geometry input[type="radio"] {
+  width: auto; height: auto; padding: 0; margin: 0; flex: none; accent-color: var(--accent);
+}
+.geometry .geometry-name { color: var(--ink); }
+.geometry .about { grid-column: 1 / -1; color: var(--muted); font-size: 0.9em; }
+.geometry:has(input:checked) { border-color: var(--accent); }
+.geometry:has(input:disabled) { opacity: 0.55; cursor: default; }
+.geometry .beam { stroke: var(--muted); stroke-width: 1.5; }
+.geometry .beam-head { fill: var(--muted); }
+.geometry .slab, .geometry .liquid, .geometry .wall { stroke: var(--ink); stroke-width: 1; }
+.geometry .slab { fill: color-mix(in srgb, var(--accent) 28%, transparent); }
+.geometry .liquid { fill: color-mix(in srgb, var(--accent) 16%, transparent); }
+.geometry .wall { fill: color-mix(in srgb, var(--muted) 30%, transparent); }

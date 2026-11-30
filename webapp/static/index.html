@@ -33,22 +33,24 @@
   <nav class="rail" aria-label="steps">
     <div class="steps">
       <ol>
-        <li><button type="button" class="step is-on" data-step="load">
-          <span class="num">1</span><span class="what">load traces</span></button><button type="button" class="manual" data-manual="step.load" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
+        <li><button type="button" class="step is-on" data-step="geometry">
+          <span class="num">1</span><span class="what">geometry</span></button><button type="button" class="manual" data-manual="step.geometry" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
+        <li><button type="button" class="step" data-step="load">
+          <span class="num">2</span><span class="what">load traces</span></button><button type="button" class="manual" data-manual="step.load" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
         <li><button type="button" class="step" data-step="preprocess">
-          <span class="num">2</span><span class="what">preprocessing</span></button><button type="button" class="manual" data-manual="step.preprocess" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">3</span><span class="what">preprocessing</span></button><button type="button" class="manual" data-manual="step.preprocess" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
         <li><button type="button" class="step" data-step="pulse">
-          <span class="num">3</span><span class="what">main pulse</span></button><button type="button" class="manual" data-manual="step.pulse" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">4</span><span class="what">main pulse</span></button><button type="button" class="manual" data-manual="step.pulse" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
         <li><button type="button" class="step" data-step="signal">
-          <span class="num">4</span><span class="what">signal and echoes</span></button><button type="button" class="manual" data-manual="step.signal" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">5</span><span class="what">signal and echoes</span></button><button type="button" class="manual" data-manual="step.signal" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
         <li><button type="button" class="step" data-step="window">
-          <span class="num">5</span><span class="what">window and band</span></button><button type="button" class="manual" data-manual="step.window" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">6</span><span class="what">window and band</span></button><button type="button" class="manual" data-manual="step.window" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
         <li><button type="button" class="step" data-step="thickness">
-          <span class="num">6</span><span class="what">thickness</span></button><button type="button" class="manual" data-manual="step.thickness" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">7</span><span class="what">thickness</span></button><button type="button" class="manual" data-manual="step.thickness" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
         <li><button type="button" class="step" data-step="extract">
-          <span class="num">7</span><span class="what">extraction</span></button><button type="button" class="manual" data-manual="step.extract" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">8</span><span class="what">extraction</span></button><button type="button" class="manual" data-manual="step.extract" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
         <li><button type="button" class="step" data-step="save">
-          <span class="num">8</span><span class="what">save</span></button><button type="button" class="manual" data-manual="step.save" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">9</span><span class="what">save</span></button><button type="button" class="manual" data-manual="step.save" title="what this step is for" aria-label="explain this step" hidden>?</button></li>
       </ol>
     </div>
 
@@ -62,10 +64,53 @@
     <div class="canvas-body">
       <div id="error" hidden></div>
 
+      <!-- What the sample beam passes through. The single slab is computed. The cuvette is
+           drawn to show what comes next, and cannot be chosen yet. The material's name heads
+           the result file and names it in the session. -->
+      <section class="panel is-on" data-panel="geometry">
+        <p class="lede say">Choose what the sample beam passes through. The reference beam
+          passes through air only.</p>
+        <div class="geometries">
+          <label class="geometry">
+            <svg viewBox="0 0 160 64" aria-hidden="true">
+              <line class="beam" x1="6" y1="32" x2="148" y2="32"/>
+              <path class="beam-head" d="M148 27 L156 32 L148 37 Z"/>
+              <rect class="slab" x="66" y="8" width="28" height="48"/>
+            </svg>
+            <input type="radio" name="geometry" id="geometry-slab" value="slab" checked>
+            <span class="geometry-name">single slab</span>
+            <span class="about">One layer of the material, with air on both sides.</span>
+          </label>
+          <label class="geometry">
+            <svg viewBox="0 0 160 64" aria-hidden="true">
+              <line class="beam" x1="6" y1="32" x2="148" y2="32"/>
+              <path class="beam-head" d="M148 27 L156 32 L148 37 Z"/>
+              <rect class="wall" x="50" y="8" width="10" height="48"/>
+              <rect class="liquid" x="60" y="8" width="40" height="48"/>
+              <rect class="wall" x="100" y="8" width="10" height="48"/>
+            </svg>
+            <input type="radio" name="geometry" id="geometry-cuvette" value="cuvette" disabled>
+            <span class="geometry-name">cuvette</span>
+            <span class="about">A liquid between two windows of one material. Planned: it will
+              take the windows' n and k from a file, or from a measurement of the empty
+              cuvette.</span>
+          </label>
+        </div>
+        <div class="split">
+          <div>
+            <fieldset>
+              <legend>material</legend>
+              <label><span class="name">name</span><span class="var"></span>
+                <input id="material" placeholder="material" spellcheck="false"><span class="unit"></span></label>
+            </fieldset>
+          </div>
+        </div>
+      </section>
+
       <!-- One reference and one sample, each on its own: a file, or pasted text. Every route
            ends in the same parser, and nothing fills both slots at once, because an
            oscilloscope saves one file per measurement. -->
-      <section class="panel is-on" data-panel="load">
+      <section class="panel" data-panel="load">
         <p class="lede say">Load one reference and one sample trace, each from a file or pasted.
           <span class="example-row">Or try the <select id="example"></select>
           <button type="button" id="load-example">example</button></span></p>
@@ -344,7 +389,7 @@
       <section class="panel" data-panel="save">
         <p class="lede say">Saving writes the session as one zip file: the reference and the
           sample exactly as they arrived in <code>raw/</code>, and each saved run in
-          <code>runs/</code>, with its result <code>results.csv</code> and the log
+          <code>runs/</code>, with its result, a file named after the material, and the log
           <code>log.txt</code>. Later runs of the same traces are added to the same zip. Share
           the zip as it is, an unpacked folder is only a copy of it.</p>
         <!-- Half a column, like every other form. The button to change the folder sits in the
@@ -363,7 +408,7 @@
               <label><span class="name">session name</span><span class="var"></span>
                 <input id="save-name" placeholder="sample"><span class="unit"></span></label>
             </fieldset>
-            <!-- What results.csv holds. Frequency and n are always in it. -->
+            <!-- What the result file holds. Frequency and n are always in it. -->
             <fieldset class="file-options">
               <legend>columns</legend>
               <label class="check"><input type="checkbox" checked disabled> Frequency <i>f</i></label>

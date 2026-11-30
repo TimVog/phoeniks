@@ -3,7 +3,26 @@
 Each section below belongs to one step in the GUI's step column at the top left. A step runs when it is opened,
 and changing one of its fields clears every step after it.
 
-## 1. Load traces { #load }
+## 1. Geometry { #geometry }
+
+**What the sample beam passes through, and the material's name.**
+
+| Field | Meaning |
+|-------|---------|
+| geometry | A single slab, one layer of the material with air on both sides. |
+| material name | The name the result file gives its columns, and the result file's own name in the session. |
+
+phoeniks computes a single slab so far. The cuvette, a liquid between two windows of one
+material, is drawn beside it and cannot be chosen yet. It will take the windows' \(n\) and
+\(k\) from a file, or from a measurement of the empty cuvette.
+
+The material name is filled in when the sample is loaded: with the material its file's header
+names, else with the file's name, and with "material" for pasted columns. A name typed here is
+kept. The [result file](../files/result-file.md) names the material in its second line and
+describes the sample as a stack of layers, so a later version can write stacks of several
+layers in the same format.
+
+## 2. Load traces { #load }
 
 **One reference and one sample, each a time and an amplitude column.**
 
@@ -27,7 +46,7 @@ A sample file whose header states a thickness fills the entered thickness in the
 
 The two traces keep their own time axes here. Putting them on one grid is the next step.
 
-## 2. Preprocessing { #preprocess }
+## 3. Preprocessing { #preprocess }
 
 **Both traces onto one common, equally spaced time grid.**
 
@@ -54,7 +73,7 @@ The [main pane](index.md#layout) lists two values, the [sampling](checks.md#prep
 [common grid](checks.md#preprocess-grid). The plot shows the amplitude spectra of both traces,
 so the end of the signal and the start of the noise floor are visible.
 
-## 3. Main pulse { #pulse }
+## 4. Main pulse { #pulse }
 
 **The pulse the echo search leaves out, and how far it reaches.**
 
@@ -147,7 +166,7 @@ The checks for this step are [sample pulse broadening](checks.md#pulse-broadenin
 [range for the first echo](checks.md#pulse-clearance), and the pane lists the
 [pulse width](checks.md#pulse-width) and the [echoes](checks.md#pulse-echo).
 
-## 4. Signal and echoes { #signal }
+## 5. Signal and echoes { #signal }
 
 **Where the sample's echoes sit in the time domain.**
 
@@ -179,7 +198,7 @@ serve as cross-checks later.
 When the echoes overlap the main pulse, which happens on thin or high-index samples, the
 analysis cannot resolve them and says so ([echo resolution](checks.md#echo-resolution)).
 
-## 5. Window and band { #window }
+## 6. Window and band { #window }
 
 **Which part of the trace becomes the transfer function, and over which frequencies it is
 trusted.**
@@ -221,7 +240,7 @@ The checks for this step are [main pulse inside the window](checks.md#window-mai
 [echoes inside the window](checks.md#window-echoes) and
 [range for the roll-off](checks.md#window-rolloff).
 
-## 6. Thickness { #thickness }
+## 7. Thickness { #thickness }
 
 **The thickness the extraction uses.**
 
@@ -362,7 +381,7 @@ result file's header records how the thickness came about in
 [`sample_layer1_thickness_method`](../files/result-file.md#layers), for example "median of oe,
 tv_dorney, tv_goumarre, seeded by quasi_space".
 
-## 7. Extraction { #extract }
+## 8. Extraction { #extract }
 
 **\(n\) and \(\alpha\) frequency by frequency.**
 
@@ -391,7 +410,7 @@ the run, the checks are the [usable band](checks.md#band-extent),
 [absorption below zero](checks.md#alpha-negative) and, on unresolved echoes,
 [absorption on a thin sample](checks.md#alpha-thin).
 
-## 8. Save { #save }
+## 9. Save { #save }
 
 **The session as one zip file.**
 

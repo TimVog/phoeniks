@@ -92,7 +92,7 @@ def parse(slot: str, name: str, *, data: str | None = None, text: str | None = N
         converted = True
 
     _SLOTS[slot] = Loaded(tf, raw, pasted=data is None, converted=converted)
-    return preview(tf, converted)
+    return preview(tf, converted) | {"material": _material_of(_SLOTS[slot])}
 
 
 def trace(spec: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -138,7 +138,10 @@ def header_lines(role: str, spec: dict) -> dict[str, str]:
 def material_name(spec: dict) -> str:
     """What the sample is made of, as far as its input says: the material its header names,
     else the file's name without its extension, else "material" for pasted columns."""
-    loaded = _loaded(spec)
+    return _material_of(_loaded(spec))
+
+
+def _material_of(loaded: Loaded) -> str:
     stated = (loaded.file.header.get("material") or "").strip()
     if stated:
         return stated
