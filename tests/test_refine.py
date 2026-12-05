@@ -106,3 +106,22 @@ def test_a_search_with_no_valid_frequency_returns_no_thickness(coc, monkeypatch,
     member = refine_module.refine_single(coc, name, 1.40e-3)
     assert np.isnan(member.value)
     assert member.reason == "no trial could be computed"
+
+
+@pytest.mark.parametrize("name, module", [("oe", "offset_exponential"),
+                                          ("tv_pathbuilder", "total_variation")])
+def test_a_search_resting_on_its_lower_wall_returns_no_thickness(coc, monkeypatch, name, module):
+    """With the echo index the range is narrowed, its lower wall about 17 % below the echo
+    thickness, inside refine_single's own edge at 19 %. A cost that only falls towards thinner
+    samples ends the search on that wall, which is no minimum."""
+    import importlib
+
+    from scipy.optimize import minimize as scipy_minimize
+    target = importlib.import_module(f"phoeniks.thickness.{module}")
+
+    def downhill(fun, x0, **kwargs):
+        return scipy_minimize(lambda x: float(x[0]) * 1e3, x0, **kwargs)
+    monkeypatch.setattr(target, "minimize", downhill)
+    member = refine_module.refine_single(coc, name, coc.echoes.d)
+    assert np.isnan(member.value)
+    assert member.reason.startswith("ended at the edge of its range")

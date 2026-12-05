@@ -13,7 +13,7 @@ from ..types import Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from ..utils.signal import find_time_delay
 from .bounds import compute_search_bounds
-from .trials import computed, failure, recorded
+from .trials import at_wall, computed, edge, failure, recorded
 
 logger = logging.getLogger(__name__)
 
@@ -181,16 +181,19 @@ def tv_pathbuilder(
                       method="COBYLA", constraints=constraints,
                       options={"rhobeg": 50e-6, "maxiter": 100, "tol": tolerance})
 
-    if computed(result):
+    # The range is narrowed by the echo index when there is one, so its walls can lie closer
+    # to the seed than the caller's search range. A search resting on one found no minimum.
+    if computed(result) and not at_wall(result.x[0], d_min, d_max):
         d_final = result.x[0]
         logger.info(f"Found solution with tv_pathbuilder. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_pathbuilder", trials=trials)
     else:
-        logger.warning(f"Finding thickness with tv_pathbuilder failed ({failure(result)}). "
+        reason = failure(result) if not computed(result) else edge(result.x[0])
+        logger.warning(f"Finding thickness with tv_pathbuilder failed ({reason}). "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_pathbuilder", trials=trials,
-                                           reason=failure(result))
+                                           reason=reason)
 
     return replace(data, thickness=thickness_result)
 

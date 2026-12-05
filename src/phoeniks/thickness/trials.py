@@ -28,3 +28,15 @@ def computed(result) -> bool:
 def failure(result) -> str:
     """Why a search returned no thickness, for a result that was not computed."""
     return "no trial could be computed" if result.success else "optimizer did not converge"
+
+
+def at_wall(d: float, d_min: float, d_max: float) -> bool:
+    """Whether a search ended on a wall of the range it searched, within half a percent of that
+    range. The minimum then lies beyond the wall, or there is none."""
+    margin = 0.005 * (d_max - d_min)
+    return d <= d_min + margin or d >= d_max - margin
+
+
+def edge(d: float) -> str:
+    """Why a search that ended on the edge of its range returned no thickness."""
+    return f"ended at the edge of its range, {d * 1e3:.4f} mm"

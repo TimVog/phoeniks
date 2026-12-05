@@ -15,6 +15,7 @@ from ..utils.signal import find_time_delay
 from .offset_exponential import oe_thickness
 from .quasi_space import extract_thickness_quasi_space, qs_scheller
 from .total_variation import tv_dorney, tv_goumarre, tv_pathbuilder
+from .trials import edge
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +119,7 @@ def refine_single(data: THzData,
     if not reason and not np.isfinite(d):
         reason = result.reason or "no minimum found"
     elif not reason and abs(d / seed - 1) >= EDGE * REACH[name]:
-        reason = f"ended at the edge of its range, {d * 1e3:.4f} mm"
+        reason = edge(d)
     if reason:
         logger.warning(f"{name} returned no thickness: {reason}")
         d = np.nan

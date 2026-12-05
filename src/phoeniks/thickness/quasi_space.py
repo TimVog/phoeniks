@@ -17,7 +17,7 @@ from ..extraction.optimization import OptimizationConfig, optimize_refractive_in
 from ..types import QuasiSpaceDebug, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from .bounds import calculate_physical_constraints
-from .trials import FAILED_COST, computed, failure, recorded
+from .trials import FAILED_COST, at_wall, computed, edge, failure, recorded
 
 logger = logging.getLogger(__name__)
 
@@ -623,15 +623,14 @@ def qs_scheller(data: THzData,
     d_final = result.x[0]
     # An optimum resting on the search boundary means the true minimum is outside the bracket (or absent).
     # Report a failure rather than a boundary-pinned thickness.
-    at_boundary = (d_final >= d_max - 0.01 * search_range * d_guess or
-                   d_final <= d_min + 0.01 * search_range * d_guess)
+    at_boundary = at_wall(d_final, d_min, d_max)
 
     if computed(result) and not at_boundary:
         logger.info(f"Found solution with qs_scheller. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="qs_scheller", trials=trials)
     else:
-        reason = "hit search boundary" if at_boundary else failure(result)
+        reason = edge(d_final) if at_boundary else failure(result)
         if errors and not computed(result):
             reason += f", the last error: {errors[-1]}"
         logger.warning(f"Finding thickness with qs_scheller failed ({reason}). "
