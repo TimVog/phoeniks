@@ -159,6 +159,11 @@ check(names().indexOf("noise level evaluated over this range") > names().findInd
   function (n) { return n && n.indexOf("start of the noise range") >= 0; }),
       "the legend names the dashed start of the noise range before the range");
 api.rawSpectrumPlot(payloads.raw_spectra.plot, 5);
+// Every redraw carries a new datarevision. One that stays the same makes Plotly stop comparing
+// the data and leave the old curves on screen, as happened to the window and extraction plots.
+api.rawSpectrumPlot(payloads.raw_spectra.plot, 5);
+check(drawn[drawn.length - 1].layout.datarevision !== drawn[drawn.length - 2].layout.datarevision,
+      "each redraw needs its own datarevision, or Plotly keeps the old data on screen");
 const cut = drawn[drawn.length - 1].layout.shapes.filter(function (s) {
   return s.name === "noise range, which is dropped";
 })[0];

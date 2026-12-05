@@ -182,12 +182,14 @@ function base(colors, revision) {
 // A shaded stretch of time over one pane, named in the legend so it does not have to be
 // guessed. yref "y2 domain" is the middle pane's full height.
 // Plotly.react redraws a shape that comes or goes, but not the legend entry it brings. A
-// datarevision that changes with the shapes in the legend, and only then, makes it redraw
-// the legend as well. Data arrays are still compared on every call, so new traces show
-// either way.
+// changed datarevision makes it redraw the legend as well. It has to change on every call:
+// with a datarevision that stays the same, Plotly stops comparing the data arrays and
+// leaves the old curves on screen, as it did for the window slider and the extraction.
+let plotRevision = 0;
+
 function react(div, traces, layout, config) {
-  const named = (layout.shapes || []).filter((s) => s.showlegend).map((s) => s.name);
-  return Plotly.react(div, traces, Object.assign({ datarevision: named.join("|") }, layout),
+  plotRevision += 1;
+  return Plotly.react(div, traces, Object.assign({ datarevision: plotRevision }, layout),
                       config);
 }
 
