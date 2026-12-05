@@ -154,11 +154,13 @@ edge named in the reading, \(t_0\) or \(t_1\), outwards.
 
 ### Echoes inside the window { #window-echoes }
 
-How many of the detected echoes lie between \(t_0\) and \(t_1\). Fewer than all is a warning:
-the extraction's model includes the echoes the window keeps, and an echo half inside or just
-outside leaves a ripple in \(n\) and \(\alpha\). Move \(t_1\) past the last echo, or before an
-echo you want to exclude entirely. With no resolved echo there is nothing to place, and the
-reading carries no verdict.
+How many of the detected echoes the model includes: those up to the middle of the roll-off,
+\(t_1 + t_r/2\), see the [window step](steps.md#window). Echoes the window leaves out entirely
+are named as left out, without a warning, since the model leaves them out as well. An echo
+inside the roll-off, between \(t_1\) and \(t_1 + t_r\), is a warning: it is only partly in the
+data and leaves a ripple in \(n\) and \(\alpha\). Move \(t_1\) past the whole of the last echo
+you want, or so far before an echo that the whole roll-off ends before it. With no resolved
+echo there is nothing to place, and the reading carries no verdict.
 
 ### Range for the roll-off { #window-rolloff }
 

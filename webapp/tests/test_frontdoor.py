@@ -372,10 +372,16 @@ def test_an_edge_inside_the_main_pulse_is_caught():
     assert by_id["window.main_pulse"]["field"] == "window_start_ps"
 
 
-def test_a_window_that_drops_an_echo_is_caught():
+def test_an_echo_left_out_entirely_is_named_and_one_in_the_roll_off_is_caught():
+    """COC's echoes sit at -5.76 and 9.68 ps. Ending the window at -5 ps leaves the second out
+    entirely, which the model then leaves out too: named, no warning. Ending it at -8 ps puts
+    the first in the roll-off, only partly in the data: a warning."""
     by_id = window_readings(window_start_ps=-23.3, window_end_ps=-5.0)
+    assert by_id["window.echoes"]["state"] == "ok"
+    assert by_id["window.echoes"]["value"] == "1 of 2 detected, 1 left out"
+    by_id = window_readings(window_start_ps=-23.3, window_end_ps=-8.0)
     assert by_id["window.echoes"]["state"] == "warn"
-    assert "1 of 2" in by_id["window.echoes"]["value"]
+    assert "in the roll-off" in by_id["window.echoes"]["value"]
 
 
 def test_the_rolloff_margin_pre_empts_the_library_error():

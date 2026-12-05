@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from phoeniks.preprocessing.interpolating import SAME_STEP
-from phoeniks.types import THzData
+from phoeniks.types import AppliedWindow, THzData
 
 # Policy. These are the thresholds, and they are ours, not the library's.
 
@@ -480,15 +480,26 @@ def window_readings(data: THzData,
         field="window_start_ps" if into_left >= into_right else "window_end_ps",
     ))
 
+    # Counted as the model counts them, up to the middle of the trailing roll-off. An echo the
+    # window leaves out entirely is left out of the model too, which may well be the intent. An
+    # echo in the roll-off is only partly in the data, which is the warning.
     echo_times = data.echoes.echo_times
     if len(echo_times):
-        inside = int(np.count_nonzero((echo_times >= window_start) & (echo_times <= window_end)))
+        limit = AppliedWindow(window_start, window_end, t_rolloff).echo_limit
+        inside = int(np.count_nonzero((echo_times >= window_start) & (echo_times <= limit)))
+        damped = int(np.count_nonzero((echo_times > window_end)
+                                      & (echo_times <= window_end + t_rolloff)))
+        value = f"{inside} of {len(echo_times)} detected"
+        if inside < len(echo_times):
+            value += f", {len(echo_times) - inside} left out"
+        if damped:
+            value += f", {damped} in the roll-off"
         out.append(Reading(
             id="window.echoes",
             label="Echoes inside the window",
-            value=f"{inside} of {len(echo_times)} detected",
+            value=value,
             short=f"{inside} of {len(echo_times)}",
-            state="ok" if inside == len(echo_times) else "warn",
+            state="warn" if damped else "ok",
             better="every detected echo inside the window",
             field="window_end_ps",
         ))

@@ -240,9 +240,14 @@ both traces are cut around the same physical event. The echo analysis suggests \
 start of the sample pulse and \(t_1\) just after the last detected echo. "back to the
 suggestion" restores it after an edge was moved.
 
-The model of the transfer function accounts for the echoes the echo analysis detected. Moving the window
-does not change that number, so keep every found echo inside the window: an echo cut off by
-the window while the model still expects it puts ripples into \(n\) and \(\alpha\).
+The model of the transfer function accounts for the detected echoes that lie inside the window.
+An echo counts as inside up to the middle of the roll-off, \(t_1 + t_r/2\), where the window
+has fallen to half. An echo in the roll-off is damped but not removed, so it
+is neither fully inside nor fully outside, and the middle of the roll-off is where phoeniks
+draws the line. Such an echo is still only partly in the data, and the model then does not
+match the data, which puts ripples into \(n\) and \(\alpha\). So keep each whole echo either before
+\(t_1\), where the window is fully transmissive, or after \(t_1 + t_r\), where the window has
+reached zero. Leaving echoes out entirely is fine: the model then leaves them out as well.
 
 After windowing, both traces are Fourier transformed and the usable band is detected: the
 range where the sample amplitude stands at least three times above the noise floor and the
