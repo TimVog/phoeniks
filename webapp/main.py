@@ -45,6 +45,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from phoeniks.io import text
 from phoeniks.utils.provenance import provenance
 
 STATIC = resources.bundled("static")
@@ -360,8 +361,15 @@ def head(request: HeadRequest) -> dict:
 
 @route("GET", "/api/examples")
 def examples() -> dict:
-    """The bundled measurements, each a folder with reference.csv and sample.csv."""
-    return {"examples": sorted(_examples())}
+    """The bundled measurements, each a folder with reference.csv and sample.csv, listed by
+    the material their sample's header names."""
+    return {"examples": [{"name": name, "label": _example_label(name)}
+                         for name in sorted(_examples())]}
+
+
+def _example_label(name: str) -> str:
+    header = text.read(EXAMPLES / name / "sample.csv").header
+    return header.get("material", "").strip() or name
 
 
 @route("POST", "/api/example")

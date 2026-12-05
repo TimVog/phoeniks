@@ -68,27 +68,41 @@
            drawn to show what comes next, and cannot be chosen yet. The material's name heads
            the result file and names it in the session. -->
       <section class="panel is-on" data-panel="geometry">
-        <p class="lede say">Choose what the sample beam passes through. The reference beam
-          passes through air only.</p>
+        <p class="lede say">Select the geometry of the sample and give a name to the measured
+          material.</p>
+        <!-- The way in for someone new, so it stands out on the first screen. An example sets
+             the geometry and the material as well. The banner, the cards and the material form
+             share one column, so their right edges meet. -->
+        <div class="geometry-block">
+        <p class="example-banner">New to phoeniks? Try it with an example measurement:
+          <select id="example"></select>
+          <button type="button" id="load-example">load example</button></p>
+        <p class="geometries-head">plane-parallel layers</p>
         <div class="geometries">
           <label class="geometry">
-            <svg viewBox="0 0 160 64" aria-hidden="true">
+            <svg viewBox="0 0 160 76" aria-hidden="true">
               <line class="beam" x1="6" y1="32" x2="148" y2="32"/>
               <path class="beam-head" d="M148 27 L156 32 L148 37 Z"/>
               <rect class="slab" x="66" y="8" width="28" height="48"/>
+              <text class="layer" x="80" y="71">L₁</text>
             </svg>
             <input type="radio" name="geometry" id="geometry-slab" value="slab" checked>
             <span class="geometry-name">single slab</span>
-            <span class="about">One layer of the material, with air on both sides.</span>
+            <span class="about">One layer of the material, with air on both sides. The reference
+              beam passes through air only.</span>
           </label>
           <label class="geometry">
-            <svg viewBox="0 0 160 64" aria-hidden="true">
+            <svg viewBox="0 0 160 76" aria-hidden="true">
               <line class="beam" x1="6" y1="32" x2="148" y2="32"/>
               <path class="beam-head" d="M148 27 L156 32 L148 37 Z"/>
-              <rect class="wall" x="50" y="8" width="10" height="48"/>
-              <rect class="liquid" x="60" y="8" width="40" height="48"/>
-              <rect class="wall" x="100" y="8" width="10" height="48"/>
+              <rect class="wall" x="56" y="8" width="10" height="48"/>
+              <rect class="liquid" x="66" y="8" width="28" height="48"/>
+              <rect class="wall" x="94" y="8" width="10" height="48"/>
+              <text class="layer" x="61" y="71">L₁</text>
+              <text class="layer" x="80" y="71">L₂</text>
+              <text class="layer" x="99" y="71">L₃</text>
             </svg>
+            <span class="soon">coming soon</span>
             <input type="radio" name="geometry" id="geometry-cuvette" value="cuvette" disabled>
             <span class="geometry-name">cuvette</span>
             <span class="about">A liquid between two windows of one material. Planned: it will
@@ -96,14 +110,12 @@
               cuvette.</span>
           </label>
         </div>
-        <div class="split">
-          <div>
-            <fieldset>
-              <legend>material</legend>
-              <label><span class="name">name</span><span class="var"></span>
-                <input id="material" placeholder="material" spellcheck="false"><span class="unit"></span></label>
-            </fieldset>
-          </div>
+        <fieldset>
+          <legend>material</legend>
+          <label><span class="name">name</span><span class="var">L₁</span>
+            <input id="material" placeholder="material" spellcheck="false"><span class="unit"></span></label>
+          <p class="about material-say">Enter the name of the sample material, for example PTFE.</p>
+        </fieldset>
         </div>
       </section>
 
@@ -111,9 +123,8 @@
            ends in the same parser, and nothing fills both slots at once, because an
            oscilloscope saves one file per measurement. -->
       <section class="panel" data-panel="load">
-        <p class="lede say">Load one reference and one sample trace, each from a file or pasted.
-          <span class="example-row">Or try the <select id="example"></select>
-          <button type="button" id="load-example">example</button></span></p>
+        <p class="lede say">Load one reference and one sample trace, each from a file (e.g. .csv,
+          .txt, ...) or pasted.</p>
         <div class="slots">
           <fieldset class="slot" id="reference-slot" data-slot="reference">
             <legend>reference</legend>

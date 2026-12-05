@@ -26,6 +26,7 @@
   --inert: #edece9;
   --line: #dcdcd6; --accent: #2f5d8c; --warn: #9a5b12; --bad: #963232;
   --good: #2f6b46; --third: #6b5b8c; --window: #a4600f;
+  --shade: rgba(0, 0, 0, 0.16);
   /* One four-column track shared by every row of the form: name, symbol, field, unit. Rows
      without a symbol or without a unit leave that cell empty rather than collapsing it, so
      the fields line up down the whole form instead of stepping in and out. */
@@ -39,6 +40,7 @@
     --inert: #2a2c30;
     --line: #33363a; --accent: #7fb0e0; --warn: #d9a45c; --bad: #e08585;
     --good: #7fc39a; --third: #a89bc4; --window: #d99b4e;
+    --shade: rgba(0, 0, 0, 0.55);
   }
 }
 /* Pinned light on a machine set to dark. No colour changes, the values above are already
@@ -50,6 +52,7 @@
   --inert: #2a2c30;
   --line: #33363a; --accent: #7fb0e0; --warn: #d9a45c; --bad: #e08585;
   --good: #7fc39a; --third: #a89bc4; --window: #d99b4e;
+  --shade: rgba(0, 0, 0, 0.55);
 }
 
 * { box-sizing: border-box; }
@@ -270,8 +273,33 @@ main.folded .what { display: none; }
   display: flex; align-items: center; gap: 0.5rem;
   padding: 0.55rem 1.5rem; border-top: 1px solid var(--line); background: var(--panel);
 }
+/* While the step goes on below the window, the footer casts a soft shadow up onto it, as a
+   sheet lying on the page would. Scrolled to the end, the shadow is gone. A styled scrollbar
+   cannot say this on macOS, where it hides again until the next scroll. */
+.foot { transition: box-shadow 0.2s ease-out; }
+.foot.more-below { box-shadow: 0 -0.4rem 0.9rem -0.3rem var(--shade); }
 .foot .where { flex: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Next on the first step, which needs nothing filled in: a ring in the accent color breathes
+   around it until the person first leaves the step. The ring that asks for a time unit is the
+   warning color, because there a question is open. */
+#next.beckon { animation: beckon 1.6s ease-in-out infinite; }
+@keyframes beckon {
+  0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 10%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #next.beckon { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+}
 .canvas-body { overflow: auto; padding: 1rem 1.5rem 0.6rem; min-width: 0; }
+/* The step's own scrollbar stays in sight whenever the step is longer than the window, so a
+   plot below the fold is announced. Styled, it replaces the system's overlay scrollbar, which
+   macOS hides until a scroll starts. */
+.canvas-body::-webkit-scrollbar { width: 0.6rem; }
+.canvas-body::-webkit-scrollbar-track { background: transparent; }
+.canvas-body::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 45%, transparent); border-radius: 0.3rem;
+}
+.canvas-body::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 .panel { display: none; }
 .panel.is-on { display: block; }
 .panel h2 {
@@ -423,6 +451,9 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 .grip:hover, .grip.dragging { background: var(--accent); }
 body.resizing { cursor: row-resize; user-select: none; }
+/* Text can be selected and copied, values, messages and the log alike. Controls stay out of a
+   selection, so a click or a drag across them does not mark their labels. */
+button, label, legend, select, .drop { user-select: none; -webkit-user-select: none; }
 
 /* The log is what a user copies into a message when something goes wrong, so it is plain
    text and it never carries an absolute path: the worker rewrites them before they leave it. */
@@ -811,8 +842,17 @@ button.small[hidden] { display: inline-block; visibility: hidden; }
    slot is filled on its own and never together with the other, so they are drawn as two
    peers rather than as one form. */
 .lede { margin: 0 0 0.7rem; }
-.example-row { margin-left: 0.6rem; white-space: nowrap; color: var(--muted); }
-.example-row select { width: auto; display: inline-block; margin: 0 0.3rem; }
+/* One column for the whole step, about the banner's line: two cards fit side by side, and
+   a narrower window stacks them. The material form takes the same width as the cards. */
+.geometry-block { width: 38rem; max-width: 100%; }
+.example-banner {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+  margin: 0.2rem 0 1.1rem; padding: 0.6rem 0.9rem; color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-left: 4px solid var(--accent); border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+}
+.example-banner select { width: auto; display: inline-block; }
 .slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 0 1.6rem; }
 .slot { min-width: 0; }
 .slot .drop { padding: 1.2rem 1rem; }
@@ -1068,24 +1108,37 @@ button.link {
 
 /* The geometry step: one card per stack, its drawing on top. A card that cannot be chosen yet
    stays visible and dimmed, so it says what is coming. */
+.geometries-head { color: var(--muted); font-size: 0.78rem; text-transform: uppercase;
+  letter-spacing: 0.07em; margin: 0.4rem 0 0; }
 .geometries { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0.4rem 0 1.4rem; }
 .geometry {
   display: grid; grid-template-columns: auto 1fr; align-items: center; align-content: start;
   gap: 0.35rem 0.5rem;
-  width: 17rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 6px;
-  background: var(--panel); cursor: pointer;
+  flex: 1 1 17rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); cursor: pointer; position: relative; overflow: hidden;
 }
 .geometry svg { grid-column: 1 / -1; width: 100%; height: auto; margin-bottom: 0.3rem; }
 .geometry input[type="radio"] {
   width: auto; height: auto; padding: 0; margin: 0; flex: none; accent-color: var(--accent);
 }
 .geometry .geometry-name { color: var(--ink); }
+.material-say { margin: 0.4rem 0 0; }
 .geometry .about { grid-column: 1 / -1; color: var(--muted); font-size: 0.9em; }
 .geometry:has(input:checked) { border-color: var(--accent); }
-.geometry:has(input:disabled) { opacity: 0.55; cursor: default; }
+.geometry:has(input:disabled) { cursor: default; }
+.geometry:has(input:disabled) > :not(.soon) { opacity: 0.55; }
+/* A ribbon across the top right corner of a card that cannot be chosen yet, at full strength. */
+.geometry .soon {
+  position: absolute; top: 1.8rem; right: -1.95rem; width: 9rem; padding: 0.15rem 0;
+  transform: rotate(45deg); text-align: center; pointer-events: none;
+  background: var(--accent); color: var(--panel);
+  font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.07em;
+}
 .geometry .beam { stroke: var(--muted); stroke-width: 1.5; }
 .geometry .beam-head { fill: var(--muted); }
 .geometry .slab, .geometry .liquid, .geometry .wall { stroke: var(--ink); stroke-width: 1; }
 .geometry .slab { fill: color-mix(in srgb, var(--accent) 28%, transparent); }
 .geometry .liquid { fill: color-mix(in srgb, var(--accent) 16%, transparent); }
 .geometry .wall { fill: color-mix(in srgb, var(--muted) 30%, transparent); }
+/* Each layer named under its drawing, L1 the first the beam meets, as the result file counts */
+.geometry .layer { fill: var(--muted); font-size: 11px; font-style: italic; text-anchor: middle; }

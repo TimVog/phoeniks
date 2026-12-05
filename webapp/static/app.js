@@ -257,10 +257,11 @@ function previewWindow(windowPs, rolloffPs) {
 // preprocessing on, the echo search from the echo step on, the window from its own step on.
 function drawTime() {
   const at = STEPS.indexOf(current);
-  // Preprocessing is about the spectrum, and the extraction and the save about the result,
-  // n and alpha, so the traces step aside there. They were shown on loading and come back
-  // with the echo search.
-  $("time-plot").hidden = current === "preprocess" || current === "pulse"
+  // The geometry comes before any trace, preprocessing is about the spectrum, and the
+  // extraction and the save about the result, n and alpha, so the traces step aside there.
+  // They are shown on loading and come back with the echo search.
+  $("time-plot").hidden = current === "geometry"
+    || current === "preprocess" || current === "pulse"
     || current === "thickness"
     || at >= STEPS.indexOf("extract");
   drawRawSpectrum();
@@ -827,7 +828,10 @@ function goToField(field, state) {
   el.focus({ preventScroll: true });
 }
 
-let current = "load";
+let current = "geometry";
+// The first step is complete as it opens, so next asks to be pressed until the person first
+// leaves it, by next or by the step column.
+let beckonNext = true;
 
 // The steps that have run on the inputs as they are now. A step runs when it is entered, so
 // nothing is computed, or written to the log, before the person gets there. Changing an
@@ -888,12 +892,15 @@ function reachable(step) {
 function goTo(step) {
   if (!reachable(step)) return;
   current = step;
+  if (step !== "geometry") beckonNext = false;
   for (const button of document.querySelectorAll(".step")) {
     button.classList.toggle("is-on", button.dataset.step === step);
   }
   for (const panel of document.querySelectorAll(".panel")) {
     panel.classList.toggle("is-on", panel.dataset.panel === step);
   }
+  // Once the load step is on screen, so the slots can measure what they show
+  if (step !== "geometry") adoptPendingExample();
   // The run button stands beside next on the extraction step, and next opens once there is
   // a result to save. The save step has its own button in the panel, so the footer there
   // only goes back. Back stays visible and disabled on the first step, so nothing shifts.
@@ -954,6 +961,7 @@ function updateRail() {
   if (toCompute) $("next").hidden = true;
   $("next").disabled = following === undefined || !reachable(following)
     || (!["geometry", "load", "extract"].includes(current) && !done.has(current));
+  $("next").classList.toggle("beckon", current === "geometry" && beckonNext);
 }
 
 // Shown in the slot it belongs to, and written to the log as well, because a log pasted
@@ -1327,25 +1335,46 @@ function readPasted(role) {
 async function loadExamples() {
   const payload = await call("GET", "/api/examples");
   const select = $("example");
-  for (const name of payload.examples) {
+  for (const example of payload.examples) {
     const option = document.createElement("option");
-    option.value = name;
-    option.textContent = name;
+    option.value = example.name;
+    option.textContent = example.label;
     select.append(option);
   }
   $("load-example").disabled = !payload.examples.length;
 }
 
+// An example chosen on the first step. Its material is named there at once, so the change is
+// seen where it happens. Its traces are put in their slots, and logged, once the load step is
+// entered, as nothing is loaded before its step.
+let pendingExample = null;
+
 async function loadExample() {
   try {
-    const both = await call("POST", "/api/example", { name: $("example").value });
-    for (const role of SLOTS) {
-      slotError(role, "");
-      adopt(role, both[role], true);
-    }
+    pendingExample = await call("POST", "/api/example", { name: $("example").value });
+    materialFrom = null;
+    suggestMaterial(pendingExample.sample.material);
+    flashWritten($("material"));
   } catch (error) {
     fail(String(error.message || error));
   }
+}
+
+function adoptPendingExample() {
+  if (!pendingExample) return;
+  const both = pendingExample;
+  pendingExample = null;
+  for (const role of SLOTS) {
+    slotError(role, "");
+    adopt(role, both[role], true);
+  }
+}
+
+// A short ring around a field the program has just filled in
+function flashWritten(el) {
+  el.classList.remove("wrote");
+  void el.offsetWidth;   // restarts the animation when the same field is written again
+  el.classList.add("wrote");
 }
 
 function mountLoad() {
@@ -2167,6 +2196,20 @@ const LOG_LINES = 2;
    log taller, the spectrum appearing beside the traces, the panel above growing a row.
    The symptom is not a small plot, it is an oversized one painting over the footer and
    the log, which is why it read as those being transparent. */
+// The footer's shadow says the step goes on below the window. Checked on a scroll, and
+// whenever the step area or anything in it changes size: a panel shown, a plot drawn.
+function mountMoreBelow() {
+  const body = document.querySelector(".canvas-body");
+  if (!body) return;
+  const mark = () => $("next").closest(".foot").classList.toggle(
+    "more-below", body.scrollTop + body.clientHeight < body.scrollHeight - 2);
+  body.addEventListener("scroll", mark, { passive: true });
+  if (typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(mark);
+  observer.observe(body);
+  for (const child of body.children) observer.observe(child);
+}
+
 function mountPlotResize() {
   if (typeof ResizeObserver === "undefined") return;
   const observer = new ResizeObserver((entries) => {
@@ -2503,6 +2546,7 @@ function mount() {
 
   mountGrip();
   mountPlotResize();
+  mountMoreBelow();
   $("theme-toggle").addEventListener("click", toggleTheme);
   $("about-open").addEventListener("click", openAbout);
   // When the window opens on Windows, WebView2 hands the keyboard focus to the first control,

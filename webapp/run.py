@@ -374,7 +374,8 @@ def main() -> None:
         splash = splash_is_up()
         window = webview.create_window("phoeniks", html=plain_page(ground, "phoeniks is starting"),
                                        width=1500, height=950, min_size=(1100, 700),
-                                       js_api=Bridge(), background_color=ground, hidden=splash)
+                                       js_api=Bridge(), background_color=ground, hidden=splash,
+                                       text_select=True)
         revealed = threading.Event()
         program_requested = threading.Event()
 

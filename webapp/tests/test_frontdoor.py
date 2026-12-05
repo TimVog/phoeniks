@@ -1768,6 +1768,11 @@ def test_the_geometry_step_offers_the_slab_and_shows_the_cuvette_to_come():
     assert main.example(main.ExampleRequest(name="coc"))["sample"]["material"] == "COC"
 
 
+def test_the_examples_are_listed_by_their_material():
+    listed = {e["name"]: e["label"] for e in main.examples()["examples"]}
+    assert listed == {"coc": "COC", "pe300": "PE-300", "peek": "PEEK"}
+
+
 def test_inputs_of_the_same_name_are_named_by_their_place_in_the_session(tmp_path):
     """Two files called trace.csv from two folders land in raw/ under their role, and every
     run's header names them there, the first save's and a later one's alike."""
