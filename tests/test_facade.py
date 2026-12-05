@@ -103,3 +103,35 @@ def test_bounds_that_exclude_the_index_show_as_a_bound_and_never_as_another_bran
         result = phoeniks.extract(reference=ref, sample=sam, thickness=1.5199e-3, config=cfg)
     assert np.nanmedian(result.n) == pytest.approx(1.6, abs=0.01)
     assert "n sits on a bound" in caplog.text
+
+
+def _slab_traces(seed, f0=3.0e12, bw=0.9e12, n=1.5, k=0.002, d=1.0e-3, dt=20e-15, T=120e-12,
+                 noise=2e-4):
+    """A synthetic slab with two echoes behind a Gaussian pulse centred at f0, and white noise."""
+    from scipy.constants import c
+    rng = np.random.default_rng(seed)
+    t = np.arange(0, T, dt) - 20e-12
+    f = np.fft.rfftfreq(len(t), dt)
+    w = 2 * np.pi * f
+    ref = np.fft.irfft(np.exp(-((f - f0) / bw) ** 2) * np.exp(1j * w * t[0]), len(t))
+    ref /= np.abs(ref).max()
+    nt, na = n - 1j * k, 1.00027
+    r = (nt - na) / (nt + na)
+    p = np.exp(-1j * w * d * nt / c)
+    h = (2 * na / (na + nt)) * (2 * nt / (na + nt)) * p * (1 + r**2 * p**2 + r**4 * p**4)
+    h *= np.exp(1j * w * d * na / c)
+    sam = np.fft.irfft(np.fft.rfft(ref) * h, len(t))
+    return ((t, ref + noise * rng.standard_normal(len(t))),
+            (t, sam + noise * rng.standard_normal(len(t))))
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_the_phase_branch_is_chosen_where_the_measurement_has_signal(seed):
+    """A pulse centred at 3 THz holds nothing between 0.3 and 1 THz, where the branch used to be
+    chosen whatever the band. Chosen in the band in use, n = 1.5 is found for every noise."""
+    ref, sam = _slab_traces(seed)
+    result = phoeniks.extract(reference=ref, sample=sam, thickness=1.0e-3,
+                              config=ExtractionConfig(bandwidth=BandwidthConfig(
+                                  freq_range=(1.8e12, 4.2e12))))
+    band = (result.frequency >= 1.8e12) & (result.frequency <= 4.2e12)
+    assert np.nanmedian(result.n[band]) == pytest.approx(1.5, abs=0.02)

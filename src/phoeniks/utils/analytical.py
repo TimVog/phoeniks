@@ -37,7 +37,9 @@ def _calc_phase_std(x: float,
     float (Error which will be optimized for)
     """
     x = int(np.ravel(x)[0])
-    sel_freq = (ω >= 2 * np.pi * correct_phase_range[0]) & (ω <= 2 * np.pi * correct_phase_range[1])
+    # Zero frequency left out, where n has no value, also when the band starts at 0 Hz
+    sel_freq = ((ω > 0) & (ω >= 2 * np.pi * correct_phase_range[0])
+                & (ω <= 2 * np.pi * correct_phase_range[1]))
     n_new = n[sel_freq] - x * 2 * np.pi * c / (ω[sel_freq] * d)
     std_value = np.nanstd(n_new)
     logger.debug(f"x: {x} \tSTD: {std_value:.3f}")
@@ -117,7 +119,7 @@ def compute_initial_nk(ω: np.ndarray,
 
 def get_initial_refractive_index(data: THzData,
                                  correct_phase: bool = True,
-                                 correct_phase_range: tuple[float, float] = (0.3e12, 1e12)) -> THzData:
+                                 correct_phase_range: tuple[float, float] | None = None) -> THzData:
     """Retrieves the initial, complex refractive index for the given dataset.
     'calculate_fft(data)' has to be executed before this function.
 
@@ -128,8 +130,13 @@ def get_initial_refractive_index(data: THzData,
     correct_phase: bool
         Especially for large optical thickness, the extracted phase can show 1/x behavior.
         When true, this gets automatically corrected.
-    correct_phase_range: tuple[float, float]
-        Over which frequency range the optimization algorithm should run to correct the phase.
+    correct_phase_range: tuple[float, float] | None
+        The frequency range in (Hz) where the phase offset is chosen. Default None takes the
+        lower part of the band in use, data.windowed.freq_range: from f_1 up to 3 * f_1, f_1 the
+        band's lower edge but at least a tenth of its upper edge, which keeps a band that starts
+        at 0 Hz from leaving no range at all. A wrong offset adds m * 2 * pi * c / (omega * d) to
+        n, which stands out most at low frequencies, where the true n also varies least. And the
+        range has to hold signal, which a fixed range need not.
 
     Returns
     -------
@@ -145,6 +152,13 @@ def get_initial_refractive_index(data: THzData,
     H = data.windowed.measured_transfer_function
 
     d = data.thickness.value
+    if correct_phase_range is None:
+        if data.windowed.freq_range is None:
+            raise ValueError("No band to choose the phase offset in. Run calculate_fft() first, "
+                             "or pass correct_phase_range.")
+        f_low, f_high = data.windowed.freq_range
+        f_1 = max(f_low, f_high / 10)
+        correct_phase_range = (f_1, min(f_high, 3 * f_1))
     n, k, phase_offset = compute_initial_nk(ω, d, H, n_0, correct_phase, correct_phase_range)
     initial_data = InitialResult(
     n=n,
