@@ -40,6 +40,12 @@ function logHeading(date = new Date()) {
   return `saved ${day} ${date.toTimeString().slice(0, 8)}, times are local time (${zone})`;
 }
 
+// A reading's value continues a log line after its label, so a sentence that starts it loses
+// its capital there. A name like "COC" or "PTFE" keeps its own.
+function inLine(text) {
+  return /^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
+}
+
 function say(message) {
   lines.push(`${new Date().toTimeString().slice(0, 8)}  ${message}`);
   if (!logBox) return;   // the stub page in the tests has none
@@ -1419,8 +1425,7 @@ let traceSpan = null;
 // The bounds say they are the suggestion while they are, and going back is offered once
 // they are not.
 function showWindowOrigin() {
-  $("window-start-tag").hidden = windowOverridden;
-  $("window-end-tag").hidden = windowOverridden;
+  $("window-tag").hidden = windowOverridden;
   $("window-auto").hidden = !windowOverridden;
 }
 
@@ -1542,7 +1547,7 @@ function runPreprocess() {
     const out = await call("POST", "/api/preprocess", form());
     readings.preprocess = out.readings;
     lastTracePayload = out.plot;
-    for (const r of out.readings) say(`preprocessing, ${r.label.toLowerCase()}: ${r.value}`);
+    for (const r of out.readings) say(`preprocessing, ${r.label.toLowerCase()}: ${inLine(r.value)}`);
     say(`preprocessing computed in ${out.elapsed_ms} ms`);
   });
 }
@@ -1559,7 +1564,7 @@ function runPulse() {
     readings.pulse = out.readings;
     lastPulse = out.plot;
     showPulseOrigin();
-    for (const r of out.readings) say(`main pulse, ${r.label.toLowerCase()}: ${r.value}`);
+    for (const r of out.readings) say(`main pulse, ${r.label.toLowerCase()}: ${inLine(r.value)}`);
     say(`main pulse computed in ${out.elapsed_ms} ms`);
   });
 }
@@ -1661,7 +1666,7 @@ function runSignal() {
     say(`echo analysis: ${found ? found.value : "done"} (computed in ${out.elapsed_ms} ms)`);
     // What the first echo implies, the rough values the later steps are compared against
     for (const r of out.readings.filter((x) => x.id === "echo.index" || x.id === "echo.estimate")) {
-      say(`echo analysis, ${r.label.toLowerCase()}: ${r.value}`);
+      say(`echo analysis, ${r.label.toLowerCase()}: ${inLine(r.value)}`);
     }
   });
 }
@@ -2003,7 +2008,7 @@ function materialName() {
   return $("material").value.trim() || null;
 }
 
-// The sample file's name without its extension, "coc/sample.csv" giving "coc_sample". A
+// The sample file's name without its extension, "coc_sample.csv" giving "coc_sample". A
 // paste has no name to offer, and the field stays empty.
 function suggestSessionName(fileName) {
   if (nameFrom === "user") return;

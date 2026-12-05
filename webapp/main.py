@@ -374,12 +374,13 @@ def _example_label(name: str) -> str:
 
 @route("POST", "/api/example")
 def example(request: ExampleRequest) -> dict:
-    """Both slots of a bundled measurement, through the same parser as any other file."""
+    """Both slots of a bundled measurement, through the same parser as any other file. Each
+    is named like a file of its own, the measurement in its name, coc_sample.csv."""
     if request.name not in _examples():
         raise HTTPException(status_code=404, detail=f"no such example: {request.name!r}")
     folder = EXAMPLES / request.name
     with _reported():
-        return {role: traces.parse(role, f"{request.name}/{role}.csv",
+        return {role: traces.parse(role, f"{request.name}_{role}.csv",
                                    data=base64.b64encode((folder / f"{role}.csv").read_bytes())
                                    .decode("ascii"))
                 for role in ("reference", "sample")}

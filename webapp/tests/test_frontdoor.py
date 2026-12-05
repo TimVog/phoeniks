@@ -1742,12 +1742,12 @@ def test_the_first_save_writes_the_zip_and_later_ones_add_runs(coc_result, tmp_p
     assert {n.split("/", 1)[0] for n in held} == {"COC 80"}, "unpacking must give one folder"
     for role in ("reference", "sample"):
         original = WEBAPP / "sample_data" / "coc" / f"{role}.csv"
-        assert held[f"COC 80/raw/{role}.csv"] == original.read_bytes()
+        assert held[f"COC 80/raw/coc_{role}.csv"] == original.read_bytes()
     # The result is named after its material, and names each input where raw/ keeps it
     saved = held["COC 80/runs/run-001/COC.csv"].decode()
-    assert saved == csv.replace("# reference_file = coc/reference.csv",
-                                "# reference_file = raw/reference.csv").replace(
-        "# sample_file = coc/sample.csv", "# sample_file = raw/sample.csv")
+    assert saved == csv.replace("# reference_file = coc_reference.csv",
+                                "# reference_file = raw/coc_reference.csv").replace(
+        "# sample_file = coc_sample.csv", "# sample_file = raw/coc_sample.csv")
     assert b"a log line" in held["COC 80/runs/run-001/log.txt"]
 
     second = main.save(save_request(tmp_path, "COC 80", specs, csv))
@@ -1941,3 +1941,15 @@ def test_the_main_pulse_step_measures_the_width_and_sets_the_extent():
     time = main._signal_stage(request).interpolated.time
     width = time[debug.sam_right_idx] - time[debug.sam_left_idx]
     assert width == pytest.approx(6 * debug.pulse_width, abs=2 * (time[1] - time[0]))
+
+
+def test_the_window_opens_within_a_small_screen():
+    """A 14 inch laptop at 150 % scaling offers 1280 x 720: the window fits below its title
+    bar and above its taskbar. A large screen keeps the usual size, a tiny one the minimum."""
+    import run
+
+    laptop = run.window_size([SimpleNamespace(width=1280, height=720)])
+    assert laptop[0] <= 1280 and laptop[1] <= 720 - 79
+    assert run.window_size([SimpleNamespace(width=2560, height=1440)]) == run.WINDOW
+    assert run.window_size([SimpleNamespace(width=800, height=600)]) == run.MIN_WINDOW
+    assert run.window_size([]) == run.WINDOW

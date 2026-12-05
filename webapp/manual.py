@@ -45,6 +45,9 @@ TOPICS: dict[str, str] = {
     "step.extract": "app/steps.html#extract",
     "step.save": "app/steps.html#save",
 
+    # A choice inside a step that needs more than its label
+    "save.grid": "app/steps.html#save-grid",
+
     # The thickness tree's columns
     "tree.seed": "app/steps.html#thickness-seed",
     "tree.local": "app/steps.html#thickness-local",

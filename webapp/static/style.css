@@ -209,7 +209,7 @@ main.folded { grid-template-columns: 3.4rem minmax(0, 1fr); }
 
 /* On a heading the mark is the only interactive thing in it, so it may sit inline and inherit
    the heading's own quiet color rather than being given a box. */
-.readings h3 .manual, .canvas h2 .manual, .tree h3 .manual {
+.readings h3 .manual, .canvas h2 .manual, .tree h3 .manual, legend .manual {
   margin-left: 0.35rem; text-transform: none; letter-spacing: 0;
 }
 /* A mark waits hidden until the manual says it has a destination */
@@ -336,6 +336,8 @@ label, .label {
 /* A letter subscript has no glyph of its own in most system faces, so it stays a tag.
    Digits do, and those are used directly: a browser shrinking a full-size digit is
    what reads as hand-made. Given a size and a lift the tag matches them closely. */
+/* A sign in the symbol column is no variable, so it stands upright like the unit after it */
+.var.sign { font-style: normal; }
 .var sub { font-size: 0.72em; line-height: 0; vertical-align: -0.25em; font-style: normal; }
 /* **A value the program took, said without moving anything.** The tick is the one the file
    lists use, and the tint is what makes a column of answered rows scannable at a glance
@@ -814,12 +816,9 @@ label.slide-row { grid-template-columns: var(--form-cols) minmax(8rem, 1.4fr); }
 /* A slider is not a text field and must not take its height, border or ground. */
 .slide-row input[type="range"] { width: 100%; height: auto; padding: 0; border: none;
                                  background: none; accent-color: var(--accent); }
-/* Shown only while a bound is still the echo analysis's suggestion. */
-.tag { margin-left: 0.35rem; padding: 0 0.35rem; border: 1px solid var(--line);
-       border-radius: 3px; color: var(--muted); font-size: 0.72rem; white-space: nowrap; }
-/* A hidden tag keeps its room: where the name column is as wide as its content, the slider
-   beside it would move under the pointer as the tag comes and goes. */
-.tag[hidden] { display: inline; visibility: hidden; }
+/* Under a field: whether its value is still the default or the suggestion. Changed, the
+   button that brings it back stands in the same place. */
+.state { color: var(--muted); font-size: 0.85rem; }
 /* The main pulse row: every label is a four column form row and the slider a fifth, where the
    name's column would shrink until its tag breaks. Here the name keeps its width. */
 .pulse-form label.slide-row {

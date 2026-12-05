@@ -440,7 +440,7 @@ the run, the checks are the [usable band](checks.md#band-extent),
 | folder | Where the zip goes. "change" opens a folder dialog, or type a path. |
 | session name | The zip's name. Filled in with the sample file's name, "sample" when there is none. |
 | columns | Frequency and \(n\) always, the absorption coefficient \(\alpha\) by default, the extinction coefficient \(k\) on request. |
-| frequency grid | Adapted (default) or full. |
+| frequency grid | Adapted (default) or full, see [frequency grid](#save-grid). |
 
 The zip holds:
 
@@ -450,23 +450,37 @@ The zip holds:
   <name>/runs/run-001/     <material>.csv and log.txt
 ```
 
-`raw/` keeps both files byte for byte. The result file is named after the material, the name
-the sample file's header gives, else the sample file's own name, and "material" for pasted
-columns. Its header carries every
+`raw/` keeps both files byte for byte. The result file is named after the material from
+step 1, `<material>.csv`. Its header carries every
 setting, including the thickness, how it was found, and where in `raw/` the two input files
 are, with a fingerprint of each (their sha256 checksum, which changes when a single byte of the
 file changes), so a run names the files it came from and the zip holds them. The
 [result file](../files/result-file.md) page describes every key. A later save of the same traces into the same zip
 adds `run-002` beside the first. A zip holding other traces refuses the save.
 
-The **adapted grid** keeps every \(m\)-th computed frequency, with \(m\) the largest whole number
-for which the spacing stays within the resolution \(1/T\) of the trace of length \(T\). The
-extraction runs on a denser zero-padded grid, and its points in between are not independent
-measurements. The **full grid** writes every computed frequency. Either way the values are
-written as computed, nothing is interpolated at this step. \(\alpha\) is the power absorption coefficient,
-\(\alpha = 4\pi f k / c\), in 1/cm.
+\(\alpha\) is the power absorption coefficient, \(\alpha = 4\pi f k / c\), in 1/cm.
 
 "open folder" shows the saved zip in your file manager.
+
+### Frequency grid { #save-grid }
+
+The frequency grid decides which frequencies the result file lists.
+
+phoeniks adds zeros to the end of both time traces after windowing, before the Fourier
+transform. The zeros make
+the computed frequencies lie closer together, but they add no information. A trace of length
+\(T\) resolves frequencies that are \(1/T\) apart. The points between them come from the added
+zeros, and they are not independent measurements.
+
+- **Adapted** (default) writes every \(m\)-th computed frequency. \(m\) is the largest whole
+  number for which the spacing of the written frequencies stays within \(1/T\). Each row is
+  then close to one independent measurement point, and the file is smaller. Choose it when
+  every row should count as one measurement, for example in a fit.
+- **Full** writes every computed frequency. The curves look smoother, but neighboring rows are
+  not independent. Choose it to keep every point that the extraction computed.
+
+Next to each option, the GUI shows its spacing \(\Delta f\) and how many rows it writes. Both
+options write the values as computed. Nothing is interpolated when saving.
 
 ## References { #references }
 

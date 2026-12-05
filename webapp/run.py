@@ -174,6 +174,24 @@ def plain_page(ground: str, message: str) -> str:
             f"</style></head><body>{html.escape(message)}</body></html>")
 
 
+# The window opens at WINDOW, or smaller on a smaller screen, and can be made as small as
+# MIN_WINDOW. A 14 inch laptop with 1920 x 1080 pixels at 150 % scaling offers 1280 x 720 in all,
+# about 1280 x 640 below its title bar and above its taskbar, and the footer has to fit there.
+WINDOW = (1500, 950)
+MIN_WINDOW = (1100, 620)
+
+
+def window_size(screens: list) -> tuple[int, int]:
+    """WINDOW, or less on a smaller screen, leaving room for a taskbar or dock and the title
+    bar, so the footer is on screen from the start. Never below MIN_WINDOW."""
+    if not screens:
+        return WINDOW
+    screen = screens[0]
+    width = min(WINDOW[0], screen.width - 40)
+    height = min(WINDOW[1], screen.height - 120)
+    return max(width, MIN_WINDOW[0]), max(height, MIN_WINDOW[1])
+
+
 def splash_is_up() -> bool:
     """Whether the splash screen of a Windows build is showing. Its launcher shows it before
     Python runs. From a checkout, or on macOS, there is none and pyi_splash does not exist."""
@@ -372,8 +390,12 @@ def main() -> None:
         # has loaded, so the start is announced once.
         ground = desktop_ground()
         splash = splash_is_up()
+        try:
+            width, height = window_size(webview.screens)
+        except Exception:  # a screen that cannot be asked keeps the usual size
+            width, height = WINDOW
         window = webview.create_window("phoeniks", html=plain_page(ground, "phoeniks is starting"),
-                                       width=1500, height=950, min_size=(1100, 700),
+                                       width=width, height=height, min_size=MIN_WINDOW,
                                        js_api=Bridge(), background_color=ground, hidden=splash,
                                        text_select=True)
         revealed = threading.Event()

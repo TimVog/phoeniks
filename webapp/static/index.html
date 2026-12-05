@@ -209,20 +209,20 @@
       <!-- Both traces onto one equidistant grid, resolving twice where the noise starts at
            most. Data sampled finer than that is low-pass filtered and resampled first. -->
       <section class="panel" data-panel="preprocess">
-        <p class="lede say">Set f<sub>n</sub> between the end of the signal and
+        <p class="lede say">Set <i>f</i><sub>n</sub> between the end of the signal and
           <span id="noise-top"></span>, the highest frequency these traces hold. phoeniks reads
-          the noise level from f<sub>n</sub> upward. The default is halfway.</p>
+          the noise level from <i>f</i><sub>n</sub> upward. The default is halfway.</p>
         <div class="split window-split pulse-form">
           <div>
             <fieldset>
               <legend>grid</legend>
-              <label class="slide-row"><span class="name">noise from
-                  <span class="tag" id="noise-from-tag">default</span></span>
+              <label class="slide-row"><span class="name">noise from</span>
                 <span class="var">f<sub>n</sub></span>
                 <input id="noise_from_thz" inputmode="decimal"><span class="unit">THz</span>
                 <input type="range" id="noise_from_slide" step="0.1"></label>
               <div class="label note-row">
-                <span><button type="button" class="small" id="noise-auto" hidden>back to the
+                <span><span class="state" id="noise-from-tag">default value</span><button
+                  type="button" class="small" id="noise-auto" hidden>back to the
                   default</button></span></div>
             </fieldset>
           </div>
@@ -233,19 +233,19 @@
       <section class="panel" data-panel="pulse">
         <p class="lede say">Set the main pulse range so the shaded band covers the sample's main pulse and
           ends before its first echo. The echo search starts after the band. The dashed band
-          is where the first echo can arrive for an index between n<sub>min</sub> and
-          n<sub>max</sub>.</p>
+          is where the first echo can arrive for an index between <i>n</i><sub>min</sub> and
+          <i>n</i><sub>max</sub>.</p>
         <div class="split window-split pulse-form">
           <div>
             <fieldset>
               <legend>main pulse</legend>
-              <label class="slide-row"><span class="name">main pulse range
-                  <span class="tag" id="half-width-tag">default</span></span>
-                <span class="var">±</span>
+              <label class="slide-row"><span class="name">main pulse range</span>
+                <span class="var sign">±</span>
                 <input id="main_pulse_half_width" inputmode="decimal" value="2"><span class="unit">× FWHM</span>
                 <input type="range" id="half_width_slide" min="0.5" max="6" step="0.1" value="2"></label>
               <div class="label note-row">
-                <span><button type="button" class="small" id="pulse-auto" hidden>back to the
+                <span><span class="state" id="half-width-tag">default value</span><button
+                  type="button" class="small" id="pulse-auto" hidden>back to the
                   default</button></span></div>
             </fieldset>
             <fieldset>
@@ -284,18 +284,17 @@
           <div>
             <fieldset>
               <legend>flat region, in the sample's time</legend>
-              <label class="slide-row"><span class="name">start
-                  <span class="tag" id="window-start-tag">suggested</span></span>
+              <label class="slide-row"><span class="name">start</span>
                 <span class="var">t₀</span>
                 <input id="window_start_ps" inputmode="decimal"><span class="unit">ps</span>
                 <input type="range" id="window_start_slide"></label>
-              <label class="slide-row"><span class="name">end
-                  <span class="tag" id="window-end-tag">suggested</span></span>
+              <label class="slide-row"><span class="name">end</span>
                 <span class="var">t₁</span>
                 <input id="window_end_ps" inputmode="decimal"><span class="unit">ps</span>
                 <input type="range" id="window_end_slide"></label>
               <div class="label note-row">
-                <span><button type="button" class="small" id="window-auto" hidden>back to the
+                <span><span class="state" id="window-tag">suggested values</span><button
+                  type="button" class="small" id="window-auto" hidden>back to the
                   suggestion</button></span></div>
             </fieldset>
           </div>
@@ -428,7 +427,7 @@
               <label class="check"><input type="checkbox" id="save-k"> Extinction coefficient <i>k</i></label>
             </fieldset>
             <fieldset class="file-options grid-options">
-              <legend>frequency grid</legend>
+              <legend>frequency grid<button type="button" class="manual" data-manual="save.grid" title="what this means" aria-label="explain this in the manual" hidden>?</button></legend>
               <label class="check"><input type="radio" name="save-grid" id="save-grid-adapted"
                   value="adapted" checked><span>Adapted</span><span class="about" id="grid-adapted"></span></label>
               <label class="check"><input type="radio" name="save-grid" id="save-grid-full"
