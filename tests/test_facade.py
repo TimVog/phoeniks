@@ -210,3 +210,12 @@ def test_an_automatic_thickness_that_finds_none_says_so():
     data = phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=_cfg())
     found = extract_thickness(data, method="auto", min_thickness=3.0e-3, max_thickness=4.0e-3)
     assert np.isnan(found.thickness.value)
+
+
+
+def test_the_result_file_names_the_echoes_in_the_model(tmp_path):
+    from phoeniks.io.text import read as read_text
+    ref, sam = _load()
+    result = phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=_cfg())
+    header = read_text(result.to_csv(tmp_path / "out.csv", material="COC")).header
+    assert header["model_echoes"] == "2"

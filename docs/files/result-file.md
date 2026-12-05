@@ -37,6 +37,7 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 # optimizer = gauss-newton
 # n_bounds = 1.4 to 1.7
 # k_bounds = -0.1 to inf
+# model_echoes = 2
 # max_frequency = 30.0 THz
 # noise_from = 7.499994929423069 THz
 # noise_from_source = default
@@ -143,6 +144,7 @@ These keys record the settings of the computation.
 | `max_frequency` | The highest frequency preprocessing kept. |
 | `noise_from`, `noise_from_source` | Where the noise level was read from, up to the top of the spectrum. |
 | `echo_n_range`, `max_echoes` | The index range the echo search covered, and the most echoes it looked for. |
+| `model_echoes` | How many echoes the model of the transfer function holds: the detected echoes inside the window, see the [window step](../app/steps.md#window). |
 | `window_start`, `window_end`, `window_source`, `window_rolloff` | The time window on the sample and its roll-off. The reference's window is the same one, shifted by the delay between the two pulses. |
 | `band_floor` | The lowest frequency the band may start at. |
 | `frequency_grid`, `frequency_grid_spacing`, `frequency_grid_step` | `adapted` writes every step-th computed frequency, spaced within the trace's resolution, `full` writes every one. |

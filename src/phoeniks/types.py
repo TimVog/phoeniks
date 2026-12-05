@@ -559,6 +559,9 @@ class THzData:
             settings |= {"error_function": o.error_function, "optimizer": o.optimizer,
                          "n_bounds": f"{low_n!r} to {high_n!r}",
                          "k_bounds": f"{low_k!r} to {high_k!r}"}
+        if self.optimized is not None and self.optimized.n_echoes is not None:
+            # The echoes the transfer function holds: those inside the window
+            settings["model_echoes"] = str(int(self.optimized.n_echoes))
 
         inputs = {}
         for key, value in (header_extra or {}).items():

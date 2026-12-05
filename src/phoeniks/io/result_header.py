@@ -53,7 +53,7 @@ CORE = tuple(re.compile(pattern) for pattern in (
 RECORD = (
     "error_function", "optimizer", "n_bounds", "k_bounds",
     "max_frequency", "noise_from", "noise_from_source",
-    "echo_n_range", "max_echoes",
+    "echo_n_range", "max_echoes", "model_echoes",
     "window_start", "window_end", "window_source", "window_rolloff",
     "band_floor",
     "frequency_grid", "frequency_grid_spacing", "frequency_grid_step",
