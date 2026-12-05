@@ -40,6 +40,32 @@ class TimeDomainData:
     sam_signal: np.ndarray
 
 
+@dataclass(frozen=True)
+class AppliedWindow:
+    """The window window() applied to the sample trace, in the sample's time.
+
+    Attributes
+    ----------
+    start : float
+        Start of the flat part in (s)
+    end : float
+        End of the flat part in (s)
+    t_rolloff : float
+        Length of the roll-off on each side of the flat part in (s)
+    """
+    start: float
+    end: float
+    t_rolloff: float
+
+    @property
+    def echo_limit(self) -> float:
+        """The latest time an echo counts as inside the window, in (s): the middle of the
+        roll-off after the flat part, where the window has fallen to half. An echo in the
+        roll-off is damped, not removed, so it is neither fully in nor fully out, and half is
+        where it stops counting."""
+        return self.end + self.t_rolloff / 2
+
+
 @dataclass
 class InterpolatedData:
     """Stores interpolated data in time and frequency domain.
@@ -64,6 +90,8 @@ class InterpolatedData:
         Measured transfer function (H = sam / ref), y-axis values (complex) in frequency domain
     freq_range : tuple[float, float] | None
         Frequency range of sample's amplitude in frequency domain above the noise floor, start and end frequency in (Hz)
+    applied_window : AppliedWindow | None
+        The window applied to the traces, set on the windowed data only
     """
     time: np.ndarray
     ref_time_signal: np.ndarray
@@ -74,6 +102,7 @@ class InterpolatedData:
     sam_spectrum: np.ndarray | None = None
     measured_transfer_function: np.ndarray | None = None
     freq_range: tuple[float, float] | None = None
+    applied_window: AppliedWindow | None = None
 
 
 @dataclass

@@ -76,3 +76,17 @@ def test_facade_equals_manual_pipeline():
     np.testing.assert_array_equal(facade.n, d.optimized.n)
     np.testing.assert_array_equal(facade.k, d.optimized.k)
     np.testing.assert_array_equal(facade.alpha, d.optimized.alpha)
+
+
+def test_a_window_that_ends_before_the_first_echo_leaves_it_out_of_the_model():
+    """COC's two echoes arrive 15.4 and 30.8 ps after the main pulse. A window ending 9 ps after
+    the main pulse, its roll-off half way down 2.5 ps later, holds neither, and the model must
+    not expect them. The suggested window holds both."""
+    from phoeniks.config import WindowConfig
+    ref, sam = _load()
+    suggested = phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=_cfg())
+    assert suggested.optimized.n_echoes == 2
+    cfg = _cfg()
+    cfg.window = WindowConfig(auto_detect=False, window_start=-23.26e-12, window_end=-12e-12)
+    short = phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=cfg)
+    assert short.optimized.n_echoes == 0

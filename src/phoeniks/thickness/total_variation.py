@@ -8,6 +8,7 @@ from scipy.optimize import minimize
 
 from ..extraction.optimization import OptimizationConfig, _optimize_nk_loop
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
+from ..preprocessing.windowing import echo_cutoff, echoes_in_window
 from ..types import Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from ..utils.signal import find_time_delay
@@ -135,8 +136,8 @@ def tv_pathbuilder(
 
     # Build PathBuilder with thickness=None (d_solve mode)
     layer_stack = LayerStack(layers=[Layer("sample", thickness=None, material="solve")])
-    n_echoes = data.echoes.n_echoes
-    time_cutoff = time[-1] - time[np.argmax(np.abs(data.windowed.sam_time_signal))]
+    n_echoes = echoes_in_window(data)
+    time_cutoff = echo_cutoff(data)
     builder = PathBuilder(layer_stack,
                           PathBuilderConfig(max_echoes=n_echoes, time_cutoff=time_cutoff,
                                             n_bounds=opt_config.n_bounds,
@@ -439,7 +440,7 @@ def tv_dorney(data: THzData,
     frequency = data.windowed.frequency
     omega = data.windowed.circular_frequency
     H = data.windowed.measured_transfer_function
-    n_echoes = data.echoes.n_echoes
+    n_echoes = echoes_in_window(data)
     n_initial, k_initial, delta_time = _dorney_initialize_nk(time, data.windowed.ref_time_signal, data.windowed.sam_time_signal, omega, H, n_echoes, d_guess, n_0, k_max)
     # Compute thickness bounds
     d_min = delta_time * c / (n_max - n_0)

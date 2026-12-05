@@ -4,7 +4,7 @@ import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.signal import get_window
 
-from ..types import InterpolatedData, THzData
+from ..types import AppliedWindow, InterpolatedData, THzData
 from ..utils.signal import find_time_delay
 from .echo_analysis import analyze_echoes
 
@@ -121,6 +121,7 @@ def window(
         sam_spectrum=None,
         measured_transfer_function=None,
         freq_range=None,
+        applied_window=AppliedWindow(start=window_start, end=window_end, t_rolloff=t_rolloff),
     )
     return THzData(
         raw=data.raw,
@@ -129,3 +130,28 @@ def window(
         echoes=data.echoes,
         windowed=windowed_data,
     )
+
+
+def echo_cutoff(data: THzData) -> float:
+    """How long after the sample's main pulse an echo can arrive and still be modeled, in (s).
+
+    Up to the window's echo limit, the middle of its trailing roll-off. Windowed data that does
+    not record its window reaches to the end of the trace.
+    """
+    windowed = data.windowed
+    peak = windowed.time[np.argmax(np.abs(windowed.sam_time_signal))]
+    if windowed.applied_window is None:
+        return windowed.time[-1] - peak
+    return windowed.applied_window.echo_limit - peak
+
+
+def echoes_in_window(data: THzData) -> int:
+    """How many echoes the model takes: the resolved echoes up to the window's echo limit.
+
+    A thin sample, whose echoes overlap the main pulse and are not resolved one by one, keeps the
+    count the echo analysis assumed for it. So does windowed data without a recorded window.
+    """
+    echoes, applied = data.echoes, data.windowed.applied_window
+    if len(echoes.echo_times) == 0 or applied is None:
+        return echoes.n_echoes
+    return int(np.count_nonzero(echoes.echo_times <= applied.echo_limit))

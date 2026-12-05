@@ -9,6 +9,7 @@ import numpy as np
 from scipy.constants import c
 from scipy.optimize import differential_evolution, minimize
 
+from ..preprocessing.windowing import echo_cutoff, echoes_in_window
 from ..types import Layer, LayerStack, OptimizedResult, THzData
 from ..utils.validation import validate_layer_stack
 from .error_functions import duvillaret, duvillaret_grad, zhou
@@ -412,14 +413,14 @@ def optimize_refractive_index(
         layer_stack = LayerStack(layers=[
             Layer("sample", thickness=data.thickness.value)
         ])
-        n_echoes_to_use = data.echoes.n_echoes
+        n_echoes_to_use = echoes_in_window(data)
     else:
         if not validate_layer_stack(layer_stack):
             raise ValueError("Invalid LayerStack configuration.")
         n_echoes_to_use = max_echoes
 
     # Build transfer function
-    time_cutoff = data.windowed.time[-1] - data.windowed.time[np.argmax(np.abs(data.windowed.sam_time_signal))]
+    time_cutoff = echo_cutoff(data)
     # The solve layer has no index yet: the search range prunes on amplitude, and the
     # measured echo index, when there is one, sharpens the arrival-time estimate.
     builder_config = PathBuilderConfig(
@@ -427,6 +428,8 @@ def optimize_refractive_index(
         n_expected=data.echoes.n if data.echoes is not None else None)
     builder = PathBuilder(layer_stack, builder_config)
     builder.build_paths()
+    # The echoes the model holds, fewer than asked for when the later ones arrive past the window
+    n_echoes_to_use = max(path.echo_level for path in builder.paths)
     # Build H and its analytic derivative dH/dn (enables gauss-newton and jac for scipy TNC/L-BFGS-B)
     transfer_function, transfer_function_dn = builder.build_transfer_function_with_derivatives()
 

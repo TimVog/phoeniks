@@ -300,6 +300,7 @@ def calculate_fft(data: THzData, n: int | None = None, noise_start: float | None
         sam_spectrum=sam_spectrum,
         measured_transfer_function=measured_transfer_function,
         freq_range=freq_range,
+        applied_window=data.windowed.applied_window,
     )
     df = (frequency[-1] - frequency[0]) / (len(frequency) - 1)
     logger.info(f"FFT computed with n={n}, df={EngFormatter('Hz')(df)}, range: 0 to {EngFormatter('Hz')(frequency[-1])}")

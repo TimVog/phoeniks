@@ -170,3 +170,22 @@ def test_to_csv_columns_choose_alpha_and_k_in_a_fixed_order(tmp_path):
     assert all(len(r) == 2 for r in _rows(tmp_path / "out.csv"))
     with pytest.raises(ValueError, match="unknown column"):
         data.to_csv(tmp_path / "out.csv", columns=("epsilon",))
+
+
+def test_an_echo_counts_inside_the_window_up_to_the_middle_of_its_roll_off():
+    from types import SimpleNamespace
+
+    from phoeniks.preprocessing.windowing import echoes_in_window
+    from phoeniks.types import AppliedWindow
+    window = AppliedWindow(start=-20e-12, end=10e-12, t_rolloff=5e-12)
+    assert window.echo_limit == pytest.approx(12.5e-12)
+
+    def data(echo_times, n_echoes, applied=window):
+        return SimpleNamespace(
+            echoes=SimpleNamespace(echo_times=np.array(echo_times), n_echoes=n_echoes),
+            windowed=SimpleNamespace(applied_window=applied))
+    assert echoes_in_window(data([5e-12, 12e-12, 13e-12], 3)) == 2
+    # A thin sample's echoes are not resolved one by one: the count assumed for it stays
+    assert echoes_in_window(data([], 5)) == 5
+    # Windowed data that does not record its window keeps the analysis' count
+    assert echoes_in_window(data([5e-12, 30e-12], 2, applied=None)) == 2

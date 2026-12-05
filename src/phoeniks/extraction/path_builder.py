@@ -22,7 +22,7 @@ class PathBuilderConfig:
     """
     max_echoes: int = 5
     amplitude_cutoff: float = 1e-4
-    time_cutoff: float | None = None  # None = auto from measurement
+    time_cutoff: float | None = None  # Latest echo delay behind the direct path in s, None = no limit
     omega_for_pruning: float = 2 * np.pi * 0.3e12  # Low freq = conservative estimate
     n_bounds: tuple[float, float] = (1.3, 8.0)  # Plausible range of the unknown index
     n_expected: float | None = None  # Measured index, sharpens the arrival-time estimate only
@@ -109,6 +109,8 @@ class PathBuilder:
 
         # Paths storage: list of lists of PathElement
         self.paths: list[_TrackedPath] = []
+        # Set by build_paths, the time cutoff counts from the end of the direct path
+        self._direct_duration = 0.0
 
     def _T(self, from_layer: int, to_layer: int) -> Transmission:
         """Factory for Transmission elements."""
@@ -268,7 +270,10 @@ class PathBuilder:
         amplitude, duration = self._evaluate_path(path)
         if amplitude < self.config.amplitude_cutoff:
             return False, "amplitude"
-        if self.config.time_cutoff is not None and duration > self.config.time_cutoff:
+        # The cutoff counts from the main pulse, which has already crossed the stack once, so
+        # an echo is judged by its delay behind the direct path
+        if (self.config.time_cutoff is not None
+                and duration - self._direct_duration > self.config.time_cutoff):
             return False, "time"
         return True, None
 

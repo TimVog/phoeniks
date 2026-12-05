@@ -7,6 +7,7 @@ from scipy.optimize import curve_fit, differential_evolution, minimize
 
 from ..extraction.optimization import OptimizationConfig, _optimize_nk_loop
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
+from ..preprocessing.windowing import echo_cutoff, echoes_in_window
 from ..types import Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from .bounds import compute_search_bounds
@@ -233,8 +234,8 @@ def oe_thickness(data: THzData,
 
     # Build PathBuilder with thickness=None (d_solve mode)
     layer_stack = LayerStack(layers=[Layer("sample", thickness=None, material="solve")])
-    n_echoes = data.echoes.n_echoes
-    time_cutoff = time[-1] - time[np.argmax(np.abs(data.windowed.sam_time_signal))]
+    n_echoes = echoes_in_window(data)
+    time_cutoff = echo_cutoff(data)
     builder = PathBuilder(layer_stack,
                           PathBuilderConfig(max_echoes=n_echoes, time_cutoff=time_cutoff,
                                             n_bounds=opt_config.n_bounds,

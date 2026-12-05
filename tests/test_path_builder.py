@@ -91,3 +91,15 @@ def test_transfer_function_converges_to_the_closed_form(n_layers):
     assert errors[1] < errors[0] / 5
     assert errors[2] < errors[1] / 5
     assert errors[2] < 1e-3
+
+
+def test_an_echo_counts_by_its_delay_behind_the_direct_path():
+    """n = 3.42, d = 0.5 mm: one transit takes 5.70 ps, and echo k arrives 2k * 5.70 ps after
+    the main pulse. With 12 ps after the main pulse the first echo, 11.4 ps behind it, is kept
+    and the second, 22.8 ps behind it, is not."""
+    stack = LayerStack(layers=[Layer("sample", thickness=0.5e-3,
+                                     material=np.array([[3.42, 0.0]]))])
+    builder = PathBuilder(stack, PathBuilderConfig(max_echoes=5, time_cutoff=12e-12,
+                                                   amplitude_cutoff=1e-30))
+    builder.build_paths()
+    assert max(path.echo_level for path in builder.paths) == 1
