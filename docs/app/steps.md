@@ -45,7 +45,8 @@ format for samples with several layers.
 
 ## 2. Load traces { #load }
 
-**One reference and one sample, each a time and an amplitude column.**
+**Load one reference and one sample measurement. Each measurement should have a time column and an
+amplitude column.**
 
 A measurement file, reference or sample, can be loaded in three ways: dropped onto its slot,
 selected in the file dialog, or pasted as columns, for example straight from a spreadsheet.

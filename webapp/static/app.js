@@ -2313,7 +2313,7 @@ function manualButton(topic) {
   button.type = "button";
   button.className = "manual";
   button.dataset.manual = topic;
-  button.title = "what this means";
+  button.title = "What this means";
   button.setAttribute("aria-label", "explain this in the manual");
   button.textContent = "?";
   return button;
