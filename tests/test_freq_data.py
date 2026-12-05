@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from phoeniks import analyze_echoes, calculate_fft, cut_time, interpolate, load, window
@@ -36,3 +37,15 @@ def test_the_noise_band_starts_where_asked(windowed):
 def test_a_noise_band_outside_the_spectrum_is_refused(windowed, noise_start):
     with pytest.raises(ValueError, match="must lie inside the spectrum"):
         calculate_fft(windowed, noise_start=noise_start)
+
+
+def test_a_spectrum_without_signal_has_no_band():
+    """No frequency where the sample clears the noise floor: refused, where a made-up band of
+    0.5 to 2 THz used to be returned."""
+    from phoeniks.preprocessing.freq_data import _detect_frequency_band
+    rng = np.random.default_rng(0)
+    frequency = np.linspace(0, 10e12, 2001)
+    ref = np.exp(-((frequency - 1e12) / 0.5e12) ** 2) + 1e-4 * rng.standard_normal(2001)
+    sam = 1e-6 * (rng.standard_normal(2001) + 1j * rng.standard_normal(2001))
+    with pytest.raises(ValueError, match="No usable frequency band"):
+        _detect_frequency_band(frequency, ref.astype(complex), sam, sam / ref, 0.0)

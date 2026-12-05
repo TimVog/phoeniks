@@ -229,8 +229,11 @@ def _detect_frequency_band(
                            "falling back to SNR-only bandwidth.")
             start_freq, stop_freq = snr_start, snr_stop
         else:
-            logger.warning("Could not detect frequency band, using fallback.")
-            start_freq, stop_freq = 0.5e12, 2e12
+            # No frequency where the sample clears the noise floor: there is nothing to
+            # extract, and a band made up here would only hide that
+            raise ValueError("No usable frequency band: the sample's amplitude stands three "
+                             "times above the noise floor at no frequency. Check that the "
+                             "sample trace holds a signal.")
 
     fmt = EngFormatter('Hz')
     logger.info(f"Detected frequency band: {fmt(start_freq)} to "
