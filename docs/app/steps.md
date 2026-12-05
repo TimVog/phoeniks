@@ -163,7 +163,8 @@ for the first echo lies entirely inside the main pulse range. On such a sample t
 on either side, and it can be kept as it is.
 
 A sample of index \(n\) delays the main pulse by \(\Delta t\) against the reference, and its
-first echo arrives \(2n\,\Delta t/(n-1)\) after the main pulse. The dashed band in the plot is
+first echo arrives \(2n\,\Delta t/(n-n_0)\) after the main pulse, with \(n_0\) the index of
+the surrounding air. The dashed band in the plot is
 that arrival time for every index between \(n_\text{min}\) and \(n_\text{max}\): the high index
 sets its start, the low one its end. A narrow index range around what you expect for the
 material narrows the band and keeps the echo search from picking up a spurious peak. A found
@@ -179,7 +180,7 @@ The pane states what the echo analysis made of the echoes with this main pulse r
   fixed number \(N\) of them, the "echoes searched" of the [signal step](#signal). The model
   adds the echoes path by path, so it needs a finite number in place of the infinite series.
   The default \(N = 5\) comes close to that series, because each echo is weaker than the one
-  before by \(r^2\) in field amplitude, with \(r = (n-1)/(n+1)\). Without absorption, all
+  before by \(r^2\) in field amplitude, with \(r = (n-n_0)/(n+n_0)\). Without absorption, all
   echoes after the fifth together reach about 1 % of the transmitted field amplitude at
   \(n = 5\), about 0.1 % at \(n = 3.4\) and well below 0.01 % at \(n = 1.5\). The transfer
   function compares fields, so the field amplitude is the relevant measure. In terms of power

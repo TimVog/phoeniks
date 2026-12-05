@@ -61,7 +61,7 @@ three.
 ### Range for the first echo { #pulse-clearance }
 
 The time between the end of the main pulse range and the arrival of an echo at the highest index the
-echo search allows, \(2 n_\text{max}\,\Delta t / (n_\text{max} - 1)\) after the main pulse
+echo search allows, \(2 n_\text{max}\,\Delta t / (n_\text{max} - n_0)\) after the main pulse
 with \(\Delta t\) the delay between the pulses. Warns when that echo would arrive inside the
 main pulse range and the echo search found none: an echo could then be hidden in the main pulse. Look at
 the envelope in the [main pulse step](steps.md#pulse) for a shoulder on the sample, narrow the
@@ -96,14 +96,14 @@ neighboring echoes overlap, and their times and heights become less reliable.
 
 A value, shown in the signal pane.
 
-From the main pulse delay \(\Delta t = (n_g-1)\,d/c\) and the first echo's delay
+From the main pulse delay \(\Delta t = (n_g-n_0)\,d/c\) and the first echo's delay
 \(\tau = 2 n_g d/c\) after the main pulse, the thickness cancels and leaves
 
 \[
-n_g = \frac{\tau}{\tau - 2\Delta t} .
+n_g = \frac{n_0\,\tau}{\tau - 2\Delta t} ,
 \]
 
-Both delays belong to a pulse, so this is the group index \(n_g\), not the phase index \(n\)
+with \(n_0\) the index of the surrounding air ([model](../theory/model.md)). Both delays belong to a pulse, so this is the group index \(n_g\), not the phase index \(n\)
 the extraction returns ([phase and group index](../theory/model.md#phase-and-group-index)). The
 echo is only searched where the index range puts it, so this index always lies inside
 \(n_\text{min}\) to \(n_\text{max}\). Without a resolved echo there is no index, and the
@@ -115,7 +115,7 @@ The [extraction step](#extract-bounds) compares this index with the optimizer's 
 
 A value, shown in the signal pane.
 
-The same two delays also give \(d = c\,\Delta t/(n_g - 1)\). The absorption comes from two
+The same two delays also give \(d = c\,\Delta t/(n_g - n_0)\). The absorption comes from two
 parts, given at the main pulse's spectral peak \(f_p\) (rounded to 0.1 THz).
 
 The echo analysis fits the reference to the sample's main pulse with a Gaussian broadening of
@@ -124,7 +124,7 @@ variance \(v\) (see the [signal step](steps.md#signal)). On the field that is a 
 \(\alpha(f) = 4\pi^2 f^2 v / d\) in power.
 
 The first echo has made one extra round trip and two internal reflections, each with the field
-reflection coefficient \(r = (n-1)/(n+1)\), using the echo index for \(n\). It is compared
+reflection coefficient \(r = (n-n_0)/(n+n_0)\), using the echo index for \(n\). It is compared
 with the main pulse broadened by the extra path, variance \(2v\). What it lost beyond \(r^2\)
 and that broadening is absorption flat in frequency:
 

@@ -44,6 +44,11 @@ H_\text{meas}(\omega) = \frac{S_\text{sam}(\omega)}{S_\text{ref}(\omega)} .
 \]
 
 The model writes the same ratio for a sample of thickness \(d\) in an ambient of index \(n_0\).
+phoeniks takes \(n_0 = 1.00027\), the index of dry air at 18 °C and 1013.25 hPa
+[^thayer1974]. Dry air is nonpolar, so its index is the same at radio, THz and optical
+frequencies. Nitrogen at laboratory conditions lies within \(1\cdot10^{-5}\) of it
+[^essenfroome1951] [^bradleygebbie1971]. In Python, `AmbientConfig` sets another value, for
+example 1 for vacuum. Every formula below uses the same \(n_0\).
 At an interface from medium \(a\) to medium \(b\) the field is transmitted and reflected with the
 Fresnel coefficients at normal incidence,
 
@@ -95,7 +100,7 @@ These oscillations are what every thickness method described below measures, and
 things limit them:
 
 - **The index** sets the strength of an echo. Each one is weaker than the one before by
-  \(r_{10}^2 = \left((n-1)/(n+1)\right)^2\) in field, so a low index gives weak fringes at any
+  \(r_{10}^2 = \left((n-n_0)/(n+n_0)\right)^2\) in field, so a low index gives weak fringes at any
   thickness.
 - **Absorption** over the round trip \(2d\) damps each echo further. A thick, absorbing sample
   loses its echoes entirely.
@@ -142,7 +147,7 @@ coefficient from the amplitude with the Fresnel losses of both faces as in Witha
 al. (Eq. 9 [^withayachumnankul2005]):
 
 \[
-n \approx 1 - \frac{c}{\omega d}\,\varphi(\omega), \qquad
+n \approx n_0 - \frac{c}{\omega d}\,\varphi(\omega), \qquad
 k \approx \frac{c}{\omega d}\,
 \ln\!\left( \frac{4 n_0 n}{|H|\,(n_0 + n)^2} \right),
 \]
@@ -150,7 +155,7 @@ k \approx \frac{c}{\omega d}\,
 with \(\varphi\) the unwrapped phase of \(H_\text{meas}\). Every frequency starts from this
 approximation, so no frequency depends on another. The approximation leaves out only the echoes,
 which add a ripple at the Fabry-Pérot period of size about \(r^2\,c/(\omega d)\) in \(n\), with
-\(r = (n-1)/(n+1)\) the amplitude reflection coefficient of a face. That is about 0.003 for a
+\(r = (n-n_0)/(n+n_0)\) the amplitude reflection coefficient of a face. That is about 0.003 for a
 1.5 mm polymer and 0.05 for 0.5 mm sapphire at 0.5 THz, well inside the region from which the
 solver reaches the root. Only for a thin sample of high index does the ripple grow to the size
 of \(n\) itself.
@@ -280,21 +285,21 @@ ambiguity and its consequences in detail [^kruger2011].
 The phase of \(H\) is dominated by the single-pass delay,
 
 \[
-\varphi(\omega) \approx -(n - 1)\frac{\omega d}{c} ,
+\varphi(\omega) \approx -(n - n_0)\frac{\omega d}{c} ,
 \]
 
-so the phase fixes the product \((n - 1)\,d\) much better than either factor. A thickness that is
+so the phase fixes the product \((n - n_0)\,d\) much better than either factor. A thickness that is
 off by \(\delta d\) is compensated by an index off by
 
 \[
-\delta n \approx -(n - 1)\,\frac{\delta d}{d},
+\delta n \approx -(n - n_0)\,\frac{\delta d}{d},
 \]
 
 and the fit at every frequency still looks good.
 
 The time trace holds two independent observables:
 
-- the delay of the main pulse against the reference, \(\Delta t = (n_g - 1)\, d / c\),
+- the delay of the main pulse against the reference, \(\Delta t = (n_g - n_0)\, d / c\),
 - the round trip of an echo, \(\tau = 2\, n_g d / c\).
 
 They are linearly independent in \(n_g\) and \(d\), so together they fix both. In the spectrum the
@@ -353,21 +358,21 @@ filter, a Fourier transform over frequency turns that oscillation into a peak at
 The position of that peak gives the optical thickness \(n_g d\) (Scheller [^scheller2014], Sanjuan
 et al. [^sanjuan2014]). The
 peak is searched only where the bounds on the index allow it. The pulse delay
-\(\Delta t = (n_g - 1) d / c\) between reference and sample, measured by cross-correlation, gives
+\(\Delta t = (n_g - n_0) d / c\) between reference and sample, measured by cross-correlation, gives
 the window
 
 \[
-\frac{2 n_\max \Delta t}{n_\max - 1} \le \tau_\text{FP} \le \frac{2 n_\min \Delta t}{n_\min - 1} .
+\frac{2 n_\max \Delta t}{n_\max - n_0} \le \tau_\text{FP} \le \frac{2 n_\min \Delta t}{n_\min - n_0} .
 \]
 
 A peak is accepted only if it stands clearly above every competing peak in that window and
 away from its edges. The thickness then follows in closed form from the peak and the delay,
 
 \[
-d = \frac{c\,\tau_\text{FP}}{2} - c\,\Delta t ,
+d = \frac{1}{n_0}\left(\frac{c\,\tau_\text{FP}}{2} - c\,\Delta t\right) ,
 \]
 
-because \(c\tau_\text{FP}/2 = n_g d\) and \(c\Delta t = (n_g - 1) d\). Both observables are group
+because \(c\tau_\text{FP}/2 = n_g d\) and \(c\Delta t = (n_g - n_0) d\). Both observables are group
 quantities, so the group index cancels exactly and no index has to be assumed. That the main
 pulse delay and the echo delay are independent in index and thickness was stated by Scheller and
 Koch [^schellerkoch2009], who resolved them with a seeded fit of the time-domain waveform, and the subtraction of the two delays to get the thickness independently
@@ -450,7 +455,7 @@ the right thickness minimizes it. \(n_\text{guess}\) only places this window, an
 provides it without any literature value:
 
 \[
-n_\text{guess} = 1 + \frac{c\,\Delta t}{d_\text{seed}} .
+n_\text{guess} = n_0 + \frac{c\,\Delta t}{d_\text{seed}} .
 \]
 
 This is a group index, which is the right one: the residual oscillation repeats with the fringe
@@ -512,6 +517,9 @@ misreading of the high-frequency absorption of a thick or strongly absorbing sam
 
 ## References { #references }
 
+[^thayer1974]: G. D. Thayer, "An improved equation for the radio refractive index of air", *Radio Sci.* **9**(10), 803-807 (1974). [doi:10.1029/RS009i010p00803](https://doi.org/10.1029/RS009i010p00803)
+[^essenfroome1951]: L. Essen, K. D. Froome, "The refractive indices and dielectric constants of air and its principal constituents at 24,000 Mc/s", *Proc. Phys. Soc. B* **64**(10), 862-875 (1951). [doi:10.1088/0370-1301/64/10/303](https://doi.org/10.1088/0370-1301/64/10/303)
+[^bradleygebbie1971]: C. C. Bradley, H. A. Gebbie, "Refractive index of nitrogen, water vapor, and their mixtures at submillimeter wavelengths", *Appl. Opt.* **10**(4), 755-758 (1971). [doi:10.1364/AO.10.000755](https://doi.org/10.1364/AO.10.000755)
 [^duvillaret1996]: L. Duvillaret, F. Garet, J.-L. Coutaz, "A reliable method for extraction of material parameters in terahertz time-domain spectroscopy", *IEEE J. Sel. Top. Quantum Electron.* **2**(3), 739-746 (1996). [doi:10.1109/2944.571775](https://doi.org/10.1109/2944.571775)
 [^withayachumnankul2005]: W. Withayachumnankul, B. Ferguson, T. Rainsford, S. P. Mickan, D. Abbott, "Material parameter extraction for terahertz time-domain spectroscopy using fixed-point iteration", *Proc. SPIE* **5840**, 221 (2005). [doi:10.1117/12.612946](https://doi.org/10.1117/12.612946)
 [^levenberg1944]: K. Levenberg, "A method for the solution of certain non-linear problems in least squares", *Q. Appl. Math.* **2**(2), 164-168 (1944). [doi:10.1090/qam/10666](https://doi.org/10.1090/qam/10666)

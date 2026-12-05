@@ -100,7 +100,8 @@ class SignalRequest(BaseModel):
     entered_mm: float | None = Field(default=None, gt=0)
     spectrum_mm: float | None = Field(default=None, gt=0)
     compute_spectrum: bool = True
-    # An echo arrives 2 n delay / (n - 1) after the main pulse, so both indices stay above 1
+    # An echo arrives 2 n delay / (n - n_ambient) after the main pulse, so both indices stay
+    # above air's
     echo_n_min: float = Field(default=1.3, gt=1)
     echo_n_max: float = Field(default=8.0, gt=1)
     max_echoes: int = Field(default=5, ge=1)

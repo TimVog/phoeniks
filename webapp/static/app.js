@@ -1652,13 +1652,13 @@ function drawPulse() {
   const [lo, hi] = p.extent_ps;
   const shade = (yref) => ({ type: "rect", xref: "x", yref, x0: lo, x1: hi, y0: 0, y1: 1,
                              fillcolor: tint(c.accent, 0.12), line: { width: 0 }, layer: "below" });
-  // Where the first echo can arrive, 2 n delay / (n - 1) after the peak, from n_max (earliest)
+  // Where the first echo can arrive, 2 n delay / (n - n_ambient) after the peak, from n_max (earliest)
   // to n_min (latest). Read from the fields, so it follows them while typing.
   const shapes = [shade("y domain"), shade("y2 domain")];
   const nLo = Number($("echo_n_min").value);
   const nHi = Number($("echo_n_max").value);
-  if (p.delay_ps > 0 && nLo > 1 && nHi > nLo) {
-    const at = (n) => 2 * n * p.delay_ps / (n - 1);
+  if (p.delay_ps > 0 && nLo > p.n_ambient && nHi > nLo) {
+    const at = (n) => 2 * n * p.delay_ps / (n - p.n_ambient);
     for (const yref of ["y domain", "y2 domain"]) {
       shapes.push({ type: "rect", xref: "x", yref, x0: at(nHi), x1: at(nLo), y0: 0, y1: 1,
                     fillcolor: tint(c.muted, 0.06), layer: "below",
