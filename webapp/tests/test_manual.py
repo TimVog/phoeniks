@@ -127,7 +127,7 @@ def test_a_second_question_mark_brings_the_open_manual_to_the_front(monkeypatch)
 
 def test_a_manual_opened_later_gets_the_title_bar_in_force(monkeypatch):
     """The title bar follows the page's theme, also on a manual window opened after the switch,
-    and colours reach Windows as COLORREF, 0x00bbggrr."""
+    and colors reach Windows as COLORREF, 0x00bbggrr."""
     import sys
     import types
 
@@ -170,7 +170,7 @@ def test_the_manual_wears_the_app_colours_where_material_sees_them():
             "material sets its variables on body, a :root value is shadowed"
     mine = set(re.findall(r"#[0-9a-fA-F]{6}", sheet))
     assert mine and not mine - set(re.findall(r"#[0-9a-fA-F]{6}", style)), \
-        f"colours the app does not use: {sorted(mine - set(re.findall(r'#[0-9a-fA-F]{6}', style)))}"
+        f"colors the app does not use: {sorted(mine - set(re.findall(r'#[0-9a-fA-F]{6}', style)))}"
 
 
 def test_the_manual_builds(tmp_path):

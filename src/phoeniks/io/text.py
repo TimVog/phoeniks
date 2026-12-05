@@ -43,7 +43,7 @@ from .time_axis import ordered
 # Seconds per unit. THz traces are recorded in fs to ns; anything else is a mistake.
 TIME_UNITS = {"fs": 1e-15, "ps": 1e-12, "ns": 1e-9, "s": 1.0}
 
-# Metres per unit, for a length stated in a header such as "thickness = 1.518 mm". The micro
+# Meters per unit, for a length stated in a header such as "thickness = 1.518 mm". The micro
 # sign (U+00B5) and the Greek mu (U+03BC) look alike and are both typed, "um" is the ASCII form.
 LENGTH_UNITS = {"m": 1.0, "cm": 1e-2, "mm": 1e-3,
                 "um": 1e-6, "\u00b5m": 1e-6, "\u03bcm": 1e-6}
@@ -159,7 +159,7 @@ def loads(text: str, name: str = "text") -> TraceFile:
 
 
 def length(text: str) -> float:
-    """A length written as a number and a unit, such as "1.518 mm", in metres.
+    """A length written as a number and a unit, such as "1.518 mm", in meters.
 
     The unit is required and never guessed. Units are those of LENGTH_UNITS.
     """

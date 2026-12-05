@@ -33,8 +33,8 @@ const sandbox = {
     },
     Plots: { resize: function (target) { resized.push(target.id); } },
   },
-  // The plots read their colours from the stylesheet, so the stub answers with the
-  // names rather than values: what matters is that a colour comes from the theme and
+  // The plots read their colors from the stylesheet, so the stub answers with the
+  // names rather than values: what matters is that a color comes from the theme and
   // not from a literal buried in the drawing code.
   ResizeObserver: function (callback) {
     this.callback = callback;
@@ -136,7 +136,7 @@ check(drawn[drawn.length - 1].traces.length === 2,
 check(drawn[drawn.length - 1].layout.shapes.length === 0,
       "preprocessing must draw no overlay, the echo search and the window come later");
 
-// A tint has to be a colour Plotly can draw: rgba, never a CSS color-mix(), which it draws as
+// A tint has to be a color Plotly can draw: rgba, never a CSS color-mix(), which it draws as
 // nothing at all, invisible shading and an empty legend marker.
 check(api.tint("#2f6b46", 0.14) === "rgba(47, 107, 70, 0.14)", "tint must give rgba");
 check(api.tint("#abc", 0.5) === "rgba(170, 187, 204, 0.5)", "tint must read short hex");
@@ -253,16 +253,16 @@ check(moved.layout.uirevision !== undefined && moved.layout.uirevision === echoC
 check(named(moved, "suggested window"),
       "an overridden window has to keep the suggestion drawn beside it");
 
-// Every colour has to come from the stylesheet, so the plots follow the desktop's
+// Every color has to come from the stylesheet, so the plots follow the desktop's
 // theme like the rest of the program. A literal here is a plot that stays light
 // inside a dark window.
 const painted = JSON.stringify([timeLayout, echoCall.traces, moved.traces]);
 const literals = painted.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
 check(literals.length === 0,
-      "hard-coded colours in the drawing: " + JSON.stringify(literals.slice(0, 5)));
+      "hard-coded colors in the drawing: " + JSON.stringify(literals.slice(0, 5)));
 check(painted.indexOf("var--ink") >= 0 && painted.indexOf("var--accent") >= 0,
-      "the drawing does not read its colours from the stylesheet");
-// Plotly outlines the hover spike line in plot and paper colour combined, and two transparent
+      "the drawing does not read its colors from the stylesheet");
+// Plotly outlines the hover spike line in plot and paper color combined, and two transparent
 // ones combine onto white, so the plot area has to carry the page's own ground.
 check(echoCall.layout.plot_bgcolor === "var--bg", "the plot area must carry the page's ground");
 check(echoCall.config && echoCall.config.modeBarButtonsToRemove.indexOf("toImage") >= 0,
@@ -388,7 +388,7 @@ check(sandbox.document.documentElement.dataset.theme === "light",
 check(api.darkIsShowing() === false, "the override has to win over the desktop");
 check(pill.attributes["aria-checked"] === "false", "the pill did not follow the switch");
 check(drawn.length === beforeToggle + 2,
-      "both plots have to be redrawn: they took their colours when they were drawn and a "
+      "both plots have to be redrawn: they took their colors when they were drawn and a "
       + "changed variable does not reach a drawing that already exists");
 
 api.toggleTheme();

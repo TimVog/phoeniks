@@ -308,7 +308,7 @@ def test_the_echo_timing_seeds_the_tree():
     """The echo analysis's thickness is a seed of its own, and the index qs_scheller is
     started with is taken at it: on COC 1 + c dt / d gives back the echo-derived index."""
     out = main.thickness(main.SignalRequest(**measurement("coc"), thickness_source="echo"))
-    # Echo timed by its template, within a few micrometres of the 1517.7 the thickness
+    # Echo timed by its template, within a few micrometers of the 1517.7 the thickness
     # algorithms agree on
     assert out["echo_um"] == pytest.approx(1519, abs=5)
     assert out["pulse_index"] == pytest.approx(1.529, abs=0.005)
@@ -328,7 +328,7 @@ def test_optical_estimates_agreeing_against_a_caliper_is_visible():
     """The reading exists for this case, so it is worth pinning with a real one.
 
     On the bundled PE-300 trace the two optical estimates agree with each other to
-    well under a micrometre and sit 3.5 % from the typed caliper value. Which one is
+    well under a micrometer and sit 3.5 % from the typed caliper value. Which one is
     right is not a threshold's business, but that they disagree is worth saying.
     """
     out = main.thickness(main.SignalRequest(**measurement("pe300"), thickness_mm=3.066))
@@ -651,9 +651,9 @@ def test_cancelling_terminates_the_work():
     """Cancel has to stop CPU-bound work, which means terminating its process."""
     request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
     job_id = main.submit_job(request)["id"]
-    cancelled = main.cancel_job(job_id)
-    assert cancelled["status"] == "canceled"
-    assert any("canceled" in line for line in cancelled["log"])
+    canceled = main.cancel_job(job_id)
+    assert canceled["status"] == "canceled"
+    assert any("canceled" in line for line in canceled["log"])
 
     # Cancelling one job must not stop the next from running.
     assert wait_for_job(main.submit_job(request)["id"])["status"] == "done"
@@ -1331,7 +1331,7 @@ def test_every_class_the_program_uses_is_styled():
     Lifting a stylesheet and pruning the parts belonging to the program it came from
     is exactly the operation that drops a rule something still depends on. Nothing
     errors: the form row loses its columns, the radios take the sizing meant for text
-    fields, the reading states lose their colours. Only looking at it finds them, and
+    fields, the reading states lose their colors. Only looking at it finds them, and
     only if you look at the right screen.
     """
     markup = set()
@@ -1395,7 +1395,7 @@ def test_the_two_dark_palettes_agree():
 
     Plain CSS cannot share declarations between a media query and an attribute rule,
     so the dark palette appears once for "the desktop is dark" and once for "the
-    person asked for dark". Change a colour in one and the program becomes two
+    person asked for dark". Change a color in one and the program becomes two
     slightly different dark themes depending on how you arrived at it, which is not
     something anyone would think to go looking for.
     """
@@ -1414,7 +1414,7 @@ def test_the_two_dark_palettes_agree():
 def test_a_page_overridden_to_light_still_tells_the_browser_so():
     """The mirror case: a machine set to dark, showing a page switched to light.
 
-    No colour changes, so it is easy to conclude there is nothing to declare. The
+    No color changes, so it is easy to conclude there is nothing to declare. The
     browser paints the scrollbar and the form controls from `color-scheme`, and left
     at the value that follows the desktop it dresses a light page in dark furniture.
     """
@@ -1451,7 +1451,7 @@ def test_the_moon_is_shown_only_while_it_has_something_to_offer():
         "a ::after with no content generates no box, so there is nothing to position"
     assert "box-shadow: inset" in moon, \
         "the crescent is drawn entirely by the offset inset shadow, so without it the " \
-        "circle is invisible and the shape is gone rather than merely uncoloured"
+        "circle is invisible and the shape is gone rather than merely uncolored"
 
     inside = _px(track, "width") - 2 * _px(track, "border")   # the padding box
     travel = int(re.search(r"translateX\((\d+)px\)", checked).group(1))

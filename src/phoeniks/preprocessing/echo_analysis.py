@@ -77,7 +77,7 @@ def _absorption_at_peak(sam, main_pulse_mask, dt, variance, echo_amplitude, n, d
 
     The fit models the sample's effect on the pulse over one pass d as a Gaussian in frequency,
     exp(-2 pi^2 f^2 v) on the field, which is an absorption growing as f^2:
-    alpha(f) = 4 pi^2 f^2 v / d in power. The echo has travelled 2d further, so it is compared
+    alpha(f) = 4 pi^2 f^2 v / d in power. The echo has traveled 2d further, so it is compared
     with the main pulse broadened by 2v: what it lost beyond r^2 and that broadening is a part
     flat in frequency. Without broadening this is the plain ratio of echo to main pulse.
 
@@ -195,7 +195,7 @@ def _template_match(residual, template):
 
 
 def _refine_peak(values, index):
-    """Sub-sample position of a local maximum from the parabola through it and its neighbours,
+    """Sub-sample position of a local maximum from the parabola through it and its neighbors,
     as a fractional index."""
     if 0 < index < len(values) - 1:
         y0, y1, y2 = values[index - 1], values[index], values[index + 1]

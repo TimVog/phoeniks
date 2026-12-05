@@ -86,11 +86,11 @@ class Reading:
     kind: str = "check"
 
 
-def length(metres: float) -> str:
+def length(meters: float) -> str:
     """A thickness as a person reads it: mm, or um below 1 mm, to 1 um. Files keep repr."""
-    if metres < 1e-3:
-        return f"{metres * 1e6:.0f} µm"
-    return f"{metres * 1e3:.3f} mm"
+    if meters < 1e-3:
+        return f"{meters * 1e6:.0f} µm"
+    return f"{meters * 1e3:.3f} mm"
 
 
 def _pct(x: float) -> str:
@@ -550,7 +550,7 @@ def thickness_readings(estimates: dict[str, float | None], live_m: float | None,
                        spectrum_asked: bool = True) -> list[Reading]:
     """Readings about the thickness in force and the other estimates of it.
 
-    `estimates` maps a source name to metres, or to None where that source had
+    `estimates` maps a source name to meters, or to None where that source had
     nothing to say. The spectrum is read only when it was asked: a method nobody ran
     has no reading.
     """

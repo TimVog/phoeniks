@@ -107,7 +107,7 @@ def test_bounds_that_exclude_the_index_show_as_a_bound_and_never_as_another_bran
 
 def _slab_traces(seed, f0=3.0e12, bw=0.9e12, n=1.5, k=0.002, d=1.0e-3, dt=20e-15, T=120e-12,
                  noise=2e-4):
-    """A synthetic slab with two echoes behind a Gaussian pulse centred at f0, and white noise."""
+    """A synthetic slab with two echoes behind a Gaussian pulse centered at f0, and white noise."""
     from scipy.constants import c
     rng = np.random.default_rng(seed)
     t = np.arange(0, T, dt) - 20e-12
@@ -127,7 +127,7 @@ def _slab_traces(seed, f0=3.0e12, bw=0.9e12, n=1.5, k=0.002, d=1.0e-3, dt=20e-15
 
 @pytest.mark.parametrize("seed", range(8))
 def test_the_phase_branch_is_chosen_where_the_measurement_has_signal(seed):
-    """A pulse centred at 3 THz holds nothing between 0.3 and 1 THz, where the branch used to be
+    """A pulse centered at 3 THz holds nothing between 0.3 and 1 THz, where the branch used to be
     chosen whatever the band. Chosen in the band in use, n = 1.5 is found for every noise."""
     ref, sam = _slab_traces(seed)
     result = phoeniks.extract(reference=ref, sample=sam, thickness=1.0e-3,
@@ -210,7 +210,6 @@ def test_an_automatic_thickness_that_finds_none_says_so():
     data = phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=_cfg())
     found = extract_thickness(data, method="auto", min_thickness=3.0e-3, max_thickness=4.0e-3)
     assert np.isnan(found.thickness.value)
-
 
 
 def test_the_result_file_names_the_echoes_in_the_model(tmp_path):

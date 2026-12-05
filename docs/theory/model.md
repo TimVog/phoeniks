@@ -446,7 +446,7 @@ shows up as a peak near
 \]
 
 The amplitude of that peak, read within \(\pm 10\,\%\) of \(\tau_\text{FP}\), is the cost, and
-the right thickness minimises it. \(n_\text{guess}\) only places this window, and the pulse delay
+the right thickness minimizes it. \(n_\text{guess}\) only places this window, and the pulse delay
 provides it without any literature value:
 
 \[

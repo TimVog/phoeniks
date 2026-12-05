@@ -212,12 +212,12 @@ def test_file_that_is_not_utf8_is_refused_by_name(tmp_path):
         read(path)
 
 
-@pytest.mark.parametrize("text, metres", [("1.518e-3 m", 1.518e-3), ("0.1518 cm", 1.518e-3),
+@pytest.mark.parametrize("text, meters", [("1.518e-3 m", 1.518e-3), ("0.1518 cm", 1.518e-3),
                                           ("1.518 mm", 1.518e-3), ("1518 um", 1.518e-3),
                                           ("1518 \u00b5m", 1.518e-3), ("1518 \u03bcm", 1.518e-3),
                                           (" 1518   um ", 1.518e-3)])
-def test_a_length_reads_in_metres(text, metres):
-    assert length(text) == pytest.approx(metres, rel=1e-15)
+def test_a_length_reads_in_metres(text, meters):
+    assert length(text) == pytest.approx(meters, rel=1e-15)
 
 
 @pytest.mark.parametrize("text", ["1.518", "1.518 in", "mm 1.518", "nan mm", "NaN mm", "1,518 mm"])

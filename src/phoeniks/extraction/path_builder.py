@@ -138,7 +138,7 @@ class PathBuilder:
         A layer marked "solve" has no index yet, so the two pruning tests get different
         stand-ins for it, because they are not the same kind of test.
 
-        The amplitude cutoff is approximation control: dropping a weak path is a modelling
+        The amplitude cutoff is approximation control: dropping a weak path is a modeling
         choice, and keeping one too many only costs time. So it takes the top of n_bounds,
         since reflection grows with index contrast and the strongest echoes come from the
         highest plausible index. k=0 serves the same purpose, absorption only ever weakens

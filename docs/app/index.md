@@ -55,7 +55,7 @@ one of four states:
 | <span class="mark-ok">●</span> green | ok | The quantity is inside the range the check accepts. |
 | <span class="mark-warn">▲</span> amber | warn | Worth a look before you trust the result. |
 | <span class="mark-bad">■</span> red | bad | The result is likely wrong in a way this check can see. |
-| <span class="mark-none">–</span> grey | no verdict | Nothing to judge, for example no resolved echo to measure. |
+| <span class="mark-none">–</span> gray | no verdict | Nothing to judge, for example no resolved echo to measure. |
 
 The mark and the color both show the state.
 

@@ -240,7 +240,7 @@ def _optimize_nk_loop(
     error_func = ERROR_FUNCTIONS[config.error_function]
 
     # Guard: gauss-newton needs BOTH an analytic-gradient error function and the dH/dn callable.
-    # Without them the loop would fall through to _run_inner_optimizer, which does not recognise
+    # Without them the loop would fall through to _run_inner_optimizer, which does not recognize
     # "gauss-newton" and raises a misleading "Unknown optimizer" error. Fail clearly and early here.
     if config.optimizer == "gauss-newton" and not (
             transfer_function_dn is not None and config.error_function in ERROR_GRADIENTS):

@@ -513,7 +513,7 @@ def qs_scheller(data: THzData,
     data: THzData
         Data with windowed field populated (needs FFT results and freq_range).
     d_guess: float
-        Initial thickness guess in (m); also the centre of the COBYLA search interval.
+        Initial thickness guess in (m); also the center of the COBYLA search interval.
     n_guess: float
         Refractive index that places the quasi-space search window around the expected FP
         delay 2 * n_guess * d / c. The window is +-10 % wide, so any value good to a few

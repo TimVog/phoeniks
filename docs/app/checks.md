@@ -72,7 +72,7 @@ main pulse range, or lower \(n_\text{max}\) when the material's index is known t
 ### Echoes found { #echo-count }
 
 How many of the [echoes searched](steps.md#signal) were found above the noise. Finding
-none carries no verdict (a grey mark): thick or strongly absorbing samples and measurements with
+none carries no verdict (a gray mark): thick or strongly absorbing samples and measurements with
 a low dynamic range can have echoes too weak to find, and the analysis then continues without
 them. Without an echo there is nothing to time, and the window has no echo to place. Widen the
 index range, \(n_\text{min}\) and \(n_\text{max}\), if you expect echoes the search window misses.
@@ -82,7 +82,7 @@ index range, \(n_\text{min}\) and \(n_\text{max}\), if you expect echoes the sea
 Shown instead of the echo count when the sample is too thin for its echoes to separate from
 the main pulse. The analysis detects that echoes are present but cannot place them in time,
 and assumes the number of echoes searched. A thin sample is fine to measure, so this
-reading carries no verdict (a grey mark). Everything that depends on echo timing, the
+reading carries no verdict (a gray mark). Everything that depends on echo timing, the
 [echo index](#echo-index) and the window suggestion, is weaker on such a sample, and the absorption tends to come out high ([absorption on an unresolved-echo
 sample](#alpha-thin)).
 
@@ -246,7 +246,7 @@ check the thickness, because a thickness that is far off pushes \(n\) towards a 
 
 Shown when the echo analysis found echoes it could not separate from the main pulse, which
 marks a thin sample. A thin sample is perfectly fine to measure, so this reading carries no
-verdict (a grey mark) and names no field.
+verdict (a gray mark) and names no field.
 
 The absorption comes from the amplitude of the transfer function. An amplitude error
 \(\delta\) that the model does not contain, from scattering, a wedge, the beam displaced by the

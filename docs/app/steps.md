@@ -92,7 +92,7 @@ faster. Data sampled more coarsely stays as measured.
 !!! info "Where to set the noise"
 
     Any \(f_\text{n}\) between the end of the signal and the highest frequency the traces hold
-    works, and the default halfway up suits most measurements. In the plot, the grey band from
+    works, and the default halfway up suits most measurements. In the plot, the gray band from
     \(f_\text{n}\) upward should show only the flat noise floor. An \(f_\text{n}\) below the end
     of the signal lets signal into the noise band, so the noise level comes out too high and the
     usable band too narrow.

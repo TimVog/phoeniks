@@ -327,7 +327,7 @@ def _dorney_gradient_descent(omega: np.ndarray,
     def errors(i, n, k):
         """Log-magnitude and phase error at the frequencies i. The phase is wrapped into
         [-pi, pi] at each frequency (Duvillaret's phase residual), so the error at one
-        frequency does not depend on its neighbours, where with strong echoes model phases
+        frequency does not depend on its neighbors, where with strong echoes model phases
         can differ by more than pi."""
         H_model = H_model_func(omega[i], n, k)
         magnitude = np.log(H_meas_abs[i]) - np.log(np.abs(H_model))

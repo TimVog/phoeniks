@@ -48,7 +48,7 @@ class Bridge:
 
         A second window, so it is read beside the form it explains. webview.windows says
         whether the reader closed it, then a new one opens. A window still open comes to the
-        front, out of the Dock when minimised, so a "?" never answers behind the app. Text
+        front, out of the Dock when minimized, so a "?" never answers behind the app. Text
         can be selected, a reader follows a line with the cursor and copies terms.
         background is the page's ground as
         #rrggbb, so a dark desktop sees no white flash, and dropped when it cannot be read: a

@@ -26,7 +26,7 @@ A rail of steps in the order the work is done, not a form with a submit button.
    than becoming a second place the thickness lives, and the field says where its
    number came from. The reading puts every available estimate side by side: typed,
    from echo timing, and from the spectrum. On the bundled PE-300 trace the two
-   optical estimates agree with each other to well under a micrometre and sit 3.5 %
+   optical estimates agree with each other to well under a micrometer and sit 3.5 %
    away from the caliper value, which is the kind of thing worth seeing rather than
    averaging away. Which one is right is not a threshold's business.
 4. **Extraction.** Extract n and alpha at the thickness in force. Costs about a
@@ -101,7 +101,7 @@ machine, not something the bundle can carry.
 The extraction runs in a warm child process, not in the request and not in a thread.
 
 A thread cannot be stopped from outside, and this work is a tight numerical loop, so
-cancelling has to mean terminating a process. The process is long-lived because a
+canceling has to mean terminating a process. The process is long-lived because a
 freshly spawned interpreter has to import numpy, scipy and sympy before it can do
 anything, which costs more than the extraction it was started for. It is warmed when
 the server starts, so the import happens while the user is still choosing a file.

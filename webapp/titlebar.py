@@ -9,7 +9,7 @@ macOS: the application's appearance, Aqua or Dark Aqua, or none to follow the de
 It reaches every window the program opens, the manual and the file dialogs included.
 
 Windows: DwmSetWindowAttribute on every top-level window of this process. Dark mode
-needs Windows 10 20H1 or later, the caption colour Windows 11, and an older system
+needs Windows 10 20H1 or later, the caption color Windows 11, and an older system
 keeps its light frame without complaint.
 
 Anything that fails here leaves the frame as it was. A light title bar is not worth an
@@ -35,7 +35,7 @@ def apply(chosen: str, dark: bool, caption: str | None = None, text: str | None 
 
     chosen is the page's choice, "light", "dark" or "auto" while it follows the desktop,
     and dark whether dark is what shows. caption and text are the header's ground and ink
-    as #rrggbb, used where the system can colour the bar itself.
+    as #rrggbb, used where the system can color the bar itself.
     """
     try:
         if sys.platform == "darwin":
@@ -56,7 +56,7 @@ def colorref(value: str | None) -> int | None:
 
 def _apply_macos(chosen: str) -> None:
     # AppKit only on its main thread, and the bridge calls in on a thread of its own.
-    # "auto" hands the choice back to the desktop, so the page's colour scheme query
+    # "auto" hands the choice back to the desktop, so the page's color scheme query
     # keeps following it.
     from AppKit import NSAppearance, NSApplication
     from PyObjCTools import AppHelper

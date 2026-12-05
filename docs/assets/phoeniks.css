@@ -1,5 +1,5 @@
-/* The manual wears the app's colours, the tokens of webapp/static/style.css under material's
-   variable names, since it opens beside the app and a different grey reads as a different
+/* The manual wears the app's colors, the tokens of webapp/static/style.css under material's
+   variable names, since it opens beside the app and a different gray reads as a different
    program. Both blocks are scoped to material's scheme attribute: material sets these variables
    on body, where a value on :root would be shadowed. */
 
@@ -54,7 +54,7 @@
   color: var(--md-default-fg-color--light);
 }
 
-/* The check marks in the app's colours */
+/* The check marks in the app's colors */
 .mark-ok { color: var(--phoeniks-good); }
 .mark-warn { color: var(--phoeniks-warn); }
 .mark-bad { color: var(--phoeniks-bad); }
@@ -66,7 +66,7 @@ body,
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-/* An SVG equation takes the colour of the text around it, so it follows the theme. Wide
+/* An SVG equation takes the color of the text around it, so it follows the theme. Wide
    displayed math scrolls on its own instead of widening the page. */
 .md-typeset mjx-container svg {
   color: currentColor;

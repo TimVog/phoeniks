@@ -42,7 +42,7 @@ def _set_thickness(data: THzData, thickness: float | str | None, cfg: Extraction
     # Any real number, NumPy's included. A bool is an int to Python and no thickness.
     if isinstance(thickness, Real) and not isinstance(thickness, (bool, np.bool_)):
         if not np.isfinite(thickness) or thickness <= 0:
-            raise ValueError(f"thickness must be a positive length in metres, got {thickness!r}.")
+            raise ValueError(f"thickness must be a positive length in meters, got {thickness!r}.")
         return replace(data, thickness=ThicknessResult(value=float(thickness), method="provided by user"))
     elif isinstance(thickness, str) and thickness == "auto":
         # The index range of the echo search bounds the search, as in the GUI
@@ -58,7 +58,7 @@ def _set_thickness(data: THzData, thickness: float | str | None, cfg: Extraction
                              f"{cfg.thickness.method}{why}. Give the thickness in meters.")
         return found
     else:
-        raise ValueError(f"thickness must be a positive length in metres or 'auto', "
+        raise ValueError(f"thickness must be a positive length in meters or 'auto', "
                          f"got {thickness!r}.")
 
 def _to_opt_config(cfg: ExtractionConfig) -> OptimizationConfig:

@@ -11,7 +11,7 @@
 /* global Plotly */
 
 const $ = (id) => document.getElementById(id);
-// The glyph is the state and the colour reinforces it, so the column can be scanned
+// The glyph is the state and the color reinforces it, so the column can be scanned
 // without relying on either alone. One vocabulary for the idea, because two is how
 // they drift: these names are the stylesheet's, not new ones.
 const MARKS = { ok: "●", warn: "▲", bad: "■", unknown: "–" };
@@ -132,7 +132,7 @@ const CONFIG = { displaylogo: false, responsive: true, scrollZoom: false,
 
 /* The plots follow the operating system's theme, like the rest of the program.
  *
- * Read from the stylesheet rather than restated here, so a colour has one home and
+ * Read from the stylesheet rather than restated here, so a color has one home and
  * the traces cannot drift away from the shell around them. A plot that stays white
  * inside a dark window is the one thing on screen that did not get the message. */
 function theme() {
@@ -164,11 +164,11 @@ function base(colors, revision) {
     font: { family: "system-ui, sans-serif", size: 12, color: colors.ink },
     // The paper transparent, so the pane behind it decides. The plot area the page's own
     // ground, not transparent: Plotly outlines the hover spike line in the plot and paper
-    // colours combined, and two transparent ones combine onto white, a white border round
+    // colors combined, and two transparent ones combine onto white, a white border round
     // the dashed line in a dark window.
     paper_bgcolor: "rgba(0,0,0,0)",
     plot_bgcolor: colors.bg,
-    // Furniture Plotly draws for itself. Both of these take their colour from the
+    // Furniture Plotly draws for itself. Both of these take their color from the
     // paper when they are not told one, and the paper here is transparent, so both
     // fall back to assuming white. The hover label is the one that bites: it is
     // drawn only when someone hovers, so it is the last place anyone looks, and in
@@ -198,8 +198,8 @@ function band(x0, x1, color, name, yref = "paper") {
            line: { width: 0 }, layer: "below", editable: false, name, showlegend: Boolean(name) };
 }
 
-// The overlay tints have to work on either ground, so they are the theme's own colours
-// at low alpha rather than fixed greys that only read on white. As rgba, because Plotly
+// The overlay tints have to work on either ground, so they are the theme's own colors
+// at low alpha rather than fixed grays that only read on white. As rgba, because Plotly
 // does not read CSS color-mix() and draws such a fill as nothing at all.
 function tint(color, alpha) {
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
@@ -733,7 +733,7 @@ function applyTheme() {
 }
 
 // The window's native title bar in the same theme, the header's ground and ink where the
-// system colours the bar itself. Nothing to do in a browser.
+// system colors the bar itself. Nothing to do in a browser.
 function themeTitleBar() {
   const api = window.pywebview && window.pywebview.api;
   if (!api || !api.title_bar) return;
@@ -746,7 +746,7 @@ function themeTitleBar() {
 function toggleTheme() {
   document.documentElement.dataset.theme = darkIsShowing() ? "light" : "dark";
   applyTheme();
-  // The plots took their colours from the stylesheet when they were drawn, and
+  // The plots took their colors from the stylesheet when they were drawn, and
   // changing the variables does not reach a drawing that already exists.
   redrawForTheme();
 }
@@ -840,7 +840,7 @@ function drawValues() {
 
 // Where a flagged reading sends you. The field is focused when it arrives, so the
 // focus ring is already there and a second ring on top of it reads as a smear. The
-// ring itself alternates instead and ends on the focus colour, so it is one mark
+// ring itself alternates instead and ends on the focus color, so it is one mark
 // changing rather than two competing.
 function goToField(field, state) {
   const panel = $(field) && $(field).closest("[data-panel]");
@@ -1207,7 +1207,7 @@ function drawSlot(role) {
   }
 
   // One dropdown above each column, the column's own name and unit under it, then its first
-  // values, so a column is recognised by its numbers and not only by whoever named it.
+  // values, so a column is recognized by its numbers and not only by whoever named it.
   const roles = $(`${role}-roles`);
   const names = $(`${role}-colnames`);
   const head = $(`${role}-head`);
@@ -2359,7 +2359,7 @@ function hexGround() {
   return hexColor(getComputedStyle(document.body).backgroundColor);
 }
 
-// A computed colour as #rrggbb, white when it is transparent or cannot be read
+// A computed color as #rrggbb, white when it is transparent or cannot be read
 function hexColor(value) {
   const parts = (value || "").match(/[\d.]+/g);
   if (!parts || parts.length < 3 || Number(parts[3] ?? 1) === 0) return "#ffffff";

@@ -189,7 +189,7 @@ def prepare_spectrum(data: THzData, cfg: ExtractionConfig, report=None) -> THzDa
 
 
 def estimate_thickness(data: THzData, cfg: ExtractionConfig, method: str) -> tuple[float, str, object]:
-    """Ask the data itself for a thickness. Returns (metres, method, debug) or (nan, reason,
+    """Ask the data itself for a thickness. Returns (meters, method, debug) or (nan, reason,
     debug), debug being what quasi-space looked at, or None.
 
     The library fails soft here, returning nan when the Fabry-Perot peak it needs is

@@ -50,7 +50,7 @@ def measure_pulse_width(time: np.ndarray, signal: np.ndarray) -> float:
 
     # The first sample below the threshold lies up to one step beyond the half maximum, which
     # made the width up to 2 * dt too large and dependent on the grid. Where the walk stopped
-    # below the threshold, the crossing is interpolated linearly with its inner neighbour.
+    # below the threshold, the crossing is interpolated linearly with its inner neighbor.
     left, right = float(left_idx), float(right_idx)
     if autocorr[left_idx] < threshold <= autocorr[left_idx + 1]:
         left += (threshold - autocorr[left_idx]) / (autocorr[left_idx + 1] - autocorr[left_idx])

@@ -130,7 +130,7 @@ def stop_on_signal() -> threading.Event:
 
 
 def desktop_ground() -> str:
-    """The page's own ground colour (--bg) for the desktop's light or dark appearance. macOS
+    """The page's own ground color (--bg) for the desktop's light or dark appearance. macOS
     reports Dark in AppleInterfaceStyle, also while automatic appearance has switched to it."""
     import subprocess
 

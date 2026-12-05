@@ -5,7 +5,7 @@ What crosses this boundary is data, never a figure. matplotlib stays in
 version, and both are renderers over the same dataclasses. That is what keeps the
 library free of any knowledge that this webapp exists.
 
-Nothing here decides how anything looks. Colours, axes and layout are the frontend's
+Nothing here decides how anything looks. Colors, axes and layout are the frontend's
 business, and a reader of this module should not be able to tell what the plot looks
 like.
 """

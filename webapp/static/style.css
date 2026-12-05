@@ -43,7 +43,7 @@
     --shade: rgba(0, 0, 0, 0.55);
   }
 }
-/* Pinned light on a machine set to dark. No colour changes, the values above are already
+/* Pinned light on a machine set to dark. No color changes, the values above are already
    the light ones, but the browser still has to be told or it dresses the window in dark. */
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] {
@@ -79,13 +79,13 @@ h1 { font-size: 1.05rem; font-weight: 600; margin: 0; letter-spacing: 0.02em; }
 /* The day and night switch, at the right hand end of the masthead.
  *
  * A switch with a word beside it rather than an icon on its own. An icon alone carries
- * the state in a shape and a colour and never says which way is on, and a moon by itself
+ * the state in a shape and a color and never says which way is on, and a moon by itself
  * can be read as a command to sleep rather than as the name of a setting. The word is the
  * name of the switch and does not change; `aria-checked` carries the state.
  *
- * Every colour here is the program's own palette. Nothing new was added for the pill: on
+ * Every color here is the program's own palette. Nothing new was added for the pill: on
  * the accent ground it is `--panel` that reads, in both themes, because the accent is dark
- * on light and light on dark and the panel colour follows it in the opposite direction. */
+ * on light and light on dark and the panel color follows it in the opposite direction. */
 .toggle {
   /* The masthead aligns its children on their text baselines, which for a pill means
      the word hanging level and the track sitting low beside it. This one centres on
@@ -115,7 +115,7 @@ h1 { font-size: 1.05rem; font-weight: 600; margin: 0; letter-spacing: 0.02em; }
  *
  * Hiding is also the only option at this size, which is worth knowing before anyone
  * tries to keep it lit. Inside the track's 42px of padding box the knob covers 2 to 18
- * at rest and 24 to 40 once it has travelled, so the strip no knob ever occupies is the
+ * at rest and 24 to 40 once it has traveled, so the strip no knob ever occupies is the
  * travel less the knob width, 6px, against a moon of 11. No fixed position clears both
  * states until the track is widened. `test_the_moon_is_shown_only_while_it_has_something
  * _to_offer` keeps that arithmetic, so widening the track fails the test rather than
@@ -944,7 +944,7 @@ code {
 .tree h3.col-used { grid-column: 9; }
 .tree .col { grid-row: 2; display: flex; flex-direction: column; gap: 0.55rem; }
 .tree .col-seed { grid-column: 1; position: relative; }
-/* The note under the seeds sits outside the column, so the seeds stay centred on the router */
+/* The note under the seeds sits outside the column, so the seeds stay centered on the router */
 .tree .col-seed .origin { position: absolute; top: 100%; left: 0; margin: 0.3rem 0 0; }
 .tree .col-route { grid-column: 3; }
 .tree .col-algs { grid-column: 5; }
@@ -1020,7 +1020,7 @@ code {
 #pulse-plot { height: max(22rem, 44vh); }
 
 /* The masthead's way to the about window, beside the name and the version it is about, so
-   the day and night switch stays alone at the right. In the link colour, so it reads as
+   the day and night switch stays alone at the right. In the link color, so it reads as
    something to click. */
 .about-open {
   border: 0; background: none; padding: 0;
@@ -1115,7 +1115,7 @@ button.link {
   flex: 1 1 12rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 6px;
   background: var(--panel); cursor: pointer; position: relative; overflow: hidden;
 }
-/* The drawing keeps one size in a wider card, centred, so the beam and the labels do not grow */
+/* The drawing keeps one size in a wider card, centered, so the beam and the labels do not grow */
 .geometry svg { grid-column: 1 / -1; justify-self: center; width: 100%; max-width: 16.5rem;
                 height: auto; margin-bottom: 0.3rem; }
 .geometry input[type="radio"] {
