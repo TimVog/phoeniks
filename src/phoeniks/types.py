@@ -13,8 +13,19 @@ from .utils.provenance import provenance
 # The optional result columns, in the order they are written, with their column label
 CSV_COLUMNS = {"alpha": "alpha (1/cm)", "k": "k"}
 
-# Refractive index of air at THz frequencies, the default surrounding medium, and its name in
-# the result file
+# Refractive index of dry air at 18 °C and 1013.25 hPa, from the dry-air refractivity of
+# Thayer. Between 15 and 25 °C it changes by less than 5 ppm. Dry air is nonpolar, so its
+# refractivity is the same at radio, THz and optical frequencies (Thayer). Water vapor adds
+# tens of ppm at THz frequencies (Yang et al.), which purging removes. Air is the default
+# surrounding medium, AMBIENT_NAME its name in the result file.
+#
+# G. D. Thayer,
+# "An improved equation for the radio refractive index of air,"
+# Radio Sci. 9, 803-807 (1974). https://doi.org/10.1029/RS009i010p00803
+#
+# Y. Yang, M. Mandehgar, and D. Grischkowsky,
+# "Time domain measurement of the THz refractivity of water vapor,"
+# Opt. Express 20, 26208-26218 (2012). https://doi.org/10.1364/OE.20.026208
 N_AIR = 1.00027
 AMBIENT_NAME = "air"
 
@@ -397,7 +408,7 @@ class LayerStack:
     layers : list[Layer]
         Ordered list of layers in beam propagation direction.
     n_ambient : float
-        Refractive index of surrounding medium. Default 1.00027 (air at THz frequencies).
+        Refractive index of surrounding medium. Default N_AIR, dry air (see there).
     """
     layers: list[Layer]
     n_ambient: float = N_AIR
