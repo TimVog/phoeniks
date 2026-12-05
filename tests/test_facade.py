@@ -194,3 +194,19 @@ def test_the_result_file_holds_only_computed_frequencies(tmp_path, full_grid):
     assert np.count_nonzero(np.isnan(n)) <= 2, "only frequencies that did not converge are NaN"
     step = int(read_text(path).header["frequency_grid_step"])
     assert step % 3 == 0
+
+
+def test_an_automatic_thickness_that_finds_none_says_so():
+    """A thickness range that excludes COC's 1.52 mm leaves quasi-space no peak. extract() says
+    that, instead of failing later on a missing thickness."""
+    from phoeniks.config import ThicknessConfig
+    from phoeniks.thickness.extraction import extract_thickness
+    ref, sam = _load()
+    cfg = _cfg()
+    cfg.thickness = ThicknessConfig(min_thickness=3.0e-3, max_thickness=4.0e-3)
+    with pytest.raises(ValueError, match="found no thickness with quasi_space"):
+        phoeniks.extract(reference=ref, sample=sam, thickness="auto", config=cfg)
+    # The wrapper's "auto" returns nan like every method, it no longer raises NotImplementedError
+    data = phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=_cfg())
+    found = extract_thickness(data, method="auto", min_thickness=3.0e-3, max_thickness=4.0e-3)
+    assert np.isnan(found.thickness.value)

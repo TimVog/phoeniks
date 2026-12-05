@@ -62,11 +62,11 @@ def extract_thickness(data: THzData,
             "phoeniks.thickness.total_variation directly."
         )
     elif method=="auto":
+        # quasi_space alone so far: it is the one global method. A thickness it cannot find
+        # is returned as nan, as by every other method, and the caller decides what follows.
         result = extract_thickness_quasi_space(data, **kwargs)
         if np.isnan(result.thickness.value):
-            logger.warning("'quasi_space'-method failed, trying total variation...")
-            #result = _total_variation_extraction(data, **kwargs)
-            raise NotImplementedError("'total_variation' is not yet implemented.")
+            logger.warning("'auto' found no thickness: quasi_space found no Fabry-Perot peak.")
         return result
     else:
         raise ValueError("'method' must be 'auto', 'quasi_space', 'total_variation', or 'manual'.")

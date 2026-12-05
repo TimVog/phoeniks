@@ -51,7 +51,12 @@ def _set_thickness(data: THzData, thickness: float | str | None, cfg: Extraction
             options = {"n_min": cfg.echo.n_min, "n_max": cfg.echo.n_max,
                        "min_thickness": cfg.thickness.min_thickness,
                        "max_thickness": cfg.thickness.max_thickness}
-        return extract_thickness(data, method=cfg.thickness.method, **options)
+        found = extract_thickness(data, method=cfg.thickness.method, **options)
+        if not np.isfinite(found.thickness.value):
+            why = f": {found.thickness.reason}" if found.thickness.reason else ""
+            raise ValueError(f"thickness='auto' found no thickness with "
+                             f"{cfg.thickness.method}{why}. Give the thickness in meters.")
+        return found
     else:
         raise ValueError(f"thickness must be a positive length in metres or 'auto', "
                          f"got {thickness!r}.")
