@@ -11,9 +11,12 @@ logger = logging.getLogger(__name__)
 def _slice_array(
     time: np.ndarray, signal: np.ndarray, start: float | None, stop: float | None, name: str
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Slice time/signal arrays between start and stop."""
+    """Slice time/signal arrays between start and stop, both included."""
     new_signal = signal[np.argsort(time)]
     new_time = time[np.argsort(time)]
+    if start is not None and stop is not None and start >= stop:
+        raise ValueError(f"start={EngFormatter('s')(start)} of '{name}' has to lie before its "
+                         f"stop={EngFormatter('s')(stop)}.")
     if start is not None:
         if start < np.min(new_time):
             logger.info(
@@ -28,7 +31,7 @@ def _slice_array(
                 f"{EngFormatter('s')(np.max(time))}."
             )
         else:
-            start_idx = np.where(new_time >= start)[0]
+            start_idx = np.array([np.searchsorted(new_time, start, side="left")])
     else:
         start_idx = np.zeros(1, dtype=int)
     if stop is not None:
@@ -45,7 +48,8 @@ def _slice_array(
                 f"{EngFormatter('s')(np.max(time))}."
             )
         else:
-            stop_idx = np.where(new_time > stop)[0]
+            # Past the last point at or before stop, which may be the last point itself
+            stop_idx = np.array([np.searchsorted(new_time, stop, side="right")])
     else:
         stop_idx = np.array([len(time)])
     return new_time[start_idx[0] : stop_idx[0]], new_signal[start_idx[0] : stop_idx[0]]
@@ -109,12 +113,15 @@ def cut_time(
         logger.info("No start/stop values were specified, return the data untouched.")
         return THzData(raw=data.raw, cut=data.raw)
     # Cut data according to given start/stop values
-    ref_time, ref_signal = _slice_array(
-        data.raw.ref_time, data.raw.ref_signal, start_ref or start, stop_ref or stop, "ref"
-    )
-    sam_time, sam_signal = _slice_array(
-        data.raw.sam_time, data.raw.sam_signal, start_sam or start, stop_sam or stop, "sam"
-    )
+    # A separate value where one is given, else the global one. 0 s is a time like any other,
+    # so "given" means not None.
+    def given(own, common):
+        return own if own is not None else common
+
+    ref_time, ref_signal = _slice_array(data.raw.ref_time, data.raw.ref_signal,
+                                        given(start_ref, start), given(stop_ref, stop), "ref")
+    sam_time, sam_signal = _slice_array(data.raw.sam_time, data.raw.sam_signal,
+                                        given(start_sam, start), given(stop_sam, stop), "sam")
     cut_data = TimeDomainData(
         ref_time=ref_time,
         ref_signal=ref_signal,
