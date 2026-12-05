@@ -48,10 +48,9 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
 
     if dt_data < dt_nyquist * (1 - SAME_STEP) and resample:
         dt = dt_nyquist
-        # Anti-alias filter before downsampling
-        fs_original = 1 / dt_data
-        ref_signal = butter_filter(data.cut.ref_signal, fs_original, highcut=max_frequency)
-        sam_signal = butter_filter(data.cut.sam_signal, fs_original, highcut=max_frequency)
+        # Anti-alias filter before downsampling, each trace with a filter for its own step
+        ref_signal = _low_pass(data.cut.ref_time, data.cut.ref_signal, dt, max_frequency)
+        sam_signal = _low_pass(data.cut.sam_time, data.cut.sam_signal, dt, max_frequency)
         # Info rather than a warning: max_frequency is the caller's choice, and above it only
         # noise is expected
         logger.info(
@@ -96,3 +95,15 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
         measured_transfer_function=None,
     )
     return THzData(raw=data.raw, cut=data.cut, interpolated=interpolated_data)
+
+
+def _low_pass(time: np.ndarray, signal: np.ndarray, dt_grid: float,
+              max_frequency: float) -> np.ndarray:
+    """signal low-pass filtered at max_frequency, the filter designed for the trace's own step.
+    A trace sampled no finer than the grid holds nothing above max_frequency and is returned
+    as it is. Reference and sample can be recorded with different steps, and a filter designed
+    for one step cuts at the wrong frequency on the other."""
+    dt_own = np.min(np.diff(time))
+    if dt_own < dt_grid * (1 - SAME_STEP):
+        return butter_filter(signal, 1 / dt_own, highcut=max_frequency)
+    return signal

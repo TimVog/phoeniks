@@ -94,3 +94,20 @@ def test_interpolate_keeps_a_step_that_differs_from_the_grid_step_by_rounding():
     assert len(data.interpolated.time) == len(time)
     assert np.allclose(data.interpolated.time, time, rtol=0, atol=1e-3 * dt)
     assert np.allclose(data.interpolated.ref_time_signal, signal)
+
+
+def test_each_trace_is_low_passed_for_its_own_step():
+    """The same pulse recorded at 10 fs and at 40 fs, put on a 10 THz grid. Both are low-passed
+    at 10 THz, each with a filter designed for its own step, so the two spectra agree below it.
+    A filter designed for the finer step and applied to both cut the coarser one at 2.5 THz."""
+    def pulse(dt):
+        time = np.arange(-20e-12, 40e-12, dt)
+        return time, -time / 0.1e-12 * np.exp(-0.5 * (time / 0.1e-12) ** 2)
+    data = interpolate(cut_time(load(*pulse(10e-15), *pulse(40e-15))), max_frequency=10e12)
+    t = data.interpolated.time
+    freq = np.fft.rfftfreq(len(t), t[1] - t[0])
+    ref = np.abs(np.fft.rfft(data.interpolated.ref_time_signal))
+    sam = np.abs(np.fft.rfft(data.interpolated.sam_time_signal))
+    for f in (0.5e12, 1.5e12, 2.5e12, 3.0e12):
+        i = np.argmin(np.abs(freq - f))
+        assert sam[i] / ref[i] == pytest.approx(1.0, abs=0.02), f
