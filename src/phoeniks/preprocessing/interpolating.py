@@ -9,6 +9,11 @@ from ..utils.filtering import butter_filter
 
 logger = logging.getLogger(__name__)
 
+# Two time steps closer than this, relative, are the same step. A time column written with a
+# few significant digits, or a clock a hair off its nominal rate, differs from the nominal step
+# by far less, so a measured 33.3333322 fs counts as the 33.3333333 fs a 15 THz grid needs.
+SAME_STEP = 1e-6
+
 
 def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = True) -> THzData:
     """
@@ -41,7 +46,7 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
     dt_nyquist = 1 / (2 * max_frequency)
     dt_data = min(np.min(np.diff(data.cut.ref_time)), np.min(np.diff(data.cut.sam_time)))
 
-    if dt_data < dt_nyquist and resample:
+    if dt_data < dt_nyquist * (1 - SAME_STEP) and resample:
         dt = dt_nyquist
         # Anti-alias filter before downsampling
         fs_original = 1 / dt_data
@@ -59,7 +64,12 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
         ref_signal = data.cut.ref_signal
         sam_signal = data.cut.sam_signal
 
-    general_time = np.arange(t_min, t_max, dt)
+    # Counted rather than np.arange(t_min, t_max, dt), which leaves out t_max and, depending on
+    # rounding in dt, the last measured point with it. A last point past t_max by rounding
+    # alone is put back onto t_max.
+    count = int(np.floor((t_max - t_min) / dt + SAME_STEP)) + 1
+    general_time = t_min + dt * np.arange(count)
+    general_time[-1] = min(general_time[-1], t_max)
 
     cs_ref = CubicSpline(data.cut.ref_time, ref_signal)
     cs_sam = CubicSpline(data.cut.sam_time, sam_signal)

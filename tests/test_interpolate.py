@@ -82,3 +82,15 @@ def test_interpolate_with_nonequidistant_arrays():
     assert np.isclose(np.std(np.diff(data.interpolated.time)), 0)
     # Interpolated grid should be at least as fine as the finest original sampling
     assert np.diff(data.interpolated.time)[0] <= np.min(np.diff(data.cut.ref_time))
+
+
+def test_interpolate_keeps_a_step_that_differs_from_the_grid_step_by_rounding():
+    """A time column a few parts in ten million finer than the step max_frequency asks for is
+    that step. The traces are kept as measured, every point including the last."""
+    dt = 1 / (2 * 15e12) * (1 - 3.4e-7)
+    time = -200e-12 + dt * np.arange(21000)
+    signal = np.sin(2 * np.pi * 1e12 * time)
+    data = interpolate(cut_time(load(time, signal, time, signal)), max_frequency=15e12)
+    assert len(data.interpolated.time) == len(time)
+    assert np.allclose(data.interpolated.time, time, rtol=0, atol=1e-3 * dt)
+    assert np.allclose(data.interpolated.ref_time_signal, signal)
