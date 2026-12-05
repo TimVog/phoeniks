@@ -30,6 +30,8 @@ ERROR_GRADIENTS = {"duvillaret": duvillaret_grad}
 # sqrt(1e-10) = 1e-5 rad, far below the phase noise of a measurement.
 GN_CONVERGED = 1e-10
 GN_STOPS = ("the damping cap", "the iteration limit", "a flat derivative")
+# A frequency whose analytic start value is NaN, so the optimizer is not started there
+NO_START = "had no start value"
 
 @dataclass
 class OptimizationConfig:
@@ -282,10 +284,14 @@ def _optimize_nk_loop(
     for idx, omega_i in enumerate(omega):
         n_i, k_i = n_start[idx], k_start[idx]
 
-        # Fallback for invalid values
-        if np.isnan(n_i) or not (config.n_bounds[0] < n_i < config.n_bounds[1]):
-            n_i = 0.5 * (config.n_bounds[0] + config.n_bounds[1])
-            logger.debug(f"Idx {idx}: n_start invalid, using midpoint fallback {n_i:.2f}")
+        # A start outside the bounds starts on the nearer bound. The phase is wrapped, so every
+        # 2 pi branch of n is a root, and the optimizer converges on the branch nearest its
+        # start: from the bound that is the true one when the bounds hold it, and otherwise
+        # the solution stays on the bound, where the count below reports it. A start far
+        # inside, such as the middle of the bounds, would land on another branch unreported.
+        # Without a start value there is no branch to pick, and the frequency is left as NaN.
+        if not np.isnan(n_i):
+            n_i = min(max(n_i, config.n_bounds[0]), config.n_bounds[1])
         if np.isnan(k_i) or not (config.k_bounds[0] < k_i < config.k_bounds[1]):
             k_i = 0.01
             logger.debug(f"Idx {idx}: k_start invalid, using fallback {k_i:.4f}")
@@ -293,7 +299,11 @@ def _optimize_nk_loop(
         have_grad = (transfer_function_dn is not None
                      and config.error_function in ERROR_GRADIENTS)
 
-        if config.optimizer == "gauss-newton" and have_grad:
+        if np.isnan(n_i):
+            unconverged += 1
+            stops[NO_START] += 1
+            result = SimpleNamespace(x=np.array([np.nan, np.nan]))
+        elif config.optimizer == "gauss-newton" and have_grad:
             n_val, k_val, stop = _gauss_newton(omega_i, H_measured[idx], transfer_function,
                                                transfer_function_dn, n_i, k_i,
                                                config.n_bounds, config.k_bounds, d=d)
@@ -347,6 +357,7 @@ def _optimize_nk_loop(
     # each would bury the log.
     if unconverged:
         why = ", ".join(f"{count} stopped at {stop}" if stop in GN_STOPS
+                        else f"{count} {stop}" if stop == NO_START
                         else f"{count} failed in {stop}" for stop, count in stops.most_common())
         logger.warning(f"The optimizer did not converge at {unconverged} of {len(omega)} "
                        f"frequencies, which are left as NaN ({why}).")

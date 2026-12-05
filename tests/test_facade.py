@@ -90,3 +90,16 @@ def test_a_window_that_ends_before_the_first_echo_leaves_it_out_of_the_model():
     cfg.window = WindowConfig(auto_detect=False, window_start=-23.26e-12, window_end=-12e-12)
     short = phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=cfg)
     assert short.optimized.n_echoes == 0
+
+
+def test_bounds_that_exclude_the_index_show_as_a_bound_and_never_as_another_branch(caplog):
+    """COC has n = 1.53. With n_bounds (1.6, 8.0) the start values lie below the bounds. Started
+    on the nearer bound, the solution stays there and is reported. Started in the middle of the
+    bounds, it converged on another 2 pi branch near n = 4.8 and nothing said so."""
+    ref, sam = _load()
+    cfg = _cfg()
+    cfg.optimize = OptimizeConfig(n_bounds=(1.6, 8.0), k_bounds=(-0.05, 1.0))
+    with caplog.at_level("WARNING"):
+        result = phoeniks.extract(reference=ref, sample=sam, thickness=1.5199e-3, config=cfg)
+    assert np.nanmedian(result.n) == pytest.approx(1.6, abs=0.01)
+    assert "n sits on a bound" in caplog.text
