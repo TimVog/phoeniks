@@ -103,3 +103,16 @@ def test_an_echo_counts_by_its_delay_behind_the_direct_path():
                                                    amplitude_cutoff=1e-30))
     builder.build_paths()
     assert max(path.echo_level for path in builder.paths) == 1
+
+
+def test_a_material_given_per_frequency_is_refused_rather_than_averaged():
+    """Averaging n and k over frequency would hand the model a material that was never
+    measured. Until the frequency dependence is carried, such a material is refused."""
+    from phoeniks.types import THzData
+    per_frequency = np.array([[1.5, 0.0], [1.6, 0.0], [1.7, 0.0]])
+    earlier = THzData(raw=None)
+    for material in (per_frequency, earlier):
+        stack = LayerStack(layers=[Layer("film", thickness=1e-4),
+                                   Layer("substrate", thickness=1e-3, material=material)])
+        with pytest.raises(NotImplementedError, match="per frequency"):
+            PathBuilder(stack, PathBuilderConfig())

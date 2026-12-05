@@ -369,8 +369,10 @@ class Layer:
     material : Literal["solve"] | THzData | np.ndarray
         Optical constants specification:
         - "solve": Unknown material, optimize for n and k (default)
-        - THzData: Use extracted n, k from previous measurement
-        - np.ndarray: User-provided array, shape (len(omega), 2) with columns [n, k]
+        - np.ndarray: A known material, constant over frequency, as one row [[n, k]], shape (1, 2)
+        - THzData, or an array with one row per frequency: n and k from an earlier extraction
+          or per frequency. Planned, and refused for now: the transfer function does not carry
+          a material's frequency dependence yet.
     """
     name: str = "sample"
     thickness: float | None = None

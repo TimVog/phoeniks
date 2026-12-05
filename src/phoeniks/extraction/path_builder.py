@@ -171,14 +171,17 @@ class PathBuilder:
                                      thickness=0)
         # Actual layers (index 1 to N)
         for i, layer in enumerate(self.layer_stack.layers):
-            if isinstance(layer.material, np.ndarray):
-                self._layers[i + 1] = _LayerInfo(n_estimate=np.mean(layer.material[:, 0]),
-                                                 k_estimate=np.mean(layer.material[:, 1]),
+            # A known material enters as one constant n and k. Its frequency dependence is not
+            # carried through the transfer function yet, so a material given per frequency is
+            # refused rather than averaged, which would give wrong numbers without a word.
+            if isinstance(layer.material, np.ndarray) and len(layer.material) == 1:
+                self._layers[i + 1] = _LayerInfo(n_estimate=float(layer.material[0, 0]),
+                                                 k_estimate=float(layer.material[0, 1]),
                                                  thickness=layer.thickness)
-            elif isinstance(layer.material, THzData):
-                self._layers[i + 1] = _LayerInfo(n_estimate=np.mean(layer.material.optimized.n),
-                                                 k_estimate=np.mean(layer.material.optimized.k),
-                                                 thickness=layer.thickness)
+            elif isinstance(layer.material, (np.ndarray, THzData)):
+                raise NotImplementedError(
+                    f"Layer '{layer.name}': a material with n and k per frequency is not "
+                    f"supported yet. Give it as one row [[n, k]], constant over frequency.")
             elif isinstance(layer.material, str) and layer.material == "solve":
                 n_low, n_high = min(self.config.n_bounds), max(self.config.n_bounds)
                 n_expected = self.config.n_expected
