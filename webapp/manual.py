@@ -31,7 +31,7 @@ MISSING_NOTE = ("The manual has not been built. Run \"mkdocs build\" in the repo
 
 # topic -> "page.html#anchor", grouped by what links to it
 TOPICS: dict[str, str] = {
-    "manual.home": "index.html#where-to-start",
+    "manual.home": "index.html#contents",
     "manual.start": "app/index.html#start",
     "app.checks": "app/index.html#checks",
 

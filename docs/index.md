@@ -24,7 +24,7 @@ For a development checkout with the test and documentation extras:
 pip install -e ".[dev,docs]"
 ```
 
-## Where to start { #where-to-start }
+## Contents { #contents }
 
 ### Using the GUI
 
