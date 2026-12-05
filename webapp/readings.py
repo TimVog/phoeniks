@@ -24,6 +24,7 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
+from phoeniks.preprocessing.interpolating import SAME_STEP
 from phoeniks.types import THzData
 
 # Policy. These are the thresholds, and they are ours, not the library's.
@@ -184,7 +185,7 @@ def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
     dt = grid[1] - grid[0]
     measured = min(np.min(np.diff(raw.ref_time)), np.min(np.diff(raw.sam_time)))
 
-    if dt > measured * (1 + 1e-6):
+    if dt > measured * (1 + SAME_STEP):
         sampling = Reading(
             id="preprocess.sampling", kind="value",
             label="Sampling",
