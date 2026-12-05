@@ -24,15 +24,26 @@ For a development checkout with the test and documentation extras:
 pip install -e ".[dev,docs]"
 ```
 
-## Where to start
+## Where to start { #where-to-start }
+
+### Using the GUI
 
 - **[Using the GUI](app/index.md)** walks through the graphical user interface (GUI) step by step:
-  loading the traces, finding the main pulse and the echoes, choosing the window and the band,
-  estimating the thickness, extracting \(n\) and \(\alpha\), and saving the result. The
-  [checks](app/checks.md) page explains every check the GUI reports.
+  choosing the geometry, loading the traces, finding the main pulse and the echoes, choosing
+  the window and the band, estimating the thickness, extracting \(n\) and \(\alpha\), and saving
+  the result. The [checks](app/checks.md) page explains every check the GUI reports.
+
+### Theory
+
 - **[The model behind the numbers](theory/model.md)** derives the physics the extraction rests on:
   the transfer function of a slab with its echoes, the refractive index and the absorption
   coefficient, the phase and the group index, how the solver finds \(n\) and \(k\) at each
   frequency, and how the thickness methods work.
 - **[PathBuilder: modeling the transfer function](theory/path-enumeration.md)** explains how
   phoeniks enumerates the paths light takes through a stack of layers, and how many there are.
+
+### Files
+
+- **[The result file](files/result-file.md)** explains what the saved file `<material>.csv`
+  contains: the columns with the frequency, \(n\) and \(\alpha\), and the settings written in
+  its header.
