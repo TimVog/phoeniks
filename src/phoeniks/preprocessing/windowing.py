@@ -81,10 +81,23 @@ def window(
     # Find indices for sam window (including roll-off)
     sam_window_start = window_start - t_rolloff
     start_idx = np.searchsorted(time, sam_window_start)
-    stop_idx = np.searchsorted(time, window_end + t_rolloff)
-    start_idx = max(0, start_idx)
-    stop_idx = min(len(time), stop_idx)
-    n_points = stop_idx - start_idx
+    # The window's full length in samples, counted on past the end of the trace where it
+    # reaches beyond. A window built on what is left instead would be squeezed: its flat part
+    # would end early, without a word. Built at full length and cut at the end of the trace,
+    # it keeps its flat part, and only the part past the trace is missing.
+    window_stop = window_end + t_rolloff
+    if window_stop > time[-1]:
+        n_points = len(time) - 1 + int(np.ceil((window_stop - time[-1]) / dt)) - start_idx
+        missing = window_stop - time[-1]
+        if window_end > time[-1]:
+            logger.warning(f"The window's flat part reaches {EngFormatter('s')(window_end - time[-1])} "
+                           f"past the end of the trace and is cut there, with no roll-off.")
+        else:
+            logger.warning(f"The window's roll-off reaches {EngFormatter('s')(missing)} past the "
+                           f"end of the trace and is cut there. Its flat part is kept.")
+    else:
+        n_points = np.searchsorted(time, window_stop) - start_idx
+    stop_idx = min(len(time), start_idx + n_points)
 
     # Check if start_window is too early
     if start_idx == 0 and sam_window_start < time[0]:
@@ -101,7 +114,7 @@ def window(
     # Create sam window
     tukey_window = get_window(("tukey", alpha), n_points, fftbins=False)
     sam_window = np.zeros(len(time))
-    sam_window[start_idx:stop_idx] = tukey_window
+    sam_window[start_idx:stop_idx] = tukey_window[:stop_idx - start_idx]
 
     # Create ref window by rolling left (earlier in time)
     ref_window = np.roll(sam_window, -roll_samples)

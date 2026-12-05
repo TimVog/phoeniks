@@ -51,3 +51,19 @@ def test_the_echo_analysis_does_not_depend_on_the_amplitude_unit(name, scale):
     assert scaled.echo_times == pytest.approx(base.echo_times, abs=1e-15)
     assert scaled.window_end_suggestion == pytest.approx(base.window_end_suggestion, abs=1e-15)
     assert scaled.echo_amplitudes == pytest.approx(base.echo_amplitudes * scale, rel=1e-4)
+
+
+@pytest.mark.parametrize("end", [72.9e-12, 80e-12])
+def test_a_window_reaching_past_the_trace_keeps_its_flat_part(end, caplog):
+    """COC's trace ends at 74.9 ps. With a 5 ps roll-off a flat part asked up to 72.9 ps used
+    to end at 70.2 ps, built on the samples that were left. Now it is built at full length and
+    cut at the end of the trace, with a warning."""
+    from phoeniks import window
+    data = analyze_echoes(_interpolated())
+    with caplog.at_level("WARNING"):
+        windowed = window(data, auto_detect=False, window_start=-23.26e-12, window_end=end,
+                          t_rolloff=5e-12).windowed
+    time, raw = data.interpolated.time, data.interpolated.sam_time_signal
+    flat = (time >= -23.26e-12) & (time <= min(end, time[-1])) & (raw != 0)
+    assert windowed.sam_time_signal[flat] == pytest.approx(raw[flat])
+    assert "past the end of the trace" in caplog.text
