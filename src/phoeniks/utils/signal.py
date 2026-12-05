@@ -23,7 +23,7 @@ def measure_pulse_width(time: np.ndarray, signal: np.ndarray) -> float:
     """
     if len(time) < 5:
         raise ValueError("Time array must have at least 5 samples.")
-    if np.isclose(np.std(np.diff(signal)), 0):
+    if np.ptp(signal) == 0:
         raise ValueError("Signal can't be constant, it must contain a peak.")
 
     threshold = 0.5  # FWHM

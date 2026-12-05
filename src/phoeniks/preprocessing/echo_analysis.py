@@ -63,10 +63,12 @@ def _main_pulse_misfit(params, ref_spectrum, freq, sam, main_pulse_mask):
     Returns
     -------
     float
+        The squared difference relative to the sample's own energy in the main pulse, so the
+        optimizer's tolerances mean the same in any unit of the amplitude
     """
     model = _broadened_reference(params, ref_spectrum, freq, len(sam))
     diff = sam[main_pulse_mask] - model[main_pulse_mask]
-    return np.sum(diff**2)
+    return np.sum(diff**2) / np.sum(sam[main_pulse_mask] ** 2)
 
 
 def _absorption_at_peak(sam, main_pulse_mask, dt, variance, echo_amplitude, n, d):
@@ -273,7 +275,8 @@ def _extract_first_echo(
     if len(score_window) == 0:
         return {"has_echo": False, "reason": "Window outside time range"}
 
-    if noise_floor < 1e-15:
+    # Relative to the sample's peak, so the test means the same in any unit of the amplitude
+    if noise_floor <= 1e-12 * abs(sam_peak_amplitude):
         return {"has_echo": False, "reason": "Noise floor effectively zero (masked region?)"}
 
     # A value on the window's first or last point is the flank of a match outside it

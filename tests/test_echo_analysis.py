@@ -32,3 +32,22 @@ def test_the_main_pulse_extent_is_the_peak_plus_minus_half_width_pulse_widths():
 def test_a_main_pulse_half_width_that_is_not_positive_is_refused(half_width):
     with pytest.raises(ValueError, match="main_pulse_half_width"):
         analyze_echoes(_interpolated(), main_pulse_half_width=half_width)
+
+
+@pytest.mark.parametrize("name", ["coc", "peek"])
+@pytest.mark.parametrize("scale", [1e-9, 1e-6, 1e-3, 1e3])
+def test_the_echo_analysis_does_not_depend_on_the_amplitude_unit(name, scale):
+    """The same traces in nV, uV, mV or kV: the same echoes, the same n, d and window, and the
+    echo amplitudes in the unit given."""
+    folder = EXAMPLE.parent / name
+    (t_ref, ref), (t_sam, sam) = (read(folder / "reference.csv").trace(),
+                                  read(folder / "sample.csv").trace())
+    base = analyze_echoes(interpolate(cut_time(load(t_ref, ref, t_sam, sam)))).echoes
+    scaled = analyze_echoes(interpolate(cut_time(load(t_ref, ref * scale,
+                                                      t_sam, sam * scale)))).echoes
+    assert scaled.n_echoes == base.n_echoes
+    assert scaled.n == pytest.approx(base.n, rel=1e-4)
+    assert scaled.d == pytest.approx(base.d, rel=1e-4)
+    assert scaled.echo_times == pytest.approx(base.echo_times, abs=1e-15)
+    assert scaled.window_end_suggestion == pytest.approx(base.window_end_suggestion, abs=1e-15)
+    assert scaled.echo_amplitudes == pytest.approx(base.echo_amplitudes * scale, rel=1e-4)
