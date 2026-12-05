@@ -576,9 +576,13 @@ class THzData:
         if layer["sample_layer1_thickness_source"] != "algorithm":
             layer.pop("sample_layer1_thickness_method", None)
 
-        step, spacing = self.adapted_grid
-        if full_grid:
-            step, spacing = 1, float(self.frequency[1] - self.frequency[0])
+        # With freq_step the extraction computed every freq_step-th frequency only. The rows are
+        # taken from those, the adapted grid counted in them, so no row is a skipped NaN.
+        freq_step = self.config.optimize.freq_step if self.config is not None else 1
+        adapted, _ = self.adapted_grid
+        per_row = 1 if full_grid else max(1, adapted // freq_step)
+        step = freq_step * per_row
+        spacing = step * float(self.frequency[1] - self.frequency[0])
         settings |= {"frequency_grid": "full" if full_grid else "adapted",
                      "frequency_grid_spacing": f"{spacing / 1e9!r} GHz",
                      "frequency_grid_step": str(step)}
@@ -594,7 +598,7 @@ class THzData:
         fr = self.windowed.freq_range
         mask = ((self.frequency >= fr[0]) & (self.frequency <= fr[1])) if fr is not None \
                else np.ones(len(self.frequency), dtype=bool)
-        rows = np.flatnonzero(mask)[::step]
+        rows = np.flatnonzero(mask)[::freq_step][::per_row]
         values = [self.freq_thz, self.n] + [getattr(self, name) for name in chosen]
         with open(path, "w", encoding="utf-8", newline="") as fh:
             for line in lines:

@@ -135,3 +135,62 @@ def test_the_phase_branch_is_chosen_where_the_measurement_has_signal(seed):
                                   freq_range=(1.8e12, 4.2e12))))
     band = (result.frequency >= 1.8e12) & (result.frequency <= 4.2e12)
     assert np.nanmedian(result.n[band]) == pytest.approx(1.5, abs=0.02)
+
+
+@pytest.mark.parametrize("thickness", [np.float32(1.518e-3), np.float64(1.518e-3)])
+def test_a_numpy_thickness_is_a_thickness(thickness):
+    ref, sam = _load()
+    result = phoeniks.extract(reference=ref, sample=sam, thickness=thickness, config=_cfg())
+    assert result.thickness.value == pytest.approx(1.518e-3, rel=1e-6)
+
+
+@pytest.mark.parametrize("thickness", [0.0, -1.5e-3, float("nan"), float("inf"), True])
+def test_a_thickness_that_is_no_length_is_refused(thickness):
+    ref, sam = _load()
+    with pytest.raises(ValueError, match="thickness must be a positive length"):
+        phoeniks.extract(reference=ref, sample=sam, thickness=thickness, config=_cfg())
+
+
+def test_a_window_with_one_bound_is_refused():
+    from phoeniks.config import WindowConfig
+    ref, sam = _load()
+    cfg = _cfg()
+    cfg.window = WindowConfig(auto_detect=False, window_end=-12e-12)
+    with pytest.raises(ValueError, match="both window_start and window_end"):
+        phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=cfg)
+
+
+def test_the_automatic_thickness_searches_the_echo_index_range(monkeypatch):
+    """extract() gives quasi-space the echo search's index range and the thickness limits of
+    ThicknessConfig, as the GUI gives it the index range."""
+    import phoeniks.facade as facade
+    from phoeniks.config import ThicknessConfig
+    seen = {}
+    real = facade.extract_thickness
+
+    def spy(data, method, **options):
+        seen.update(options)
+        return real(data, method=method, **options)
+    monkeypatch.setattr(facade, "extract_thickness", spy)
+    ref, sam = _load()
+    cfg = _cfg()
+    cfg.echo.n_min, cfg.echo.n_max = 1.4, 2.0
+    cfg.thickness = ThicknessConfig(min_thickness=1.0e-3, max_thickness=2.0e-3)
+    phoeniks.extract(reference=ref, sample=sam, thickness="auto", config=cfg)
+    assert seen == {"n_min": 1.4, "n_max": 2.0, "min_thickness": 1.0e-3, "max_thickness": 2.0e-3}
+
+
+@pytest.mark.parametrize("full_grid", [False, True])
+def test_the_result_file_holds_only_computed_frequencies(tmp_path, full_grid):
+    """With freq_step 3 the extraction computes every third frequency. The result file's rows
+    are taken from those, none of them a skipped NaN."""
+    from phoeniks.io.text import read as read_text
+    ref, sam = _load()
+    cfg = _cfg()
+    cfg.optimize = OptimizeConfig(n_bounds=(1.4, 1.8), k_bounds=(-0.05, 1.0), freq_step=3)
+    result = phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=cfg)
+    path = result.to_csv(tmp_path / "out.csv", material="COC", full_grid=full_grid)
+    n = read_text(path).columns[1].values
+    assert np.count_nonzero(np.isnan(n)) <= 2, "only frequencies that did not converge are NaN"
+    step = int(read_text(path).header["frequency_grid_step"])
+    assert step % 3 == 0

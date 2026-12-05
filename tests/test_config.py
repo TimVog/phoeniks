@@ -19,7 +19,7 @@ def test_non_default_round_trip():
                            window=WindowConfig(auto_detect = False, window_start = 1e-12, window_end = 42e-12, t_rolloff = 6e-12),
                            bandwidth=BandwidthConfig(freq_low_floor=0.3e12, freq_range=(0.5e12, 2.5e12)),
                            optimize=OptimizeConfig(error_function="zhou", optimizer="TNC", n_bounds=(1.5, 2.5), k_bounds=(-0.2,10), freq_step=2),
-                           thickness=ThicknessConfig(method="quasi_space", min_thickness=1e-3, max_thickness=5e-3, start_thickness=2e-3))
+                           thickness=ThicknessConfig(method="quasi_space", min_thickness=1e-3, max_thickness=5e-3))
     assert ExtractionConfig.from_dict(cfg.to_dict()) == cfg
 
 def test_partial_dict_fills_defaults():

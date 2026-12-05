@@ -34,9 +34,8 @@ class OptimizeConfig: # -> OptimizationConfig
 @dataclass
 class ThicknessConfig: # -> extract_thickness(method=...). only when thickness="auto"
     method: str = "quasi_space"
-    min_thickness: float | None = None
-    max_thickness: float | None = None
-    start_thickness: float | None = None  # None = auto from echo analysis
+    min_thickness: float | None = None # Narrows quasi-space's search in (m). None = from the data
+    max_thickness: float | None = None # Narrows quasi-space's search in (m). None = from the data
 
 @dataclass
 class ExtractionConfig:

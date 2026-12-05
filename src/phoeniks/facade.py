@@ -1,4 +1,5 @@
 from dataclasses import replace
+from numbers import Real
 
 import numpy as np
 
@@ -17,6 +18,9 @@ from .utils.analytical import get_initial_refractive_index
 
 def _run_window(data: THzData, cfg: ExtractionConfig) -> THzData:
     w = cfg.window
+    if (w.window_start is None) != (w.window_end is None):
+        raise ValueError("WindowConfig needs both window_start and window_end, or neither for "
+                         "the automatic window.")
     if w.window_start is not None and w.window_end is not None:
         return window(data,
                       auto_detect=False,
@@ -35,12 +39,22 @@ def _apply_bandwidth(data: THzData, cfg: ExtractionConfig) -> None:
         data.windowed.freq_range = (b.freq_low_floor, fr[1])
 
 def _set_thickness(data: THzData, thickness: float | str | None, cfg: ExtractionConfig) -> THzData:
-    if isinstance(thickness, (int, float)) and not isinstance(thickness, bool):
+    # Any real number, NumPy's included. A bool is an int to Python and no thickness.
+    if isinstance(thickness, Real) and not isinstance(thickness, (bool, np.bool_)):
+        if not np.isfinite(thickness) or thickness <= 0:
+            raise ValueError(f"thickness must be a positive length in metres, got {thickness!r}.")
         return replace(data, thickness=ThicknessResult(value=float(thickness), method="provided by user"))
-    elif thickness == "auto":
-        return extract_thickness(data, method=cfg.thickness.method)
+    elif isinstance(thickness, str) and thickness == "auto":
+        # The index range of the echo search bounds the search, as in the GUI
+        options = {}
+        if cfg.thickness.method == "quasi_space":
+            options = {"n_min": cfg.echo.n_min, "n_max": cfg.echo.n_max,
+                       "min_thickness": cfg.thickness.min_thickness,
+                       "max_thickness": cfg.thickness.max_thickness}
+        return extract_thickness(data, method=cfg.thickness.method, **options)
     else:
-        raise ValueError(f"thickness must be a float in metres or 'auto', got {thickness!r}.")
+        raise ValueError(f"thickness must be a positive length in metres or 'auto', "
+                         f"got {thickness!r}.")
 
 def _to_opt_config(cfg: ExtractionConfig) -> OptimizationConfig:
     return OptimizationConfig(error_function=cfg.optimize.error_function,
@@ -56,6 +70,27 @@ def extract(
     *,
     config: ExtractionConfig | None = None,
 ) -> THzData:
+    """The refractive index and absorption of a sample from one reference and one sample trace.
+
+    Runs the whole pipeline: load, echo analysis, window, Fourier transform and band, the
+    thickness, the analytic start values and the extraction of n and k frequency by frequency.
+
+    Parameters
+    ----------
+    reference, sample : tuple[np.ndarray, np.ndarray]
+        Each trace as (time in (s), amplitude in any unit). The time may run backwards, see
+        phoeniks.load. phoeniks.io.text.read(path).trace() gives this pair from a file.
+    thickness : float | str
+        The sample's thickness in (m), or "auto" to find it with config.thickness.method.
+    config : ExtractionConfig | None
+        Every setting of the pipeline. Default None uses ExtractionConfig().
+
+    Returns
+    -------
+    THzData
+        Every stage's result. result.n, result.alpha, result.k and result.frequency hold the
+        extraction, result.thickness the thickness used, result.to_csv writes the result file.
+    """
     if config is None:
         cfg = ExtractionConfig()
     else:
