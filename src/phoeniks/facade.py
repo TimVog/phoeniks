@@ -49,6 +49,7 @@ def _set_thickness(data: THzData, thickness: float | str | None, cfg: Extraction
         options = {}
         if cfg.thickness.method == "quasi_space":
             options = {"n_min": cfg.echo.n_min, "n_max": cfg.echo.n_max,
+                       "n_ambient": cfg.ambient.n,
                        "min_thickness": cfg.thickness.min_thickness,
                        "max_thickness": cfg.thickness.max_thickness}
         found = extract_thickness(data, method=cfg.thickness.method, **options)
@@ -110,7 +111,8 @@ def extract(
                           n_min=cfg.echo.n_min,
                           n_max=cfg.echo.n_max,
                           max_echoes=cfg.echo.max_echoes,
-                          main_pulse_half_width=cfg.echo.main_pulse_half_width)
+                          main_pulse_half_width=cfg.echo.main_pulse_half_width,
+                          n_ambient=cfg.ambient.n)
     data = _run_window(data, cfg)
     data = calculate_fft(data, noise_start=cfg.bandwidth.noise_start)
 
@@ -118,8 +120,8 @@ def extract(
 
     data = _set_thickness(data, thickness, cfg)
 
-    data = get_initial_refractive_index(data)
-    data = optimize_refractive_index(data, config=_to_opt_config(cfg))
+    data = get_initial_refractive_index(data, n_ambient=cfg.ambient.n)
+    data = optimize_refractive_index(data, config=_to_opt_config(cfg), n_ambient=cfg.ambient.n)
 
     data.config = cfg
     return data

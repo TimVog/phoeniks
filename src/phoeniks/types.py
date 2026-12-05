@@ -6,27 +6,13 @@ from typing import Literal
 
 import numpy as np
 
-from .config import ExtractionConfig
+from .config import N_AIR, ExtractionConfig
 from .io.result_header import FORMAT, is_core
 from .utils.provenance import provenance
 
 # The optional result columns, in the order they are written, with their column label
 CSV_COLUMNS = {"alpha": "alpha (1/cm)", "k": "k"}
 
-# Refractive index of dry air at 18 °C and 1013.25 hPa, from the dry-air refractivity of
-# Thayer. Between 15 and 25 °C it changes by less than 5 ppm. Dry air is nonpolar, so its
-# refractivity is the same at radio, THz and optical frequencies (Thayer). Water vapor adds
-# tens of ppm at THz frequencies (Yang et al.), which purging removes. Air is the default
-# surrounding medium, AMBIENT_NAME its name in the result file.
-#
-# G. D. Thayer,
-# "An improved equation for the radio refractive index of air,"
-# Radio Sci. 9, 803-807 (1974). https://doi.org/10.1029/RS009i010p00803
-#
-# Y. Yang, M. Mandehgar, and D. Grischkowsky,
-# "Time domain measurement of the THz refractivity of water vapor,"
-# Opt. Express 20, 26208-26218 (2012). https://doi.org/10.1364/OE.20.026208
-N_AIR = 1.00027
 AMBIENT_NAME = "air"
 
 
@@ -532,8 +518,10 @@ class THzData:
         material = material.strip()
         if not material or "\n" in material:
             raise ValueError("the material needs a name of one line")
-        if material == AMBIENT_NAME:
-            raise ValueError(f"{AMBIENT_NAME} names the surrounding medium, choose another name "
+        # The medium around the sample, as the extraction was configured
+        ambient = self.config.ambient.name if self.config is not None else AMBIENT_NAME
+        if material == ambient:
+            raise ValueError(f"{ambient} names the surrounding medium, choose another name "
                              "for the material")
         stack = self.optimized.layer_stack if self.optimized is not None else None
         if stack is not None and len(stack.layers) != 1:
@@ -557,10 +545,10 @@ class THzData:
                  "sample_layer1_thickness_source": "user" if provided else "algorithm"}
         if not provided:
             layer["sample_layer1_thickness_method"] = self.thickness.method
-        surrounding = {"known_material1": AMBIENT_NAME,
+        surrounding = {"known_material1": ambient,
                        "known_material1_n": repr(float(n_ambient)),
                        "known_material1_k": repr(0.0),
-                       "ambient": AMBIENT_NAME}
+                       "ambient": ambient}
 
         settings = {}
         if self.config is not None:

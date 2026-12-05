@@ -14,7 +14,7 @@ from scipy.optimize import minimize
 from scipy.signal import butter, find_peaks, get_window, sosfiltfilt
 
 from ..extraction.optimization import OptimizationConfig, optimize_refractive_index
-from ..types import QuasiSpaceDebug, ThicknessResult, THzData
+from ..types import N_AIR, QuasiSpaceDebug, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from .bounds import calculate_physical_constraints
 from .trials import FAILED_COST, at_wall, computed, edge, failure, recorded
@@ -244,10 +244,11 @@ def _direct_thickness(peak_quasi_time: float,
                       H: np.ndarray,
                       freq_start: float,
                       freq_end: float,
-                      delta_time: float) -> tuple[float, float]:
+                      delta_time: float,
+                      n_ambient: float = N_AIR) -> tuple[float, float]:
     """Compute thickness from the FSR and cross-correlation group delay (closed-form).
 
-    d = c/(2*FSR) - c*delta_time, where c/(2*FSR) equals n_g*d from the Fabry-Perot
+    d = (c/(2*FSR) - c*delta_time) / n_ambient, where c/(2*FSR) equals n_g*d from the Fabry-Perot
     round-trip peak and delta_time is the group delay. The phase-slope group delay is
     also computed as a cross-check and logged when it disagrees.
 
@@ -275,17 +276,17 @@ def _direct_thickness(peak_quasi_time: float,
     half_fsr_inv = c / (2.0 * fsr)  # = n_g * d, from the FP round-trip peak
 
     # d is a difference of two comparable terms, so it is sensitive to the group-delay estimate
-    # (n_g-1)*d/c. The cross-correlation delay (delta_time, from utils.signal.find_time_delay) is
+    # (n_g-n_ambient)*d/c. The cross-correlation delay (delta_time, from utils.signal.find_time_delay) is
     # used because the phase slope tends to under-read the group delay on absorptive or dispersive
     # samples, which biases d high, while the two agree on low-loss samples.
-    d = half_fsr_inv - c * delta_time
+    d = (half_fsr_inv - c * delta_time) / n_ambient
 
     # Cross-check with the phase-slope group delay. A large disagreement flags an absorptive or
     # dispersive sample, where the phase slope is less reliable.
     frequency = omega / (2 * np.pi)
     freq_mask = (frequency > freq_start) & (frequency < freq_end)
     slope, _intercept = np.polyfit(omega[freq_mask], np.unwrap(np.angle(H[freq_mask])), 1)
-    d_phase = half_fsr_inv + c * float(slope)
+    d_phase = (half_fsr_inv + c * float(slope)) / n_ambient
     if d != 0 and abs(d_phase / d - 1) > 0.01:
         logger.info(f"Group-delay cross-check: xcorr d={EngFormatter('m')(d)}, phase-slope "
                     f"d={EngFormatter('m')(d_phase)} ({100*(d_phase/d-1):+.1f}%), possible absorptive/dispersive sample")
@@ -306,6 +307,7 @@ def extract_thickness_quasi_space(
         baseline_method: str = "bandpass",
         tukey_alpha: float = 0.1,
         neighbor_exclusion: float = 0.15,
+        n_ambient: float = N_AIR,
 ) -> THzData:
     """Extract sample thickness using quasi-space Fabry-Perot analysis.
 
@@ -337,6 +339,9 @@ def extract_thickness_quasi_space(
         Fractional quasi-time half-width around the detected fundamental within which peaks are
         treated as its own window sidelobes and excluded from the SNR check. Default 0.15 (+-15%).
         Set to 0 to compare the fundamental against every other peak.
+    n_ambient : float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -371,7 +376,7 @@ def extract_thickness_quasi_space(
         min_quasi_time, max_quasi_time, delta_time = calculate_physical_constraints(
             time, ref_signal, sam_signal,
             n_min=n_min, n_max=n_max,
-            min_thickness=min_thickness, max_thickness=max_thickness
+            min_thickness=min_thickness, max_thickness=max_thickness, n_ambient=n_ambient
         )
     except ValueError as exc:
         logger.warning(f"Physical constraints inconsistent, the sample is likely too thick for the "
@@ -413,7 +418,8 @@ def extract_thickness_quasi_space(
                                           H,
                                           freq_start,
                                           freq_end,
-                                          delta_time)
+                                          delta_time,
+                                          n_ambient)
 
     # Step 9: Build result
     thickness_result = ThicknessResult(value=d_final, method="quasi_space", debug=debug)
@@ -490,6 +496,7 @@ def qs_scheller(data: THzData,
                 tolerance: float = 1e-7,
                 maxiter: int = 60,
                 config: OptimizationConfig | None = None,
+                n_ambient: float = N_AIR,
                 ) -> THzData:
     """
     Scheller quasi-space thickness extraction. A wrong thickness leaves a residual
@@ -544,6 +551,9 @@ def qs_scheller(data: THzData,
         n,k optimization settings used at each trial thickness. Default None builds a
         duvillaret/gauss-newton config with n_bounds=(n_min, n_max), k_bounds=(-0.05, 1.0),
         freq_step=2.
+    n_ambient: float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -590,14 +600,14 @@ def qs_scheller(data: THzData,
             return FAILED_COST
         try:
             data_d = replace(data_sch, thickness=ThicknessResult(value=d_val, method="qs_scheller"))
-            data_d = get_initial_refractive_index(data_d)
+            data_d = get_initial_refractive_index(data_d, n_ambient=n_ambient)
             # TODO(perf): optimize_refractive_index rebuilds the PathBuilder and re-runs sympy
             # diff+lambdify on every COBYLA trial-d (~15-60 rebuilds per search). oe_thickness avoids
             # this by building H/dH once with the parametric d_solve symbol and passing d as a runtime
             # arg. Refactor qs_scheller to the same build-once pattern (and reuse _optimize_nk_loop with
             # transfer_function_dn) to drop the per-trial-d symbolic cost. Not per-frequency (that is
             # already cached); milliseconds each, but free to remove.
-            data_d = optimize_refractive_index(data_d, config=config)
+            data_d = optimize_refractive_index(data_d, config=config, n_ambient=n_ambient)
             freq = data_d.windowed.frequency
             fmask = (freq >= f_lo) & (freq <= f_hi)
             y_obs = getattr(data_d.optimized, observable)

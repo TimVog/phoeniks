@@ -5,6 +5,7 @@ import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 
+from phoeniks.types import N_AIR
 from phoeniks.utils.signal import find_time_delay
 
 logger = logging.getLogger(__name__)
@@ -15,7 +16,8 @@ def calculate_physical_constraints(time: np.ndarray,
                                    n_min: float = 1.3,
                                    n_max: float = 8.0,
                                    min_thickness: float | None = None,
-                                   max_thickness: float | None = None) -> tuple[float, float, float]:
+                                   max_thickness: float | None = None,
+                                   n_ambient: float = N_AIR) -> tuple[float, float, float]:
     """Calculate quasi-space window bounds from time domain measurements.
 
     Parameters
@@ -34,6 +36,9 @@ def calculate_physical_constraints(time: np.ndarray,
         User-supplied minimum thickness to constrain search window in quasi-space. Default is None.
     max_thickness: float  | None
         User-supplied maximum thickness to constrain search window in quasi-space. Default is None.
+    n_ambient: float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -46,9 +51,9 @@ def calculate_physical_constraints(time: np.ndarray,
     logger.info(f"Measured delay: {EngFormatter('s')(delta_time)}.")
 
     # Time domain geometric constraint: first echo must fit in window
-    # t_echo = t_ref + (3n-1)*d/c <= end_sam  =>  d <= c*(end_sam - t_ref)/(3n-1)
+    # t_echo = t_ref + (3n-n_ambient)*d/c <= end_sam  =>  d <= c*(end_sam - t_ref)/(3n-n_ambient)
     end_sam = np.max(time)
-    max_thickness_from_window = c * (end_sam - ref_peak_time) / (3 * n_min - 1)
+    max_thickness_from_window = c * (end_sam - ref_peak_time) / (3 * n_min - n_ambient)
     logger.info(f"Max thickness (from time window): {EngFormatter('m')(max_thickness_from_window)}.")
 
     # Final bounds on n (start with defaults)
@@ -58,7 +63,7 @@ def calculate_physical_constraints(time: np.ndarray,
     # Check if min_thickness tightens n_max_final
     # d >= min_thickness implies n <= 1 + delta_time * c / min_thickness
     if min_thickness is not None:
-        n_from_min_thickness = 1 + delta_time * c / min_thickness
+        n_from_min_thickness = n_ambient + delta_time * c / min_thickness
         if n_from_min_thickness < n_max_final:
             logger.info(
                 f"min_thickness={EngFormatter('m')(min_thickness)} "
@@ -71,9 +76,9 @@ def calculate_physical_constraints(time: np.ndarray,
                 f"but n_max={n_max_final:.2f} is already tighter."
             )
     # Check if max_thickness tightens n_min_final
-    # d <= max_thickness implies n >= 1 + delta_time * c / max_thickness
+    # d <= max_thickness implies n >= n_ambient + delta_time * c / max_thickness
     if max_thickness is not None:
-        n_from_max_thickness = 1 + delta_time * c / max_thickness
+        n_from_max_thickness = n_ambient + delta_time * c / max_thickness
         if n_from_max_thickness > n_min_final:
             logger.info(
                 f"max_thickness={EngFormatter('m')(max_thickness)} "
@@ -102,11 +107,11 @@ def calculate_physical_constraints(time: np.ndarray,
             f"Check thickness constraints."
         )
     # Calculate quasi-freq bounds using effective n bounds
-    # q_FP = 2*n*delta_time/(n-1)
+    # q_FP = 2*n*delta_time/(n-n_ambient)
     # Lower q_FP from higher n (approaches 2*delta_time as n->inf)
     # Higher q_FP from lower n (diverges as n->1)
-    min_quasi_freq = 2 * delta_time * n_max_final / (n_max_final - 1)
-    max_quasi_freq = 2 * delta_time * n_min_final / (n_min_final - 1)
+    min_quasi_freq = 2 * delta_time * n_max_final / (n_max_final - n_ambient)
+    max_quasi_freq = 2 * delta_time * n_min_final / (n_min_final - n_ambient)
     logger.info(
         f"Effective n bounds: [{n_min_final:.2f}, {n_max_final:.2f}]."
     )
@@ -153,6 +158,7 @@ def compute_search_bounds(
     search_range: float = 0.10,
     n_min: float = 1.3,
     n_max: float = 8.0,
+    n_ambient: float = N_AIR,
 ) -> ThicknessSearchBounds:
     """Compute thickness search bounds and freq decimation from a single set of physics.
 
@@ -178,6 +184,9 @@ def compute_search_bounds(
         Safety-rail minimum refractive index.  Default 1.3.
     n_max : float
         Safety-rail maximum refractive index.  Default 8.0.
+    n_ambient : float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -186,10 +195,10 @@ def compute_search_bounds(
     has_echo_n = echoes_n is not None and not np.isnan(echoes_n)
 
     if has_echo_n:
-        # Echo-aware path: margin on (n-1)
-        excess = echoes_n - 1.0
-        n_low = 1.0 + excess * (1.0 - search_range)
-        n_high = 1.0 + excess * (1.0 + search_range)
+        # Echo-aware path: margin on the excess over the ambient index
+        excess = echoes_n - n_ambient
+        n_low = n_ambient + excess * (1.0 - search_range)
+        n_high = n_ambient + excess * (1.0 + search_range)
         # Clamp to safety rails
         n_low = max(n_low, n_min)
         n_high = min(n_high, n_max)
@@ -214,9 +223,9 @@ def compute_search_bounds(
         logger.info(f"No echo n available, using safety-rail bounds: "
                     f"n_low={n_low:.3f}, n_high={n_high:.3f}")
 
-    # d = delta_time * c / (n - 1)  =>  lower n → higher d
-    d_max_from_n = delta_time * c / (n_low - 1.0)
-    d_min_from_n = delta_time * c / (n_high - 1.0)
+    # d = delta_time * c / (n - n_ambient)  =>  lower n → higher d
+    d_max_from_n = delta_time * c / (n_low - n_ambient)
+    d_min_from_n = delta_time * c / (n_high - n_ambient)
 
     if has_echo_n:
         d_min = max(d_min_from_n, d_guess * (1.0 - search_range))
@@ -234,7 +243,7 @@ def compute_search_bounds(
         d_guess = float(np.clip(d_guess, d_min, d_max))
 
     # Freq decimation: FP period from conservative n_low
-    nd_max = n_low / (n_low - 1.0) * delta_time * c
+    nd_max = n_low / (n_low - n_ambient) * delta_time * c
     fp_period_hz = c / (2.0 * nd_max)
     df = frequency[1] - frequency[0]
     freq_step = max(1, int(fp_period_hz / df / 4))

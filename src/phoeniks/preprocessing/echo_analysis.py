@@ -6,7 +6,7 @@ from scipy.constants import c
 from scipy.optimize import minimize
 from scipy.signal import correlate, find_peaks, hilbert
 
-from ..types import EchoAnalysisDebug, EchoAnalysisResult, THzData
+from ..types import N_AIR, EchoAnalysisDebug, EchoAnalysisResult, THzData
 from ..utils.signal import find_time_delay, measure_pulse_width
 
 logger = logging.getLogger(__name__)
@@ -71,7 +71,7 @@ def _main_pulse_misfit(params, ref_spectrum, freq, sam, main_pulse_mask):
     return np.sum(diff**2) / np.sum(sam[main_pulse_mask] ** 2)
 
 
-def _absorption_at_peak(sam, main_pulse_mask, dt, variance, echo_amplitude, n, d):
+def _absorption_at_peak(sam, main_pulse_mask, dt, variance, echo_amplitude, n, d, n_ambient):
     """Power absorption coefficient at the main pulse's spectral peak, from the echo and the
     broadening the reference fit found.
 
@@ -113,7 +113,7 @@ def _absorption_at_peak(sam, main_pulse_mask, dt, variance, echo_amplitude, n, d
 
     broadened = np.fft.irfft(spectrum * np.exp(-2 * (np.pi * freq) ** 2 * 2 * variance), n_padded)
     broadened_peak = np.max(np.abs(hilbert(broadened[:len(sam)])))
-    r_squared = ((n - 1) / (n + 1)) ** 2
+    r_squared = ((n - n_ambient) / (n + n_ambient)) ** 2
     ratio = echo_amplitude / (r_squared * broadened_peak)
     alpha_flat = -np.log(ratio) / d if 0 < ratio < 1 else 0.0
     alpha_broadening = 4 * np.pi**2 * peak_frequency**2 * variance / d
@@ -218,6 +218,7 @@ def _extract_first_echo(
     max_echoes: int = 5,
     snr_threshold: float = 5.0,
     consistency_tolerance: float = 0.5,
+    n_ambient: float = N_AIR,
 ) -> dict:
     """Detect first echo and extract optical constants if valid.
 
@@ -329,13 +330,14 @@ def _extract_first_echo(
 
     # Derive optical constants from echo timing
     tau_echo = max_time - sam_peak_time
-    n = tau_echo / (tau_echo - 2 * abs(delta_time))
-    d = abs(delta_time) * c / (n - 1)
-    r_squared = ((n - 1) / (n + 1)) ** 2
+    # tau = 2 n d / c and delta_time = (n - n_ambient) d / c, the sample replacing ambient
+    n = n_ambient * tau_echo / (tau_echo - 2 * abs(delta_time))
+    d = abs(delta_time) * c / (n - n_ambient)
+    r_squared = ((n - n_ambient) / (n + n_ambient)) ** 2
 
-    # Check 3: Sub-1 refractive index
-    if n <= 1:
-        return {"has_echo": False, "reason": f"Derived n={n:.2f} <= 1 (unphysical)"}
+    # Check 3: an index at or below the ambient one
+    if n <= n_ambient:
+        return {"has_echo": False, "reason": f"Derived n={n:.2f} <= {n_ambient:g} (unphysical)"}
 
     # Field attenuation coefficient from the echo amplitude: the echo travels 2d further than the
     # main pulse, so echo / main = r^2 * exp(-2 * alpha_field * d). The power absorption
@@ -348,7 +350,7 @@ def _extract_first_echo(
         alpha = 0.0
 
     # Check 4: Physics consistency via transmission
-    fresnel_transmission = 4 * n / (n + 1) ** 2
+    fresnel_transmission = 4 * n * n_ambient / (n + n_ambient) ** 2
     predicted_sam = ref_peak_amplitude * fresnel_transmission * np.exp(-alpha * d)
     consistency_ratio = sam_peak_amplitude / predicted_sam
 
@@ -637,6 +639,7 @@ def analyze_echoes(
     n_max: float = 8.0,
     max_echoes: int = 5,
     main_pulse_half_width: float = 2.0,
+    n_ambient: float = N_AIR,
 ) -> THzData:
     """Detect echoes in sam trace, extract optical constants and provide window suggestions.
 
@@ -653,6 +656,9 @@ def analyze_echoes(
     main_pulse_half_width: float
         The main pulse extent is the sample peak +- main_pulse_half_width * FWHM of the
         reference pulse. Must be positive. Default 2.0
+    n_ambient: float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -740,7 +746,7 @@ def analyze_echoes(
     # n_avg = (n_min+n_max)/2: an echo expected inside the main pulse range leaves nothing to
     # search. One expected just beyond it is searched, and the echo found decides (below).
     n_avg = 0.5 * (n_min + n_max)
-    echo_sep = 2 * abs(delta_time) * n_avg / (n_avg - 1)
+    echo_sep = 2 * abs(delta_time) * n_avg / (n_avg - n_ambient)
     resolution_factor = main_pulse_half_width
     if echo_sep < resolution_factor * pulse_width:
         logger.info(
@@ -820,8 +826,8 @@ def analyze_echoes(
     # We can know from physical constraints and reasonable ranges of refractive index,
     # in which time window echoes should appear
     # First echo window (single echo)
-    echo_factor_high_n = 2 * n_max / (n_max - 1)  # = 2.5 for n=5
-    echo_factor_low_n = 2 * n_min / (n_min - 1)  # = 8.67 for n=1.3
+    echo_factor_high_n = 2 * n_max / (n_max - n_ambient)  # = 2.5 for n=5
+    echo_factor_low_n = 2 * n_min / (n_min - n_ambient)  # = 8.67 for n=1.3
 
     search_start = sam_peak_time + echo_factor_high_n * abs(delta_time)
     search_end_full = sam_peak_time + echo_factor_low_n * abs(delta_time) * max_echoes
@@ -892,6 +898,7 @@ def analyze_echoes(
         max_echoes=max_echoes,
         snr_threshold=5.0,
         consistency_tolerance=0.5,
+        n_ambient=n_ambient,
     )
 
     # Main pulse and echo each span the main pulse range, so a first echo found closer than twice
@@ -931,7 +938,7 @@ def analyze_echoes(
         # is the one at the spectral peak, with the broadening accounted for.
         alpha, alpha_frequency = _absorption_at_peak(
             sam, main_pulse_mask, dt, opt_result.x[2] * 1e-24,
-            echo_result["echo_amplitude"], echo_result["n"], echo_result["d"])
+            echo_result["echo_amplitude"], echo_result["n"], echo_result["d"], n_ambient)
         echo_result["alpha"] = alpha
         logger.info(f"Absorption at {alpha_frequency / 1e12:.1f} THz:\t{alpha / 100:.2f} 1/cm")
     else:

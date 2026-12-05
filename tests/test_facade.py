@@ -177,7 +177,8 @@ def test_the_automatic_thickness_searches_the_echo_index_range(monkeypatch):
     cfg.echo.n_min, cfg.echo.n_max = 1.4, 2.0
     cfg.thickness = ThicknessConfig(min_thickness=1.0e-3, max_thickness=2.0e-3)
     phoeniks.extract(reference=ref, sample=sam, thickness="auto", config=cfg)
-    assert seen == {"n_min": 1.4, "n_max": 2.0, "min_thickness": 1.0e-3, "max_thickness": 2.0e-3}
+    assert seen == {"n_min": 1.4, "n_max": 2.0, "n_ambient": 1.00027,
+                    "min_thickness": 1.0e-3, "max_thickness": 2.0e-3}
 
 
 @pytest.mark.parametrize("full_grid", [False, True])

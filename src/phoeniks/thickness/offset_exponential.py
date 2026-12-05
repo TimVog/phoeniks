@@ -8,7 +8,7 @@ from scipy.optimize import curve_fit, differential_evolution, minimize
 from ..extraction.optimization import OptimizationConfig, _optimize_nk_loop
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
 from ..preprocessing.windowing import echo_cutoff, echoes_in_window
-from ..types import Layer, LayerStack, ThicknessResult, THzData
+from ..types import N_AIR, Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from .bounds import compute_search_bounds
 from .trials import at_wall, computed, edge, failure, recorded
@@ -149,6 +149,7 @@ def oe_thickness(data: THzData,
                  freq_start: float | None = None,
                  freq_end: float | None = None,
                  config: OptimizationConfig | None = None,
+                 n_ambient: float = N_AIR,
                  ) -> THzData:
     """
     Offset-exponential-based thickness extraction. Wrong thicknesses lead to inflection points in n and k,
@@ -182,6 +183,9 @@ def oe_thickness(data: THzData,
         Start frequency for OE fitness evaluation in (Hz). Default None uses data.windowed.freq_range.
     freq_end: float | None
         End frequency for OE fitness evaluation in (Hz). Default None uses data.windowed.freq_range.
+    n_ambient: float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -218,7 +222,7 @@ def oe_thickness(data: THzData,
     bounds = compute_search_bounds(
         delta_time, frequency, d_guess,
         echoes_n=echoes_n, search_range=search_range,
-        n_min=n_min, n_max=n_max,
+        n_min=n_min, n_max=n_max, n_ambient=n_ambient,
     )
     d_min, d_max, d_guess = bounds.d_min, bounds.d_max, bounds.d_guess
     if config is None:
@@ -233,7 +237,8 @@ def oe_thickness(data: THzData,
         opt_config = config
 
     # Build PathBuilder with thickness=None (d_solve mode)
-    layer_stack = LayerStack(layers=[Layer("sample", thickness=None, material="solve")])
+    layer_stack = LayerStack(layers=[Layer("sample", thickness=None, material="solve")],
+                             n_ambient=n_ambient)
     n_echoes = echoes_in_window(data)
     time_cutoff = echo_cutoff(data)
     builder = PathBuilder(layer_stack,
@@ -255,7 +260,7 @@ def oe_thickness(data: THzData,
             echoes=data.echoes, windowed=data.windowed,
             thickness=ThicknessResult(value=d, method="trial"),
         )
-        data_at_d = get_initial_refractive_index(data_at_d)
+        data_at_d = get_initial_refractive_index(data_at_d, n_ambient=n_ambient)
         n_opt, k_opt, tnc_mask = _optimize_nk_loop(
             data_at_d, transfer_function, d=d, config=opt_config,
             transfer_function_dn=transfer_function_dn

@@ -9,7 +9,7 @@ from scipy.optimize import minimize
 from ..extraction.optimization import OptimizationConfig, _optimize_nk_loop
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
 from ..preprocessing.windowing import echo_cutoff, echoes_in_window
-from ..types import Layer, LayerStack, ThicknessResult, THzData
+from ..types import N_AIR, Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from ..utils.signal import find_time_delay
 from .bounds import compute_search_bounds
@@ -63,6 +63,7 @@ def tv_pathbuilder(
     freq_start: float | None = None,
     freq_end: float | None = None,
     config: OptimizationConfig | None = None,
+    n_ambient: float = N_AIR,
 ) -> THzData:
     """TV thickness extraction using FP-aware transfer function with COBYLA optimization.
 
@@ -92,6 +93,9 @@ def tv_pathbuilder(
     config : OptimizationConfig | None
         Optimization settings for n,k extraction. If None, uses defaults with physics-informed
         freq_step computed from FP period.
+    n_ambient : float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -121,7 +125,7 @@ def tv_pathbuilder(
     bounds = compute_search_bounds(
         delta_time, frequency, d_guess,
         echoes_n=echoes_n, search_range=search_range,
-        n_min=n_min, n_max=n_max,
+        n_min=n_min, n_max=n_max, n_ambient=n_ambient,
     )
     d_min, d_max, d_guess = bounds.d_min, bounds.d_max, bounds.d_guess
     if config is None:
@@ -135,7 +139,8 @@ def tv_pathbuilder(
         opt_config = config
 
     # Build PathBuilder with thickness=None (d_solve mode)
-    layer_stack = LayerStack(layers=[Layer("sample", thickness=None, material="solve")])
+    layer_stack = LayerStack(layers=[Layer("sample", thickness=None, material="solve")],
+                             n_ambient=n_ambient)
     n_echoes = echoes_in_window(data)
     time_cutoff = echo_cutoff(data)
     builder = PathBuilder(layer_stack,
@@ -160,7 +165,7 @@ def tv_pathbuilder(
             echoes=data.echoes, windowed=data.windowed,
             thickness=ThicknessResult(value=d, method="trial"),
         )
-        data_at_d = get_initial_refractive_index(data_at_d)
+        data_at_d = get_initial_refractive_index(data_at_d, n_ambient=n_ambient)
         n_opt, k_opt, tnc_mask = _optimize_nk_loop(
             data_at_d, transfer_function, d=d, config=opt_config,
             transfer_function_dn=transfer_function_dn
@@ -205,7 +210,7 @@ def _dorney_initialize_nk(time: np.ndarray,
                           H: np.ndarray,
                           n_echoes: int | str,
                           d_guess: float,
-                          n_0: float = 1.00027,
+                          n_ambient: float = N_AIR,
                           k_max: float = 0.5) -> tuple[float, float, float]:
     """Returns estimate on the average refractive index by checking for the peak of the impulse response in time domain.
 
@@ -221,8 +226,8 @@ def _dorney_initialize_nk(time: np.ndarray,
         Number of echoes in the sample array. "infinite" for infinite echoes.
     d_guess: float
         Guess on sample thickness in (m).
-    n_0: float
-        Refractive index of the surrounding medium. Default is 1.00027 (air).
+    n_ambient: float
+        Refractive index of the surrounding medium. Default N_AIR, dry air.
     k_max: float
         Maximum imaginary refractive index.
 
@@ -244,7 +249,7 @@ def _dorney_initialize_nk(time: np.ndarray,
     # t_irfft = np.arange(len(H_time_domain)) * dt
     # delta_time = t_irfft[np.argmax(np.abs(H_time_domain))]
     delta_time, _, _ = find_time_delay(time, ref, sam)
-    n_initial = (delta_time * c / d_guess) + n_0
+    n_initial = (delta_time * c / d_guess) + n_ambient
 
     # Build transfer function using PathBuilder
     if n_echoes == "infinite":
@@ -252,7 +257,7 @@ def _dorney_initialize_nk(time: np.ndarray,
     else:
         max_echoes = int(n_echoes)
 
-    layer_stack = LayerStack([Layer("sample", thickness=d_guess)], n_ambient=n_0)
+    layer_stack = LayerStack([Layer("sample", thickness=d_guess)], n_ambient=n_ambient)
     config = PathBuilderConfig(max_echoes=max_echoes)
     builder = PathBuilder(layer_stack, config)
     builder.build_paths()
@@ -270,7 +275,7 @@ def _dorney_gradient_descent(omega: np.ndarray,
                              n_initial: float,
                              k_initial: float,
                              n_echoes: int | str,
-                             n_0: float = 1.00027,
+                             n_ambient: float = N_AIR,
                              gain: float = 1.0,
                              x_tolerance: float = 1e-8,
                              max_iter: int = 100) -> tuple[np.ndarray, np.ndarray]:
@@ -293,8 +298,8 @@ def _dorney_gradient_descent(omega: np.ndarray,
         Initial (constant) value of the imaginary part of the refractive index.
     n_echoes: int | str
         Number of detected echoes.
-    n_0: float
-        Refractive index of the surrounding medium. Default is 1.00027 for air.
+    n_ambient: float
+        Refractive index of the surrounding medium. Default N_AIR, dry air.
     gain: float = 1.0
         Dimensionless initial step. The step at each frequency starts at
         gain * c / (omega * d_guess) and is halved whenever it does not lower the error there.
@@ -314,7 +319,7 @@ def _dorney_gradient_descent(omega: np.ndarray,
     else:
         max_echoes = int(n_echoes)
 
-    layer_stack = LayerStack([Layer("sample", thickness=d_guess)], n_ambient=n_0)
+    layer_stack = LayerStack([Layer("sample", thickness=d_guess)], n_ambient=n_ambient)
     config = PathBuilderConfig(max_echoes=max_echoes)
     builder = PathBuilder(layer_stack, config)
     builder.build_paths()
@@ -382,7 +387,7 @@ def tv_dorney(data: THzData,
             n_min: float = 1.2,
             n_max: float = 8.0,
             tolerance: float = 1e-7,
-            n_0: float = 1.00027,
+            n_ambient: float = N_AIR,
             k_max: float = 0.5) -> THzData:
     """
     tv_dorney is a local thickness extraction algorithm from THz-TDS data.
@@ -409,8 +414,8 @@ def tv_dorney(data: THzData,
         Max. expected refractive index, which restricts possible thickness values for the sample. Default is 8.0.
     tolerance: float
         Tolerance of the optimization algorithm (stop condition) in (m). Default is 100 nm.
-    n_0: float
-        Refractive index of air which was before at the sample's position. Default is 1.00027.
+    n_ambient: float
+        Refractive index of the medium the sample replaces, around it and in the reference path. Default N_AIR, dry air.
     k_max: float
         Maximum imaginary refractive index.
 
@@ -445,10 +450,10 @@ def tv_dorney(data: THzData,
     omega = data.windowed.circular_frequency
     H = data.windowed.measured_transfer_function
     n_echoes = echoes_in_window(data)
-    n_initial, k_initial, delta_time = _dorney_initialize_nk(time, data.windowed.ref_time_signal, data.windowed.sam_time_signal, omega, H, n_echoes, d_guess, n_0, k_max)
+    n_initial, k_initial, delta_time = _dorney_initialize_nk(time, data.windowed.ref_time_signal, data.windowed.sam_time_signal, omega, H, n_echoes, d_guess, n_ambient, k_max)
     # Compute thickness bounds
-    d_min = delta_time * c / (n_max - n_0)
-    d_max = delta_time * c / (n_min - n_0)
+    d_min = delta_time * c / (n_max - n_ambient)
+    d_max = delta_time * c / (n_min - n_ambient)
     if not d_min <= d_guess <= d_max:
         if d_min > d_guess:
             logger.warning(f"Guessed thickness d={EngFormatter('m')(d_guess)} outside boundaries, "
@@ -458,7 +463,7 @@ def tv_dorney(data: THzData,
             logger.warning(f"Guessed thickness d={EngFormatter('m')(d_guess)} outside boundaries, "
                            f"set to d={EngFormatter('m')(d_max)}.")
             d_guess = d_max
-        n_initial, k_initial, delta_time = _dorney_initialize_nk(time, data.windowed.ref_time_signal, data.windowed.sam_time_signal, omega, H, n_echoes, d_guess, n_0,
+        n_initial, k_initial, delta_time = _dorney_initialize_nk(time, data.windowed.ref_time_signal, data.windowed.sam_time_signal, omega, H, n_echoes, d_guess, n_ambient,
                                                                  k_max)
     logger.info(f"Initial values for d={EngFormatter('m')(d_guess)}: n={n_initial:.2f}, k={k_initial:.2f}.")
     # Construct frequency mask
@@ -470,7 +475,7 @@ def tv_dorney(data: THzData,
 
     # Optimize thickness
     def objective(d):
-        n, k = _dorney_gradient_descent(omega_mask, H_mask, d[0], n_initial, k_initial, n_echoes, n_0)
+        n, k = _dorney_gradient_descent(omega_mask, H_mask, d[0], n_initial, k_initial, n_echoes, n_ambient)
         logger.info(f"Optimizing thickness:\t{EngFormatter('m')(d[0])}\t"
                     f"n_mean={np.mean(n):.2f}\tk_mean={np.mean(k):.2f}")
         return _compute_total_variation(n, k, np.ones(len(n), dtype=bool))
@@ -498,7 +503,8 @@ def _goumarre_extract_nk(omega: np.ndarray,
                          d: float,
                          n_min: float = 1.2,
                          n_max: float = 8.0,
-                         iterations: int = 40) -> tuple[np.ndarray, np.ndarray]:
+                         iterations: int = 40,
+                         n_ambient: float = N_AIR) -> tuple[np.ndarray, np.ndarray]:
     """
     Extract n and k at every frequency at once using Goumarre's method.
 
@@ -520,6 +526,9 @@ def _goumarre_extract_nk(omega: np.ndarray,
         Upper end of the search interval for n. Default is 8.0.
     iterations: int
         Number of bisection steps. Default is 40.
+    n_ambient: float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -534,20 +543,20 @@ def _goumarre_extract_nk(omega: np.ndarray,
 
     # 1. Compute phase bounds for n (Eq. 16-17)
     # DOES NOT WORK due to wrapped phase
-    # n_min = 1 + (phase_H - np.pi) / optical_delay
-    # n_max = 1 + (phase_H + np.pi) / optical_delay
+    # n_min = n_ambient + (phase_H - np.pi) / optical_delay
+    # n_max = n_ambient + (phase_H + np.pi) / optical_delay
 
     # Ensure n_min < n_max and physical (n > 1)
     if n_min > n_max:
         n_min, n_max = n_max, n_min
-    n_min = max(n_min, 1.0)
+    n_min = max(n_min, n_ambient)
 
     # 2. Helper: compute X(n) = exp(-2 * k * omega * d / c) via quadratic (Eq. 11-14)
     def compute_X(n):
-        # Fresnel coefficients (Eq. 9, for n_0 = 1)
-        T_as = 2 / (n + 1)
-        T_sa = 2 * n / (n + 1)
-        R_sa = -(n - 1) / (n + 1)
+        # Fresnel coefficients (Eq. 9), with the ambient index
+        T_as = 2 * n_ambient / (n + n_ambient)
+        T_sa = 2 * n / (n + n_ambient)
+        R_sa = -(n - n_ambient) / (n + n_ambient)
 
         # Quadratic: R_sa^4 * X^2 - B * X + 1 = 0
         phase_term = 2 * n * optical_delay
@@ -573,8 +582,8 @@ def _goumarre_extract_nk(omega: np.ndarray,
         atan2_y = R_sa**2 * X * np.sin(phase_term)
         atan2_x = 1 - R_sa**2 * X * np.cos(phase_term)
 
-        # Earlier error (wrong sign!): phase_H - (n - 1) * optical_delay - np.arctan2(atan2_y, atan2_x)
-        return phase_H + (n - 1) * optical_delay - np.arctan2(atan2_y, atan2_x)
+        # Earlier error (wrong sign!): phase_H - (n - n_ambient) * optical_delay - np.arctan2(...)
+        return phase_H + (n - n_ambient) * optical_delay - np.arctan2(atan2_y, atan2_x)
 
     # 4. Root-find: solve delta_phi(n) = 0 by bisection, where the sign changes in the interval
     low = np.full(len(omega), n_min, dtype=float)
@@ -603,7 +612,8 @@ def tv_goumarre(data: THzData,
     freq_end: float | None = None,
     n_min: float = 1.2,
     n_max: float = 8.0,
-    tolerance: float = 1e-7) -> THzData:
+    tolerance: float = 1e-7,
+    n_ambient: float = N_AIR) -> THzData:
     """
     tv_goumarre is a local thickness extraction algorithm from THz-TDS data.
     By measuring the introduced oscillation when providing the wrong thickness,
@@ -627,6 +637,9 @@ def tv_goumarre(data: THzData,
         Max. expected refractive index, which restricts possible thickness values for the sample. Default is 8.0.
     tolerance: float
         Tolerance of the optimization algorithm (stop condition) in (m). Default is 100 nm.
+    n_ambient: float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -666,8 +679,8 @@ def tv_goumarre(data: THzData,
     delta_time = np.abs(time[np.argmax(np.abs(data.windowed.ref_time_signal))] -
                         time[np.argmax(np.abs(data.windowed.sam_time_signal))])
     # Compute thickness bounds
-    d_min = delta_time * c / (n_max - 1)
-    d_max = delta_time * c / (n_min - 1)
+    d_min = delta_time * c / (n_max - n_ambient)
+    d_max = delta_time * c / (n_min - n_ambient)
     if not d_min <= d_guess <= d_max:
         if d_min > d_guess:
             logger.warning(f"Guessed thickness d={EngFormatter('m')(d_guess)} outside boundaries, "
@@ -689,7 +702,8 @@ def tv_goumarre(data: THzData,
 
     def objective(d):
         _iteration_count[0] += 1
-        n, k = _goumarre_extract_nk(omega_mask, H_mask, d[0], n_min, n_max)
+        n, k = _goumarre_extract_nk(omega_mask, H_mask, d[0], n_min, n_max,
+                                    n_ambient=n_ambient)
         valid = ~(np.isnan(n) | np.isnan(k))
         nan_count = np.sum(~valid)
         _last_nan_count[0] = nan_count

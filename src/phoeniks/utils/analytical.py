@@ -4,7 +4,7 @@ import numpy as np
 from scipy.constants import c
 from scipy.optimize import minimize
 
-from phoeniks.types import InitialResult, THzData
+from phoeniks.types import N_AIR, InitialResult, THzData
 
 logger = logging.getLogger(__name__)
 
@@ -80,10 +80,10 @@ def compute_initial_nk(ω: np.ndarray,
         - Phase offset (if correct_phase is True) in multiples of 2pi
     """
     if ω[0] == 0:
-        n = 1 - (c / (ω[1:] * d)) * np.unwrap(np.angle(H[1:]))
+        n = n_0 - (c / (ω[1:] * d)) * np.unwrap(np.angle(H[1:]))
         n = np.hstack((n[0], n))
     else:
-        n = 1 - (c / (ω * d)) * np.unwrap(np.angle(H))
+        n = n_0 - (c / (ω * d)) * np.unwrap(np.angle(H))
     if correct_phase:
         res = minimize(_calc_phase_std, x0=0, args=(n, ω, d, correct_phase_range),
                        method='Nelder-Mead', options={"initial_simplex": np.array([[0], [5]])}, tol=0.1)
@@ -119,7 +119,8 @@ def compute_initial_nk(ω: np.ndarray,
 
 def get_initial_refractive_index(data: THzData,
                                  correct_phase: bool = True,
-                                 correct_phase_range: tuple[float, float] | None = None) -> THzData:
+                                 correct_phase_range: tuple[float, float] | None = None,
+                                 n_ambient: float = N_AIR) -> THzData:
     """Retrieves the initial, complex refractive index for the given dataset.
     'calculate_fft(data)' has to be executed before this function.
 
@@ -137,6 +138,9 @@ def get_initial_refractive_index(data: THzData,
         at 0 Hz from leaving no range at all. A wrong offset adds m * 2 * pi * c / (omega * d) to
         n, which stands out most at low frequencies, where the true n also varies least. And the
         range has to hold signal, which a fixed range need not.
+    n_ambient: float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -147,7 +151,6 @@ def get_initial_refractive_index(data: THzData,
         raise ValueError("Circular frequency not available. Please execute first 'calculate_fft(data)'.")
     if data.thickness is None or data.thickness.value is None:
         raise ValueError("Thickness not available...") # TODO
-    n_0 = 1.00027  # air surrounding the sample
     ω = data.windowed.circular_frequency
     H = data.windowed.measured_transfer_function
 
@@ -159,7 +162,7 @@ def get_initial_refractive_index(data: THzData,
         f_low, f_high = data.windowed.freq_range
         f_1 = max(f_low, f_high / 10)
         correct_phase_range = (f_1, min(f_high, 3 * f_1))
-    n, k, phase_offset = compute_initial_nk(ω, d, H, n_0, correct_phase, correct_phase_range)
+    n, k, phase_offset = compute_initial_nk(ω, d, H, n_ambient, correct_phase, correct_phase_range)
     initial_data = InitialResult(
     n=n,
     k=k,

@@ -10,7 +10,7 @@ from scipy.constants import c
 from scipy.optimize import differential_evolution, minimize
 
 from ..preprocessing.windowing import echo_cutoff, echoes_in_window
-from ..types import Layer, LayerStack, OptimizedResult, THzData
+from ..types import N_AIR, Layer, LayerStack, OptimizedResult, THzData
 from ..utils.validation import validate_layer_stack
 from .error_functions import duvillaret, duvillaret_grad, zhou
 from .path_builder import PathBuilder, PathBuilderConfig
@@ -377,6 +377,7 @@ def optimize_refractive_index(
     max_echoes: int = 5,
     config: OptimizationConfig | None = None,
     on_frequency: Callable[[int, int, float, float, float], None] | None = None,
+    n_ambient: float = N_AIR,
 ) -> THzData:
     """
     Uses numerical optimization to find n and k values across frequency range
@@ -395,6 +396,9 @@ def optimize_refractive_index(
     on_frequency : Callable | None
         Called after each frequency with (frequencies done, frequencies in total, frequency
         in Hz, n, k), for progress and live display. See _optimize_nk_loop.
+    n_ambient : float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -423,7 +427,7 @@ def optimize_refractive_index(
             raise ValueError("Data missing echo analysis. Run analyze_echoes() first.")
         layer_stack = LayerStack(layers=[
             Layer("sample", thickness=data.thickness.value)
-        ])
+        ], n_ambient=n_ambient)
         n_echoes_to_use = echoes_in_window(data)
     else:
         if not validate_layer_stack(layer_stack):

@@ -10,7 +10,7 @@ from dataclasses import replace
 import numpy as np
 from scipy.constants import c
 
-from ..types import ThicknessResult, THzData
+from ..types import N_AIR, ThicknessResult, THzData
 from ..utils.signal import find_time_delay
 from .offset_exponential import oe_thickness
 from .quasi_space import extract_thickness_quasi_space, qs_scheller
@@ -31,20 +31,22 @@ REACH = {"oe": 0.20, "tv_dorney": 0.40, "tv_goumarre": 0.40, "tv_pathbuilder": 0
 EDGE = 0.95
 
 _RUN = {
-    "oe": lambda data, d, n, lo, hi: oe_thickness(
-        data, d_guess=d, n_min=lo, n_max=hi, search_range=REACH["oe"]),
-    "tv_dorney": lambda data, d, n, lo, hi: tv_dorney(
-        data, d_guess=d, n_min=lo, n_max=hi),
-    "tv_goumarre": lambda data, d, n, lo, hi: tv_goumarre(
-        data, d_guess=d, n_min=lo, n_max=hi),
-    "tv_pathbuilder": lambda data, d, n, lo, hi: tv_pathbuilder(
-        data, d_guess=d, n_min=lo, n_max=hi, search_range=REACH["tv_pathbuilder"]),
-    "qs_scheller": lambda data, d, n, lo, hi: qs_scheller(
-        data, d_guess=d, n_guess=n, n_min=lo, n_max=hi, search_range=REACH["qs_scheller"]),
+    "oe": lambda data, d, n, lo, hi, amb: oe_thickness(
+        data, d_guess=d, n_min=lo, n_max=hi, search_range=REACH["oe"], n_ambient=amb),
+    "tv_dorney": lambda data, d, n, lo, hi, amb: tv_dorney(
+        data, d_guess=d, n_min=lo, n_max=hi, n_ambient=amb),
+    "tv_goumarre": lambda data, d, n, lo, hi, amb: tv_goumarre(
+        data, d_guess=d, n_min=lo, n_max=hi, n_ambient=amb),
+    "tv_pathbuilder": lambda data, d, n, lo, hi, amb: tv_pathbuilder(
+        data, d_guess=d, n_min=lo, n_max=hi, search_range=REACH["tv_pathbuilder"],
+        n_ambient=amb),
+    "qs_scheller": lambda data, d, n, lo, hi, amb: qs_scheller(
+        data, d_guess=d, n_guess=n, n_min=lo, n_max=hi, search_range=REACH["qs_scheller"],
+        n_ambient=amb),
 }
 
 
-def pulse_index(data: THzData, d: float) -> float:
+def pulse_index(data: THzData, d: float, n_ambient: float = N_AIR) -> float:
     """The index the pulse delay implies at thickness d, 1 + c * dt / d.
 
     A group index, good to the few percent qs_scheller needs to place its quasi-space window,
@@ -56,6 +58,9 @@ def pulse_index(data: THzData, d: float) -> float:
         Data with windowed field populated.
     d: float
         Thickness in (m).
+    n_ambient: float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -66,7 +71,7 @@ def pulse_index(data: THzData, d: float) -> float:
         raise ValueError("Data missing windowed traces. Run window() first.")
     w = data.windowed
     dt = find_time_delay(w.time, w.ref_time_signal, w.sam_time_signal)[0]
-    return float(1.0 + c * dt / d)
+    return float(n_ambient + c * dt / d)
 
 
 def refine_single(data: THzData,
@@ -74,7 +79,8 @@ def refine_single(data: THzData,
                   seed: float,
                   n_min: float = 1.3,
                   n_max: float = 8.0,
-                  n_guess: float | None = None) -> ThicknessResult:
+                  n_guess: float | None = None,
+                  n_ambient: float = N_AIR) -> ThicknessResult:
     """Run one local algorithm from the seed and judge whether it returned a value.
 
     A result counts as failed, value nan with the reason given, when the algorithm raised an
@@ -97,6 +103,9 @@ def refine_single(data: THzData,
     n_guess: float | None
         Index that places qs_scheller's quasi-space window. Default None takes
         pulse_index(data, seed). The other algorithms ignore it.
+    n_ambient: float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -108,11 +117,11 @@ def refine_single(data: THzData,
     if seed <= 0:
         raise ValueError(f"seed must be positive, got {seed}.")
     if name == "qs_scheller" and n_guess is None:
-        n_guess = pulse_index(data, seed)
+        n_guess = pulse_index(data, seed, n_ambient)
 
     d, reason, trials = np.nan, "", []
     try:
-        result = _RUN[name](data, seed, n_guess, n_min, n_max).thickness
+        result = _RUN[name](data, seed, n_guess, n_min, n_max, n_ambient).thickness
         d, trials = float(result.value), list(result.trials or [])
     except Exception as error:  # an algorithm that raises is one that returned nothing
         reason = str(error) or type(error).__name__
@@ -162,7 +171,8 @@ def refine_thickness(data: THzData,
                      n_min: float = 1.3,
                      n_max: float = 8.0,
                      n_guess: float | None = None,
-                     quasi_space_options: dict | None = None) -> THzData:
+                     quasi_space_options: dict | None = None,
+                     n_ambient: float = N_AIR) -> THzData:
     """Seed, refine, median: the local algorithms from one seed, and the median of those that
     returned a value.
 
@@ -190,6 +200,9 @@ def refine_thickness(data: THzData,
     quasi_space_options: dict | None
         Further arguments to extract_thickness_quasi_space, e.g. {"snr_threshold": 2.0}.
         Default None uses its defaults.
+    n_ambient: float
+        Refractive index of the medium around the sample, which the sample replaces in the
+        beam path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -206,6 +219,7 @@ def refine_thickness(data: THzData,
     quasi_space = None
     if seed == "quasi_space" or "quasi_space" in algorithms:
         quasi_space = extract_thickness_quasi_space(data, n_min=n_min, n_max=n_max,
+                                                    n_ambient=n_ambient,
                                                     **(quasi_space_options or {})).thickness
 
     local = [name for name in algorithms if name != "quasi_space"]
@@ -213,7 +227,7 @@ def refine_thickness(data: THzData,
     if local:
         seed_m, seeded_by = _seed(data, seed, quasi_space)
         if "qs_scheller" in local and n_guess is None:
-            n_guess = pulse_index(data, seed_m)
+            n_guess = pulse_index(data, seed_m, n_ambient)
 
     members = {}
     for name in algorithms:
@@ -221,7 +235,7 @@ def refine_thickness(data: THzData,
             found = np.isfinite(quasi_space.value)
             members[name] = replace(quasi_space, reason="" if found else "no value found")
         else:
-            members[name] = refine_single(data, name, seed_m, n_min, n_max, n_guess)
+            members[name] = refine_single(data, name, seed_m, n_min, n_max, n_guess, n_ambient)
     return replace(data, thickness=median_thickness(members, seeded_by))
 
 
