@@ -63,6 +63,12 @@ amplitude. The **time unit** is read from the file's header when the header stat
 guess the unit: without one in the header the field is required, and it pulses until a unit is
 chosen.
 
+The time column has to run in one direction. A time column that decreases throughout, as from a
+scan run backwards, is read in reverse order. When a time value repeats, for example because
+the delay stage's encoder is coarser than the step, the first row with that time is kept. The
+slot names both under the file. A time column that changes direction, as in a scan back and
+forth, is refused: split or average the two directions first.
+
 A sample file whose header states a thickness fills the entered thickness in the
 [thickness step](#thickness) with it.
 

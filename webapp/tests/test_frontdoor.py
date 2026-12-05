@@ -1964,3 +1964,17 @@ def test_the_window_opens_within_a_small_screen():
     assert run.window_size([SimpleNamespace(width=2560, height=1440)]) == run.WINDOW
     assert run.window_size([SimpleNamespace(width=800, height=600)]) == run.MIN_WINDOW
     assert run.window_size([]) == run.WINDOW
+
+
+def test_a_backwards_scan_and_repeated_times_are_named_in_the_preview():
+    """The Load step says what the library will do with the time column: a column that decreases
+    throughout is read in reverse, repeated values keep their first row."""
+    import traces
+    backwards = traces.parse("sample", "back.csv",
+                             text="# columns = time (ps), a\n3,1\n2,2\n2,5\n1,3\n")
+    column = backwards["columns"][backwards["time"]]
+    assert column["decreasing"] is True and column["repeats"] == 1
+    increasing = traces.parse("sample", "fine.csv",
+                              text="# columns = time (ps), a\n1,1\n2,2\n3,3\n")
+    assert increasing["columns"][0]["decreasing"] is False
+    assert increasing["columns"][0]["repeats"] == 0

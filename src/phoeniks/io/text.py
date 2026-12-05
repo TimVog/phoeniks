@@ -18,8 +18,10 @@ Rules:
 
 - Files are UTF-8. A byte-order mark at the start is ignored.
 - The decimal is a point. A decimal comma is refused by name.
-- nan, in any case, is read as a missing value. A time column cannot hold one, since it
-  must increase.
+- nan, in any case, is read as a missing value. A time column cannot hold one.
+- The time column runs one way. One that decreases throughout, as from a scan run backwards,
+  is read in reverse order, and repeated times keep their first row, both with a warning.
+  One that changes direction is refused.
 - The separator is found, not configured: comma, semicolon, tab or whitespace, whichever
   splits every data line into the same number (at least 2) of numbers. Mixed separators
   are refused, including a numeric line before the data that would otherwise be skipped.
@@ -35,6 +37,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+
+from .time_axis import ordered
 
 # Seconds per unit. THz traces are recorded in fs to ns; anything else is a mistake.
 TIME_UNITS = {"fs": 1e-15, "ps": 1e-12, "ns": 1e-9, "s": 1.0}
@@ -134,14 +138,7 @@ class TraceFile:
             raise ValueError(f"{self.name}: time unit {unit!r} is not one of "
                              f"{', '.join(TIME_UNITS)}")
         t = t_col.values * TIME_UNITS[unit]
-        steps = np.diff(t)
-        # A step to or from nan compares false both ways, so ask for positive, not against it
-        rising = steps > 0
-        if not np.all(rising):
-            row = int(np.argmin(rising)) + 1
-            raise ValueError(f"{self.name}: the time column does not increase strictly "
-                             f"(data row {row + 1})")
-        return t, s_col.values
+        return ordered(t, s_col.values, f"{self.name}: the time column", "data row", 1)
 
 
 def read(path: str | Path) -> TraceFile:

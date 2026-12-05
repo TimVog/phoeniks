@@ -134,9 +134,26 @@ def test_columns_by_name_select_the_roles_in_one_file():
     np.testing.assert_array_equal(sam, [5, 6])
 
 
-def test_time_that_does_not_increase_is_refused():
-    with pytest.raises(ValueError, match="does not increase strictly"):
+def test_time_that_changes_direction_is_refused():
+    with pytest.raises(ValueError, match="changes direction at data row 3"):
         loads("# columns = time (ps), a\n0,1\n2,2\n1,3\n").trace()
+
+
+def test_time_that_decreases_throughout_is_read_in_reverse(caplog):
+    """A scan run backwards: the same trace, in increasing time, with a warning."""
+    with caplog.at_level("WARNING"):
+        t, s = loads("# columns = time (ps), a\n3,1\n2,2\n1,3\n").trace()
+    np.testing.assert_array_equal(t, [1e-12, 2e-12, 3e-12])
+    np.testing.assert_array_equal(s, [3, 2, 1])
+    assert "decreases throughout" in caplog.text
+
+
+def test_a_repeated_time_keeps_its_first_row(caplog):
+    with caplog.at_level("WARNING"):
+        t, s = loads("# columns = time (ps), a\n0,1\n1,2\n1,9\n2,3\n").trace()
+    np.testing.assert_array_equal(t, [0, 1e-12, 2e-12])
+    np.testing.assert_array_equal(s, [1, 2, 3])
+    assert "repeats 1 time values, the first at data row 3" in caplog.text
 
 
 @pytest.mark.parametrize("spelling", ["nan", "NaN", "NAN"])
@@ -152,7 +169,7 @@ def test_other_missing_markers_are_refused(missing):
 
 
 def test_nan_in_the_time_column_is_refused():
-    with pytest.raises(ValueError, match="does not increase strictly"):
+    with pytest.raises(ValueError, match="holds nan at data row 2"):
         loads("# columns = time (ps), a\n0,1\nnan,2\n").trace()
 
 

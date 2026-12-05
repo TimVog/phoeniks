@@ -178,7 +178,9 @@ def preview(tf: TraceFile, converted: bool = False) -> dict:
         "columns": [{"index": c.index, "name": c.name, "unit": c.unit,
                      "head": [_finite(v) for v in c.values[:5]],
                      # First and last value, so the axis a column would give can be stated
-                     "ends": [_finite(c.values[0]), _finite(c.values[-1])]}
+                     "ends": [_finite(c.values[0]), _finite(c.values[-1])],
+                     # How the library would read it as time: backwards, repeated values
+                     **_as_time(c.values)}
                     for c in tf.columns],
         "time": time_col,
         "signal": signal_col,
@@ -187,6 +189,15 @@ def preview(tf: TraceFile, converted: bool = False) -> dict:
         "role": tf.header.get("role"),
         "thickness_mm": _thickness_mm(tf.header.get("thickness")),
     }
+
+
+def _as_time(values: np.ndarray) -> dict:
+    """What reading a column as time would do to it, so the Load step can say so: a column
+    that decreases throughout is read in reverse order, repeated values keep the first. A column
+    that changes direction or holds nan is refused once it is chosen as time."""
+    steps = np.diff(values)
+    decreasing = bool(np.any(steps < 0) and not np.any(steps > 0))
+    return {"decreasing": decreasing, "repeats": int(np.count_nonzero(steps == 0))}
 
 
 def _suggest_roles(tf: TraceFile) -> tuple[int, int]:

@@ -1153,10 +1153,16 @@ function sayAxis(role) {
   if (!slotReady(role)) return;
   const s = slots[role];
   const column = s.preview.columns[s.time];
-  const [first, last] = column.ends.map((v) => v * PS_PER[s.unit]);
-  const step = (last - first) / (s.preview.rows - 1);
+  // As the library reads it: increasing, the repeated values left out
+  const [first, last] = column.ends.map((v) => v * PS_PER[s.unit]).sort((a, b) => a - b);
+  const points = s.preview.rows - column.repeats;
+  const step = (last - first) / (points - 1);
   say(`${role}: time axis ${first.toFixed(2)} to ${last.toFixed(2)} ps, ` +
-      `${s.preview.rows} points, step ${step.toPrecision(3)} ps`);
+      `${points} points, step ${step.toPrecision(3)} ps`);
+  if (column.decreasing) say(`${role}: the time decreases throughout, read in reverse order`);
+  if (column.repeats) {
+    say(`${role}: ${column.repeats} repeated time values, the first of each kept`);
+  }
 }
 
 function loadChanged() {
@@ -1186,6 +1192,13 @@ function drawSlot(role) {
     notes.append(item);
   };
   if (p.converted) note("decimal commas read as points");
+  const timeColumn = s.time === null ? null : p.columns[s.time];
+  if (timeColumn && timeColumn.decreasing) {
+    note("time decreases throughout, as from a scan run backwards: read in reverse order");
+  }
+  if (timeColumn && timeColumn.repeats) {
+    note(`${timeColumn.repeats} repeated time values, the first of each kept`);
+  }
   for (const line of p.skipped) note(`skipped: ${line}`);
   for (const [key, value] of Object.entries(p.header)) {
     if (key !== "columns") note(`${key} = ${value}`);

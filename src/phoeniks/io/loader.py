@@ -4,6 +4,7 @@ import numpy as np
 from matplotlib.ticker import EngFormatter
 
 from ..types import THzData, TimeDomainData
+from .time_axis import ordered
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,16 @@ def load(
     reference_signal = np.array(reference_signal).ravel()
     sample_light_time = np.array(sample_light_time).ravel()
     sample_signal = np.array(sample_signal).ravel()
+    _check_consistent_length(
+        reference_light_time, reference_signal, "reference_light_time", "reference_signal"
+    )
+    _check_consistent_length(
+        sample_light_time, sample_signal, "sample_light_time", "sample_signal"
+    )
+    reference_light_time, reference_signal = ordered(
+        reference_light_time, reference_signal, "reference_light_time")
+    sample_light_time, sample_signal = ordered(
+        sample_light_time, sample_signal, "sample_light_time")
     raw_data = TimeDomainData(
         ref_time=reference_light_time,
         ref_signal=reference_signal,
@@ -47,15 +58,9 @@ def load(
     data = THzData(raw=raw_data)
     _check_min_length(data.raw.ref_time, "reference_light_time")
     _check_duration(data.raw.ref_time, "reference_light_time")
-    _check_consistent_length(
-        data.raw.ref_time, data.raw.ref_signal, "reference_light_time", "reference_signal"
-    )
 
     _check_min_length(data.raw.sam_time, "sample_light_time")
     _check_duration(data.raw.sam_time, "sample_light_time")
-    _check_consistent_length(
-        data.raw.sam_time, data.raw.sam_signal, "sample_light_time", "sample_signal"
-    )
     return data
 
 
