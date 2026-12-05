@@ -116,7 +116,7 @@ def refine_single(data: THzData,
     except Exception as error:  # an algorithm that raises is one that returned nothing
         reason = str(error) or type(error).__name__
     if not reason and not np.isfinite(d):
-        reason = "no minimum found"
+        reason = result.reason or "no minimum found"
     elif not reason and abs(d / seed - 1) >= EDGE * REACH[name]:
         reason = f"ended at the edge of its range, {d * 1e3:.4f} mm"
     if reason:

@@ -78,3 +78,31 @@ def test_an_echo_seed_without_an_echo_is_refused(coc):
     no_echo = replace(coc, echoes=replace(coc.echoes, d=None))
     with pytest.raises(ValueError, match="no echo to time"):
         refine_thickness(no_echo, seed="echoes", algorithms=["oe"])
+
+
+def test_a_search_where_every_trial_failed_returns_no_thickness(coc):
+    """Without the echo analysis every qs_scheller trial raises. The cost is flat, COBYLA stopped
+    after its first step and reported success, and seed + 2 % joined the median."""
+    from phoeniks.thickness import qs_scheller
+    result = qs_scheller(replace(coc, echoes=None), d_guess=1.40e-3, n_guess=1.53).thickness
+    assert np.isnan(result.value)
+    assert result.reason.startswith("no trial could be computed, the last error:")
+    member = refine_module.refine_single(replace(coc, echoes=None), "qs_scheller", 1.40e-3,
+                                         n_guess=1.53)
+    assert np.isnan(member.value) and member.reason.startswith("no trial could be computed")
+
+
+@pytest.mark.parametrize("name, module", [("oe", "offset_exponential"),
+                                          ("tv_pathbuilder", "total_variation")])
+def test_a_search_with_no_valid_frequency_returns_no_thickness(coc, monkeypatch, name, module):
+    """An n,k solve that leaves every frequency NaN makes every trial cost inf."""
+    import importlib
+    target = importlib.import_module(f"phoeniks.thickness.{module}")
+
+    def nothing(data, *args, **kwargs):
+        mask = np.ones(len(data.windowed.frequency), dtype=bool)
+        return np.full(mask.sum(), np.nan), np.full(mask.sum(), np.nan), mask
+    monkeypatch.setattr(target, "_optimize_nk_loop", nothing)
+    member = refine_module.refine_single(coc, name, 1.40e-3)
+    assert np.isnan(member.value)
+    assert member.reason == "no trial could be computed"

@@ -11,3 +11,20 @@ def recorded(objective, trials: list):
         trials.append((float(np.ravel(x)[0]), float(cost)))
         return cost
     return wrapped
+
+
+# The cost of a trial that could not be computed. COBYLA does not handle inf well, so
+# qs_scheller returns this large finite number, the other searches return inf.
+FAILED_COST = 1e10
+
+
+def computed(result) -> bool:
+    """Whether a search ended on a thickness whose cost could be computed. Where every trial
+    fails the cost is flat, and the optimizer stops after its first step and reports success
+    there, on a thickness that was never assessed."""
+    return bool(result.success) and np.isfinite(result.fun) and result.fun < FAILED_COST
+
+
+def failure(result) -> str:
+    """Why a search returned no thickness, for a result that was not computed."""
+    return "no trial could be computed" if result.success else "optimizer did not converge"

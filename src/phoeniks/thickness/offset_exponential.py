@@ -11,7 +11,7 @@ from ..preprocessing.windowing import echo_cutoff, echoes_in_window
 from ..types import Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from .bounds import compute_search_bounds
-from .trials import recorded
+from .trials import computed, failure, recorded
 
 logger = logging.getLogger(__name__)
 
@@ -277,15 +277,15 @@ def oe_thickness(data: THzData,
     result = minimize(recorded(objective, trials), x0=np.array([d_guess]),
                       method="COBYLA", constraints=constraints,
                       options={"rhobeg": 50e-6, "maxiter": 100, "tol": tolerance})
-    if result.success:
+    if computed(result):
         d_final = result.x[0]
         logger.info(f"Found solution with offset_exponential. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="offset_exponential",
                                            trials=trials)
     else:
-        logger.warning(f"Finding thickness with offset_exponential failed. "
+        logger.warning(f"Finding thickness with offset_exponential failed ({failure(result)}). "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="offset_exponential",
-                                           trials=trials)
+                                           trials=trials, reason=failure(result))
     return replace(data, thickness=thickness_result)

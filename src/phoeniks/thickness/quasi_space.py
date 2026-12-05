@@ -17,7 +17,7 @@ from ..extraction.optimization import OptimizationConfig, optimize_refractive_in
 from ..types import QuasiSpaceDebug, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from .bounds import calculate_physical_constraints
-from .trials import recorded
+from .trials import FAILED_COST, computed, failure, recorded
 
 logger = logging.getLogger(__name__)
 
@@ -580,11 +580,14 @@ def qs_scheller(data: THzData,
             freq_step=2,
         )
 
-    # A failed trial costs 1e10 rather than inf, since COBYLA does not handle inf well
+    # A failed trial costs FAILED_COST rather than inf, since COBYLA does not handle inf well.
+    # The last error is kept, so a search where every trial failed can say why.
+    errors = []
+
     def objective(x):
         d_val = float(np.ravel(x)[0])
         if d_val <= 0:
-            return 1e10
+            return FAILED_COST
         try:
             data_d = replace(data_sch, thickness=ThicknessResult(value=d_val, method="qs_scheller"))
             data_d = get_initial_refractive_index(data_d)
@@ -599,9 +602,10 @@ def qs_scheller(data: THzData,
             fmask = (freq >= f_lo) & (freq <= f_hi)
             y_obs = getattr(data_d.optimized, observable)
             peak = _qs_fp_peak(y_obs[fmask], freq[fmask], d_val, n_guess, qs_pad)
-            return peak if np.isfinite(peak) else 1e10
-        except Exception:
-            return 1e10
+            return peak if np.isfinite(peak) else FAILED_COST
+        except Exception as error:
+            errors.append(str(error) or type(error).__name__)
+            return FAILED_COST
 
     d_min = d_guess * (1 - search_range)
     d_max = d_guess * (1 + search_range)
@@ -622,14 +626,17 @@ def qs_scheller(data: THzData,
     at_boundary = (d_final >= d_max - 0.01 * search_range * d_guess or
                    d_final <= d_min + 0.01 * search_range * d_guess)
 
-    if result.success and not at_boundary:
+    if computed(result) and not at_boundary:
         logger.info(f"Found solution with qs_scheller. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="qs_scheller", trials=trials)
     else:
-        reason = "hit search boundary" if at_boundary else "optimizer did not converge"
+        reason = "hit search boundary" if at_boundary else failure(result)
+        if errors and not computed(result):
+            reason += f", the last error: {errors[-1]}"
         logger.warning(f"Finding thickness with qs_scheller failed ({reason}). "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
-        thickness_result = ThicknessResult(value=np.nan, method="qs_scheller", trials=trials)
+        thickness_result = ThicknessResult(value=np.nan, method="qs_scheller", trials=trials,
+                                           reason=reason)
 
     return replace(data, thickness=thickness_result)

@@ -13,7 +13,7 @@ from ..types import Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from ..utils.signal import find_time_delay
 from .bounds import compute_search_bounds
-from .trials import recorded
+from .trials import computed, failure, recorded
 
 logger = logging.getLogger(__name__)
 
@@ -181,15 +181,16 @@ def tv_pathbuilder(
                       method="COBYLA", constraints=constraints,
                       options={"rhobeg": 50e-6, "maxiter": 100, "tol": tolerance})
 
-    if result.success:
+    if computed(result):
         d_final = result.x[0]
         logger.info(f"Found solution with tv_pathbuilder. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_pathbuilder", trials=trials)
     else:
-        logger.warning(f"Finding thickness with tv_pathbuilder failed. "
+        logger.warning(f"Finding thickness with tv_pathbuilder failed ({failure(result)}). "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
-        thickness_result = ThicknessResult(value=np.nan, method="tv_pathbuilder", trials=trials)
+        thickness_result = ThicknessResult(value=np.nan, method="tv_pathbuilder", trials=trials,
+                                           reason=failure(result))
 
     return replace(data, thickness=thickness_result)
 
@@ -476,15 +477,16 @@ def tv_dorney(data: THzData,
                       options={"initial_simplex": np.array([[d_guess], [d_guess + 5e-6]])},
                       method="Nelder-Mead",
                       tol=tolerance)
-    if result.success:
+    if computed(result):
         d_final = result.x[0]
         logger.info(f"Found solution with tv_dorney. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_dorney", trials=trials)
     else:
-        logger.warning(f"Finding thickness with tv_dorney failed. "
+        logger.warning(f"Finding thickness with tv_dorney failed ({failure(result)}). "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
-        thickness_result = ThicknessResult(value=np.nan, method="tv_dorney", trials=trials)
+        thickness_result = ThicknessResult(value=np.nan, method="tv_dorney", trials=trials,
+                                           reason=failure(result))
     return replace(data, thickness=thickness_result)
 
 
@@ -708,13 +710,14 @@ def tv_goumarre(data: THzData,
     if _last_nan_count[0] > len(omega_mask) * 0.5:
         logger.warning(f"tv_goumarre: High NaN rate ({_last_nan_count[0]}/{len(omega_mask)}) - "
                       f"likely phase unwrapping issue for this thickness range.")
-    if result.success:
+    if computed(result):
         d_final = result.x[0]
         logger.info(f"Found solution with tv_goumarre. "
                     f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_goumarre", trials=trials)
     else:
-        logger.warning(f"Finding thickness with tv_goumarre failed. "
+        logger.warning(f"Finding thickness with tv_goumarre failed ({failure(result)}). "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
-        thickness_result = ThicknessResult(value=np.nan, method="tv_goumarre", trials=trials)
+        thickness_result = ThicknessResult(value=np.nan, method="tv_goumarre", trials=trials,
+                                           reason=failure(result))
     return replace(data, thickness=thickness_result)
