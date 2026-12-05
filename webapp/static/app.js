@@ -97,6 +97,7 @@ function form() {
     echo_n_max: number("echo_n_max"),
     max_echoes: number("max_echoes"),
     noise_from_thz: $("noise_from_thz").value.trim() === "" ? null : number("noise_from_thz"),
+    noise_from_default: !noiseFromChosen(),
     main_pulse_half_width: number("main_pulse_half_width"),
     n_min: number("n_min"),
     n_max: number("n_max"),
@@ -180,6 +181,16 @@ function base(colors, revision) {
 
 // A shaded stretch of time over one pane, named in the legend so it does not have to be
 // guessed. yref "y2 domain" is the middle pane's full height.
+// Plotly.react redraws a shape that comes or goes, but not the legend entry it brings. A
+// datarevision that changes with the shapes in the legend, and only then, makes it redraw
+// the legend as well. Data arrays are still compared on every call, so new traces show
+// either way.
+function react(div, traces, layout, config) {
+  const named = (layout.shapes || []).filter((s) => s.showlegend).map((s) => s.name);
+  return Plotly.react(div, traces, Object.assign({ datarevision: named.join("|") }, layout),
+                      config);
+}
+
 function band(x0, x1, color, name, yref = "paper") {
   return { type: "rect", xref: "x", yref, x0, x1, y0: 0, y1: 1, fillcolor: color,
            line: { width: 0 }, layer: "below", editable: false, name, showlegend: Boolean(name) };
@@ -314,7 +325,7 @@ function timePlot(p, windowPs, rolloffPs) {
       line: { color: c.accent, width: 1.4 } },
   ];
   const kind = p.reference_time_ps ? "loaded" : "traces";
-  Plotly.react($("time-plot"), traces, Object.assign(base(c, `${kind} ${tracesRevision}`), {
+  react($("time-plot"), traces, Object.assign(base(c, `${kind} ${tracesRevision}`), {
     margin: { l: 60, r: 15, t: 28, b: 60 },
     xaxis: axis(c, { title: { text: "Light time (ps)" },
                      unifiedhovertitle: { text: "%{x:.3f} ps" } }),
@@ -394,7 +405,7 @@ function echoPlot(p, windowPs, rolloffPs, c) {
   const searched = Boolean(p.residual || p.envelope);
   const [sampleDomain, referenceDomain] = searched
     ? [[0.35, 0.6], [0, 0.27]] : [[0.55, PANES_TOP], [0, 0.45]];
-  Plotly.react($("time-plot"), traces, Object.assign(base(c, `echo ${tracesRevision}`), {
+  react($("time-plot"), traces, Object.assign(base(c, `echo ${tracesRevision}`), {
     margin: { l: 70, r: windowPs ? 55 : 15, t: 8, b: 60 },
     xaxis: axis(c, { title: { text: "Light time (ps)" }, anchor: "y3" }),
     yaxis: pane([0.68, PANES_TOP], "Residual (a.u.)", { type: "log", exponentformat: "power",
@@ -428,13 +439,17 @@ function rawSpectrumPlot(p, fnoise) {
     name: p[role].interpolated ? `${role}, uneven steps, spline onto its smallest` : role,
   }));
   const nyquist = rawTop(p);
+  // The dashed line first, then the range it opens, so the legend reads in the same order
   const shapes = [
-    band(fnoise, Math.min(fmax, nyquist), tint(c.muted, 0.10), "noise level read here"),
-    marker(fnoise, c.warn, "dash", "noise from"),
+    marker(fnoise, c.warn, "dash", "<i>f</i><sub>n</sub>, start of the noise range"),
+    band(fnoise, Math.min(fmax, nyquist), tint(c.muted, 0.10),
+         "noise level evaluated over this range"),
   ];
-  if (nyquist > fmax) shapes.push(band(fmax, nyquist, tint(c.bad, 0.12), "noise, dropped"));
+  if (nyquist > fmax) {
+    shapes.push(band(fmax, nyquist, tint(c.bad, 0.12), "noise range, which is dropped"));
+  }
   $("raw-spectrum-plot").hidden = false;
-  Plotly.react($("raw-spectrum-plot"), traces, Object.assign(base(c, `raw ${tracesRevision}`), {
+  react($("raw-spectrum-plot"), traces, Object.assign(base(c, `raw ${tracesRevision}`), {
     margin: { l: 70, r: 15, t: 28, b: 60 },
     xaxis: axis(c, { title: { text: "Frequency (THz)" }, range: [0, Math.max(nyquist, fmax)],
                      unifiedhovertitle: { text: "%{x:.3f} THz" } }),
@@ -488,9 +503,14 @@ function noiseFromDefault() {
   showNoiseOrigin();
 }
 
-function showNoiseOrigin() {
-  const off = noiseFromTyped && lastRawSpectra !== null
+// f_n moved away from the default, halfway up the spectrum
+function noiseFromChosen() {
+  return noiseFromTyped && lastRawSpectra !== null
     && Number($("noise_from_thz").value) !== Number(thz(rawTop(lastRawSpectra) / 2));
+}
+
+function showNoiseOrigin() {
+  const off = noiseFromChosen();
   $("noise-from-tag").hidden = off;
   $("noise-auto").hidden = !off;
 }
@@ -525,7 +545,7 @@ function spectrumPlot(p) {
   const title = (text, yref) => ({ text, xref: "paper", x: 0, xanchor: "left", yref, y: 1,
                                    yanchor: "bottom", yshift: 4, showarrow: false,
                                    font: { color: c.ink, size: 13 } });
-  Plotly.react($("spectrum-plot"), [
+  react($("spectrum-plot"), [
     { x: q.freq_thz, y: q.n, name: "n", mode: "lines", line: { color: c.accent, width: 1.4 },
       hovertemplate: "%{y:.4f}" },
     { x: q.freq_thz, y: q.alpha, name: "α", mode: "lines", yaxis: "y2",
@@ -596,7 +616,7 @@ function quasiSpacePlot(c) {
     notes.push({ text: "no peak passed the gates", x: 0.5, y: 0.5, xref: "paper",
                  yref: "paper", showarrow: false, font: { color: c.warn } });
   }
-  Plotly.react($("plot-quasi-space"), [{
+  react($("plot-quasi-space"), [{
     x: q.time_ps, y: q.amplitude, mode: "lines", line: { color: c.ink, width: 1 },
     hovertemplate: "%{x:.3f} ps<br>%{y:.3g}<extra></extra>",
   }], smallLayout(c, `qs ${tracesRevision}`, {
@@ -629,7 +649,7 @@ function costPlot(div, name, entry, c) {
     notes.push({ text: state, xref: "paper", yref: "paper", x: 0.5, y: 0.5, showarrow: false,
                  font: { color: state === "failed" ? c.warn : c.muted, size: 13 } });
   }
-  Plotly.react(div, traces, smallLayout(c, `cost ${name} ${tracesRevision}`, {
+  react(div, traces, smallLayout(c, `cost ${name} ${tracesRevision}`, {
     xaxis: axis(c, { title: { text: "d (µm)" }, nticks: 6, automargin: true }),
     yaxis: axis(c, { title: { text: "Cost", standoff: 8 }, exponentformat: "power", nticks: 6,
                      automargin: true }),
@@ -654,7 +674,7 @@ function medianPlot(values, c) {
   if (treeResult && treeResult.median_m !== null) {
     level(um(treeResult.median_m), c.good, "solid", "median");
   }
-  Plotly.react($("plot-median"), [{
+  react($("plot-median"), [{
     x: found.map((v) => v.name), y: found.map((v) => um(v.d_m)), mode: "markers",
     marker: { color: c.accent, size: 10 }, hovertemplate: "%{y:.2f} µm<extra>%{x}</extra>",
   }], smallLayout(c, `median ${tracesRevision}`, {
@@ -1635,7 +1655,7 @@ function drawPulse() {
                   x1: p.first_echo_ps, y0: 0, y1: 1, line: { color: c.accent, width: 1.5 } });
   }
   const ps = (name) => `%{x:.3f} ps<br>%{y:.3g}<extra>${name}</extra>`;
-  Plotly.react(div, [
+  react(div, [
     { x: p.time_ps, y: p.reference, name: "reference, moved by the delay", mode: "lines",
       line: { color: c.muted, width: 1 }, hovertemplate: ps("reference") },
     { x: p.time_ps, y: p.sample, name: "sample", mode: "lines",

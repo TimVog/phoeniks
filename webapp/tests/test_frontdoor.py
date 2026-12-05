@@ -222,6 +222,11 @@ def test_the_frequency_limit_is_in_the_result_header():
                                            n_min=1.4, n_max=1.7, noise_from_thz=7.5))
     assert "# max_frequency = 15.0 THz\n" in out["csv"]
     assert "# noise_from = 7.5 THz\n# noise_from_source = user\n" in out["csv"]
+    # The GUI sends its default, halfway up, as a value and says it is the default
+    out = main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
+                                           n_min=1.4, n_max=1.7, noise_from_thz=7.5,
+                                           noise_from_default=True))
+    assert "# noise_from = 7.5 THz\n# noise_from_source = default\n" in out["csv"]
 
 
 def test_noise_from_the_top_of_the_spectrum_is_refused():

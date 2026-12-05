@@ -110,6 +110,9 @@ class SignalRequest(BaseModel):
     # The grid resolves twice that at most, finer data is low-pass filtered and resampled. None
     # keeps the library's defaults, the upper half of the spectrum on a 30 THz grid.
     noise_from_thz: float | None = Field(default=None, gt=0)
+    # Whether that value is still the GUI's default, halfway up the spectrum, so the result
+    # file can say so. The value itself is sent either way: it also sets the grid.
+    noise_from_default: bool = False
     n_min: float = 1.3
     n_max: float = 8.0
     window_start_ps: float | None = None

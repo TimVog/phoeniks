@@ -149,15 +149,18 @@ checkTraces("spectra as loaded", 2);
 const names = function () {
   return drawn[drawn.length - 1].layout.shapes.map(function (s) { return s.name; });
 };
-check(names().indexOf("noise, dropped") < 0, "nothing is dropped above the data's reach");
+check(names().indexOf("noise range, which is dropped") < 0, "nothing is dropped above the data's reach");
 const noise = drawn[drawn.length - 1].layout.shapes.filter(function (s) {
-  return s.name === "noise level read here";
+  return s.name === "noise level evaluated over this range";
 })[0];
 check(noise && noise.x0 === 7.5 && Math.abs(noise.x1 - 15) < 1e-3,
       "the noise must be read from 7.5 THz up to the data's 15 THz");
+check(names().indexOf("noise level evaluated over this range") > names().findIndex(
+  function (n) { return n && n.indexOf("start of the noise range") >= 0; }),
+      "the legend names the dashed start of the noise range before the range");
 api.rawSpectrumPlot(payloads.raw_spectra.plot, 5);
 const cut = drawn[drawn.length - 1].layout.shapes.filter(function (s) {
-  return s.name === "noise, dropped";
+  return s.name === "noise range, which is dropped";
 })[0];
 check(cut && cut.x0 === 10 && Math.abs(cut.x1 - 15) < 1e-3,
       "the part above 10 THz up to the data's 15 THz must be marked as dropped");

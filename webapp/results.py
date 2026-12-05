@@ -164,7 +164,8 @@ def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("a
         "max_frequency": f"{max_frequency(params) / 1e12!r} THz",
         # The library's default reads the noise from the upper half of the spectrum
         "noise_from": f"{float(data.frequency[-1]) / 2e12 if noise is None else noise!r} THz",
-        "noise_from_source": "default" if noise is None else "user",
+        "noise_from_source": ("default" if noise is None or params.get("noise_from_default")
+                              else "user"),
         "echo_n_range": f"{params.get('echo_n_min', 1.3)!r} to {params.get('echo_n_max', 8.0)!r}",
         "max_echoes": str(params.get("max_echoes", 5)),
         # The flat region on the sample. The reference's window is the same one shifted by

@@ -841,9 +841,8 @@ button.small[hidden] { display: inline-block; visibility: hidden; }
    slot is filled on its own and never together with the other, so they are drawn as two
    peers rather than as one form. */
 .lede { margin: 0 0 0.7rem; }
-/* One column for the whole step, about the banner's line: two cards fit side by side, and
-   a narrower window stacks them. The material form takes the same width as the cards. */
-.geometry-block { width: 38rem; max-width: 100%; }
+/* The step's left column holds the banner, the cards and the material form, one width */
+.geometry-block { min-width: 0; }
 .example-banner {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
   margin: 0.2rem 0 1.1rem; padding: 0.6rem 0.9rem; color: var(--ink);
@@ -1113,10 +1112,12 @@ button.link {
 .geometry {
   display: grid; grid-template-columns: auto 1fr; align-items: center; align-content: start;
   gap: 0.35rem 0.5rem;
-  flex: 1 1 17rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 6px;
+  flex: 1 1 12rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 6px;
   background: var(--panel); cursor: pointer; position: relative; overflow: hidden;
 }
-.geometry svg { grid-column: 1 / -1; width: 100%; height: auto; margin-bottom: 0.3rem; }
+/* The drawing keeps one size in a wider card, centred, so the beam and the labels do not grow */
+.geometry svg { grid-column: 1 / -1; justify-self: center; width: 100%; max-width: 16.5rem;
+                height: auto; margin-bottom: 0.3rem; }
 .geometry input[type="radio"] {
   width: auto; height: auto; padding: 0; margin: 0; flex: none; accent-color: var(--accent);
 }
