@@ -176,9 +176,9 @@ Checked after the extraction, shown with its results.
 
 The frequency range the extraction covers, detected from where the sample amplitude stands
 clear of the noise and the group delay is smooth, and starting no lower than the
-[low frequency floor](steps.md#window). Narrower than 0.5 THz is bad: too little is left to read
+[lowest frequency](steps.md#window). Narrower than 0.5 THz is bad: too little is left to read
 a dispersion or a thickness from. A very narrow band usually means the sample absorbs most of
-the signal, or the window clips the main pulse. The floor \(f_0\) is the field that moves
+the signal, or the window clips the main pulse. The lowest frequency \(f_\text{min}\) is the field that moves
 the lower edge.
 
 ## Thickness { #checks-thickness }
@@ -192,8 +192,8 @@ quasi-space finds no Fabry-Pérot peak, the reading says so with a warning mark.
 fringes were then too weak to stand out, which happens on strongly absorbing samples, on
 samples whose index is close to the surrounding medium, and on thin ones whose fringe period is
 wider than the band. The seed then switches to the thickness from the echo timing when the echo
-analysis timed an echo. Otherwise enter a thickness, or widen the band with the low frequency
-floor.
+analysis timed an echo. Otherwise enter a thickness, or widen the band with the lowest
+frequency.
 
 ### Estimates of the thickness { #thickness-spread }
 

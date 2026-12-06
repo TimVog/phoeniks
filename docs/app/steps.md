@@ -237,7 +237,7 @@ trusted.**
 | start, \(t_0\) | ps | Start of the region where the window is fully transmissive (100 %), in the sample's time. |
 | end, \(t_1\) | ps | End of the fully transmissive region. |
 | roll-off, \(t_r\) | ps | Width of the cosine taper on each side of the fully transmissive region. Default \(t_r\) = 5 ps. |
-| low frequency floor, \(f_0\) | THz | The usable band starts no lower than this. Default \(f_0\) = 0.2 THz. |
+| lowest frequency, \(f_\text{min}\) | THz | The usable band starts no lower than this. Default \(f_\text{min}\) = 0.2 THz. |
 
 The window is a Tukey window: one between \(t_0\) and \(t_1\), tapering to zero over \(t_r\) on
 either side. Its Tukey parameter, the tapered fraction of the whole window, follows from the
@@ -264,7 +264,7 @@ largest reference amplitude found there. The top of the spectrum is \(2 f_\text{
 trace's own highest frequency when it is sampled more coarsely. How far the signal stands above
 that floor is the dynamic range of the measurement[^naftaly2009]. phoeniks assumes that the
 traces were already corrected, for example against dark traces with
-[flamingo](https://github.com/TimVog/flamingo), so that the noise floor is relatively flat. \(f_0\) raises the band's lower edge when
+[flamingo](https://github.com/TimVog/flamingo), so that the noise floor is relatively flat. \(f_\text{min}\) raises the band's lower edge when
 the detection starts below it.
 
 At the lowest frequencies the wavelength is comparable to the beam and the sample, and the

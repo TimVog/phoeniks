@@ -136,11 +136,11 @@ class SignalRequest(BaseModel):
     # How the thickness in force came about, as the result file names it, e.g. "median of
     # oe, tv_dorney, seeded by quasi_space". None when it was not refined.
     thickness_chain: str | None = None
-    # The band floor sits here rather than with the extraction because windowing,
+    # The lowest frequency sits here rather than with the extraction because windowing,
     # transforming and settling the band are one pipeline stage, and the thickness
     # step runs that stage too. Leaving it on the later request meant the thickness
     # was computed over a different band than the extraction, quietly.
-    freq_low_floor_thz: float | None = 0.2
+    freq_min_thz: float | None = 0.2
 
     @field_validator("echo_n_max")
     @classmethod

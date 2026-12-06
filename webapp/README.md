@@ -14,7 +14,7 @@ A rail of steps in the order the work is done, not a form with a submit button.
    the reason attached. Costs tens of milliseconds, so it re-runs while fields are
    typed.
 2. **Window and band.** Confirm or move the flat region, and set the roll-off and the
-   low-frequency floor. These three are one pipeline stage, windowing, transforming
+   lowest frequency. These three are one pipeline stage, windowing, transforming
    and settling the usable band, which is why they share a step. The window
    suggestion from the echo analysis is in force until the radio is switched to "by
    hand", and then both edges can be dragged on the plot or typed into the fields.

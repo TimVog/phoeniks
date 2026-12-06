@@ -102,7 +102,7 @@ function form() {
     n_min: number("n_min"),
     n_max: number("n_max"),
     t_rolloff_ps: number("t_rolloff_ps"),
-    freq_low_floor_thz: $("freq_low_floor_thz").value === "" ? null : number("freq_low_floor_thz"),
+    freq_min_thz: $("freq_min_thz").value === "" ? null : number("freq_min_thz"),
     thickness_source: source(),
     thickness_method: "quasi_space",
     material: materialName(),
@@ -1728,7 +1728,7 @@ function runWindow() {
     showWindowOrigin();
     const [start, end] = out.plot.window_ps;
     const line = `window ${start.toFixed(2)} to ${end.toFixed(2)} ps, ${origin}, roll-off ` +
-                 `${out.plot.t_rolloff_ps} ps, band floor ${$("freq_low_floor_thz").value} THz`;
+                 `${out.plot.t_rolloff_ps} ps, lowest frequency ${$("freq_min_thz").value} THz`;
     if (line !== lastWindowLine) say(line);
     lastWindowLine = line;
   });
@@ -2482,7 +2482,7 @@ function mount() {
     });
   }
   $("max_echoes").addEventListener("input", () => changed("signal"));
-  for (const id of ["t_rolloff_ps", "freq_low_floor_thz"]) {
+  for (const id of ["t_rolloff_ps", "freq_min_thz"]) {
     $(id).addEventListener("input", () => changed("window"));
   }
   $("select-folder").addEventListener("click", pickFolder);

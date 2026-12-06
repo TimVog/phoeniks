@@ -20,7 +20,7 @@ def _cfg():
     # error_function/optimizer default to duvillaret/gauss-newton
     return ExtractionConfig(
         optimize=OptimizeConfig(n_bounds=(1.4, 1.8), k_bounds=(-0.05, 1.0)),
-        bandwidth=BandwidthConfig(freq_low_floor=0.2e12),
+        bandwidth=BandwidthConfig(freq_min=0.2e12),
     )
 
 
@@ -36,7 +36,7 @@ def test_golden_anchor():
     # freq_range is the (lo, hi) Hz edges of the largest contiguous valid band
     lo, hi = result.freq_range
     assert hi / 1e12 == pytest.approx(4.26, abs=0.05)   # upper edge
-    assert lo / 1e12 == pytest.approx(0.20, abs=0.05)   # lower edge (0.2 THz floor)
+    assert lo / 1e12 == pytest.approx(0.20, abs=0.05)   # lower edge (lowest frequency 0.2 THz)
 
 
 def test_auto_thickness():
@@ -67,7 +67,7 @@ def test_facade_equals_manual_pipeline():
     d = analyze_echoes(d, n_min=cfg.echo.n_min, n_max=cfg.echo.n_max, max_echoes=cfg.echo.max_echoes)
     d = window(d, auto_detect=True, t_rolloff=cfg.window.t_rolloff)
     d = calculate_fft(d)
-    d.windowed.freq_range = (cfg.bandwidth.freq_low_floor, d.windowed.freq_range[1])
+    d.windowed.freq_range = (cfg.bandwidth.freq_min, d.windowed.freq_range[1])
     d.thickness = ThicknessResult(value=1.518e-3, method="provided by user")
     d = get_initial_refractive_index(d)
     d = optimize_refractive_index(d, config=OptimizationConfig(

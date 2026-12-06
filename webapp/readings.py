@@ -344,7 +344,7 @@ def extraction_readings(data: THzData) -> list[Reading]:
         short=f"{lo / 1e12:.2f} to {hi / 1e12:.2f} THz",
         state="ok" if width_thz >= BAND_WIDTH_WARN_THZ else "bad",
         better="a wider band surviving detection",
-        field="freq_low_floor_thz",
+        field="freq_min_thz",
     ))
 
     n_lo, n_hi = data.config.optimize.n_bounds
@@ -566,7 +566,7 @@ def thickness_readings(estimates: dict[str, float | None], live_m: float | None,
             value="no Fabry-Pérot peak found",
             state="warn",
             better="stronger etalon fringes, from a less absorbing or thicker sample",
-            field="freq_low_floor_thz",
+            field="freq_min_thz",
         ))
     else:
         out.append(Reading(

@@ -175,8 +175,8 @@ def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("a
         "window_source": "user" if override else "algorithm",
         "window_rolloff": f"{float(data.config.window.t_rolloff)!r} s",
     }
-    if params.get("freq_low_floor_thz") is not None:
-        extra["band_floor"] = f"{params['freq_low_floor_thz']!r} THz"
+    if params.get("freq_min_thz") is not None:
+        extra["freq_min"] = f"{params['freq_min_thz']!r} THz"
     with tempfile.TemporaryDirectory() as folder:
         path = data.to_csv(Path(folder) / "results.csv", material=params.get("material")
                            or "material", columns=columns, full_grid=full_grid,

@@ -55,7 +55,7 @@ RECORD = (
     "max_frequency", "noise_from", "noise_from_source",
     "echo_n_range", "max_echoes", "model_echoes",
     "window_start", "window_end", "window_source", "window_rolloff",
-    "band_floor",
+    "freq_min",
     "frequency_grid", "frequency_grid_spacing", "frequency_grid_step",
     "alpha",
 )

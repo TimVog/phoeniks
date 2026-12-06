@@ -3,7 +3,7 @@ import logging
 import numpy as np
 from matplotlib.ticker import EngFormatter
 
-from ..config import FREQ_LOW_FLOOR
+from ..config import FREQ_MIN
 from ..types import InterpolatedData, THzData
 
 logger = logging.getLogger(__name__)
@@ -245,7 +245,7 @@ def _detect_frequency_band(
 def calculate_fft(data: THzData,
                   n: int | None = None,
                   noise_start: float | None = None,
-                  freq_low_floor: float | None = FREQ_LOW_FLOOR) -> THzData:
+                  freq_min: float | None = FREQ_MIN) -> THzData:
     """Compute FFT of windowed time domain signals.
 
     Parameters
@@ -259,8 +259,9 @@ def calculate_fft(data: THzData,
         Frequency in (Hz) from which up to the top of the spectrum only noise is expected, at least
         where the signal ends. The noise floor for the band detection is read there. None uses
         the upper half of the spectrum.
-    freq_low_floor: float | None
-        The usable band starts no lower than this, in (Hz). Default FREQ_LOW_FLOOR, 0.2 THz.
+    freq_min: float | None
+        Lowest frequency, the usable band starts no lower than this, in (Hz). Default FREQ_MIN,
+        0.2 THz.
         None keeps the detected start. The band never holds the 0 Hz bin.
 
     Returns
@@ -300,11 +301,11 @@ def calculate_fft(data: THzData,
         measured_transfer_function, delta_time, noise_start=noise_start,
     )
     start, stop = freq_range
-    if freq_low_floor is not None and start < freq_low_floor:
-        if freq_low_floor >= stop:
-            raise ValueError(f"The low frequency floor {EngFormatter('Hz')(freq_low_floor)} lies above "
+    if freq_min is not None and start < freq_min:
+        if freq_min >= stop:
+            raise ValueError(f"The lowest frequency {EngFormatter('Hz')(freq_min)} lies above "
                              f"the detected band, which ends at {EngFormatter('Hz')(stop)}.")
-        start = freq_low_floor
+        start = freq_min
     # The 0 Hz bin carries no information about the sample, and the algorithms divide by frequency
     freq_range = (max(start, frequency[1]), stop)
 

@@ -22,7 +22,7 @@ def _prepared():
     """A THzData windowed and transformed, ready for a thickness question."""
     ref, sam = _load()
     cfg = ExtractionConfig(optimize=OptimizeConfig(n_bounds=(1.4, 1.8)),
-                           bandwidth=BandwidthConfig(freq_low_floor=0.2e12))
+                           bandwidth=BandwidthConfig(freq_min=0.2e12))
     data = phoeniks.load(*ref, *sam)
     data = phoeniks.cut_time(data)
     data = phoeniks.interpolate(data)
@@ -30,8 +30,8 @@ def _prepared():
                                    max_echoes=cfg.echo.max_echoes)
     data = phoeniks.window(data, auto_detect=True)
     data = phoeniks.calculate_fft(data)
-    if data.windowed.freq_range[0] < cfg.bandwidth.freq_low_floor:
-        data.windowed.freq_range = (cfg.bandwidth.freq_low_floor, data.windowed.freq_range[1])
+    if data.windowed.freq_range[0] < cfg.bandwidth.freq_min:
+        data.windowed.freq_range = (cfg.bandwidth.freq_min, data.windowed.freq_range[1])
     return data
 
 

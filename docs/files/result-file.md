@@ -47,7 +47,7 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 # window_end = 1.2843070454947354e-11 s
 # window_source = algorithm
 # window_rolloff = 5e-12 s
-# band_floor = 0.2 THz
+# freq_min = 0.2 THz
 # frequency_grid = adapted
 # frequency_grid_spacing = 6.408687073481627 GHz
 # frequency_grid_step = 14
@@ -146,7 +146,7 @@ These keys record the settings of the computation.
 | `echo_n_range`, `max_echoes` | The index range the echo search covered, and the most echoes it looked for. |
 | `model_echoes` | How many echoes the model of the transfer function holds: the detected echoes inside the window, see the [window step](../app/steps.md#window). |
 | `window_start`, `window_end`, `window_source`, `window_rolloff` | The time window on the sample and its roll-off. The reference's window is the same one, shifted by the delay between the two pulses. |
-| `band_floor` | The lowest frequency the band may start at. |
+| `freq_min` | The lowest frequency the band may start at. |
 | `frequency_grid`, `frequency_grid_spacing`, `frequency_grid_step` | `adapted` writes every step-th computed frequency, spaced within the trace's resolution, `full` writes every one. |
 | `alpha` | How the absorption coefficient follows from \(k\). |
 

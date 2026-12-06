@@ -16,9 +16,9 @@ from dataclasses import asdict, dataclass, field
 # Opt. Express 20, 26208-26218 (2012). https://doi.org/10.1364/OE.20.026208
 N_AIR = 1.00027
 
-# Lowest frequency the usable band starts at in (Hz). Below it the wavelength is comparable to
+# Lowest frequency f_min the usable band starts at, in (Hz). Below it the wavelength is comparable to
 # the beam and the sample, and the transfer function there is rarely trustworthy.
-FREQ_LOW_FLOOR = 0.2e12
+FREQ_MIN = 0.2e12
 
 _TUPLE_KEYS = {"n_bounds", "k_bounds", "freq_range"}  # the fields stored as tuples. Keep in sync with every tuple-typed field below
 
@@ -37,9 +37,9 @@ class WindowConfig: # -> window(auto_detect, window_start, window_end, t_rolloff
     t_rolloff: float = 5e-12 # Roll-off of Tukey window in (s)
 
 @dataclass
-class BandwidthConfig: # -> calculate_fft(freq_low_floor, noise_start), freq_range applied in facade
-    freq_low_floor: float | None = FREQ_LOW_FLOOR # Clamp detected low edge up to this in (Hz). None disables it
-    freq_range: tuple[float, float] | None = None # Manual band override (Hz, Hz). Wins over floor detection
+class BandwidthConfig: # -> calculate_fft(freq_min, noise_start), freq_range applied in facade
+    freq_min: float | None = FREQ_MIN # Lowest frequency the band starts at in (Hz). None keeps the detected start
+    freq_range: tuple[float, float] | None = None # Manual band override (Hz, Hz). Wins over freq_min and the detection
     noise_start: float | None = None # Noise floor read from here to the top of the spectrum (Hz). None = upper half
 
 @dataclass

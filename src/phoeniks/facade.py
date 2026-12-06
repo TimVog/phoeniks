@@ -112,7 +112,7 @@ def extract(
                           n_ambient=cfg.ambient.n)
     data = _run_window(data, cfg)
     data = calculate_fft(data, noise_start=cfg.bandwidth.noise_start,
-                         freq_low_floor=cfg.bandwidth.freq_low_floor)
+                         freq_min=cfg.bandwidth.freq_min)
 
     _apply_bandwidth(data, cfg)
 
