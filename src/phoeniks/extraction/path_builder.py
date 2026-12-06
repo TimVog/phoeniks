@@ -7,7 +7,7 @@ from math import comb
 import numpy as np
 import sympy as sp
 
-from ..types import LayerStack, THzData
+from ..types import LayerStack, Material, THzData
 from ..utils.validation import valued_span
 from .path_elements import PathElement, Propagation, Reflection, Transmission, _get_symbol, c_0
 
@@ -104,7 +104,9 @@ def _per_frequency(layer) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     an earlier extraction at the frequencies it computed, from its first to its last with n and k
     (see valued_span). Refuses what cannot be placed on a frequency."""
     material = layer.material
-    if isinstance(material, THzData):
+    if isinstance(material, Material):
+        frequency, n, k = material.frequency, material.n, material.k
+    elif isinstance(material, THzData):
         windowed, optimized = material.windowed, material.optimized
         if optimized is None or windowed is None:
             raise ValueError(f"Layer '{layer.name}': an earlier extraction needs optimized n and k.")
@@ -136,8 +138,8 @@ def known_frequency_range(*stacks: "LayerStack | None") -> tuple[float, float] |
     for stack in stacks:
         for layer in (stack.layers if stack is not None else []):
             material = layer.material
-            if isinstance(material, THzData) or (isinstance(material, np.ndarray)
-                                                 and material.shape != (1, 2)):
+            if isinstance(material, Material | THzData) or (isinstance(material, np.ndarray)
+                                                            and material.shape != (1, 2)):
                 frequency = _per_frequency(layer)[0]
                 ranges.append((frequency[0], frequency[-1]))
     if not ranges:
@@ -269,7 +271,7 @@ class PathBuilder:
                 self._layers[i + 1] = _LayerInfo(n_estimate=float(layer.material[0, 0]),
                                                  k_estimate=float(layer.material[0, 1]),
                                                  thickness=layer.thickness)
-            elif isinstance(layer.material, (np.ndarray, THzData)):
+            elif isinstance(layer.material, np.ndarray | Material | THzData):
                 frequency, n, k = _per_frequency(layer)
                 # Pruning estimates: the median index, no absorption (it only weakens an echo)
                 self._layers[i + 1] = _LayerInfo(n_estimate=float(np.median(n)), k_estimate=0.0,

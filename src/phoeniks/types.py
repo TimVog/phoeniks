@@ -1,6 +1,6 @@
 import csv
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -429,6 +429,33 @@ class InitialResult:
 
 
 @dataclass
+class Material:
+    """A material's n and k by increasing frequency, and where they came from.
+
+    Attributes
+    ----------
+    frequency, n, k : np.ndarray
+        Frequency in (Hz), n and k at it.
+    source : dict[str, str]
+        How a material from the user's own file was read, the source_ keys of its translation.
+    file, sha256 : str | None
+        The phoeniks file the material was loaded from and the checksum of its bytes, set by
+        load_material. A result file names a known material by them, so a material without
+        them, computed or read from the user's own file, cannot stand in one.
+    """
+    frequency: np.ndarray
+    n: np.ndarray
+    k: np.ndarray
+    source: dict[str, str] = field(default_factory=dict)
+    file: str | None = None
+    sha256: str | None = None
+
+    def rows(self) -> np.ndarray:
+        """Rows of (frequency in Hz, n, k)."""
+        return np.column_stack([self.frequency, self.n, self.k])
+
+
+@dataclass
 class Layer:
     """Defines a single layer in a multi-layer stack.
 
@@ -445,18 +472,22 @@ class Layer:
     thickness : float | None
         Layer thickness in (m). Required for multi-layer stacks.
         For single-layer, None enables automatic thickness extraction.
-    material : Literal["solve"] | THzData | np.ndarray
+    material : Literal["solve"] | Material | np.ndarray | THzData
         Optical constants specification:
         - "solve": Unknown material, optimize for n and k (default)
+        - Material: A known material per frequency, loaded from its file with
+          phoeniks.io.material.load_material. The one form of a known material per frequency a
+          result can be saved with, as the file and its checksum come with it.
         - np.ndarray: A known material, constant over frequency as one row [[n, k]], shape (1, 2),
           or per frequency as rows of (frequency in Hz, n, k), shape (M, 3), increasing frequency
-        - THzData: n and k from an earlier extraction, at the frequencies it holds them
+        - THzData: n and k from an earlier extraction, at the frequencies it computed them
         Per frequency, n and k are interpolated linearly. Outside the frequencies they are given
-        at, the model is NaN: no extrapolation.
+        at, the model is NaN: no extrapolation. Rows and an earlier extraction compute, but a
+        result computed with them cannot be saved: save the material and load it from its file.
     """
     name: str = "sample"
     thickness: float | None = None
-    material: Literal["solve"] | "THzData" | np.ndarray = "solve"
+    material: Literal["solve"] | Material | np.ndarray | "THzData" = "solve"
 
 
 @dataclass
@@ -487,7 +518,7 @@ _LAYER_KEY = re.compile(r"(reference|sample)_layer([1-9][0-9]*)_\w+")
 
 
 def _stack_keys(material: str, ambient: str, n_ambient: float, stacks: dict,
-                known_files: dict[str, tuple[str, str]]) -> tuple[dict, dict]:
+                known_files: dict[str, str]) -> tuple[dict, dict]:
     """The layer keys of each role and the known materials, for a result from layer stacks.
 
     Known materials are numbered as they first appear in the beam, the sample's layers before
@@ -499,12 +530,16 @@ def _stack_keys(material: str, ambient: str, n_ambient: float, stacks: dict,
             raise ValueError(f"{where}: {name} is the computed material, its layer has to be solved for")
         if isinstance(given, np.ndarray) and given.shape == (1, 2):
             entry = {"n": repr(float(given[0, 0])), "k": repr(float(given[0, 1]))}
-        elif name in known_files:
-            path, sha256 = known_files[name]
-            entry = {"file": path, "sha256": sha256}
+        elif not isinstance(given, Material) or given.sha256 is None:
+            # Rows or an earlier extraction from memory: nothing says which file holds them
+            raise ValueError(f"{where}: the known material {name} is given per frequency without "
+                             "its file. Save it, and load it from its file with load_material.")
+        elif name not in known_files:
+            raise ValueError(f"{where}: say where {name}'s file {given.file} is kept: known_files="
+                             "{name: path from the session folder}.")
         else:
-            raise ValueError(f"{where}: the known material {name} is given per frequency. Pass "
-                             "its file in known_files, as {name: (path, sha256)}.")
+            # The checksum is that of the bytes the material was loaded from
+            entry = {"file": known_files[name], "sha256": given.sha256}
         if name in known and known[name] != entry:
             raise ValueError(f"{where}: {name} is known twice, with different values")
         known.setdefault(name, entry)
@@ -673,7 +708,7 @@ class THzData:
 
     def to_csv(self, path, *, material: str = "material", columns: tuple[str, ...] = ("alpha",),
                full_grid: bool = False, header_extra: dict | None = None,
-               known_files: dict[str, tuple[str, str]] | None = None,
+               known_files: dict[str, str] | None = None,
                notes: dict[str, str] | None = None) -> Path:
         """Write the result in the valid band as text, how it was computed in a key = value
         header that follows the result file format (see phoeniks.io.result_header).
@@ -698,10 +733,9 @@ class THzData:
         A result from layer stacks (optimize_refractive_index with a layer_stack of several layers
         or a reference_stack) writes each stack's layers. The layers solved for carry material,
         every other layer is a known material under its name. A known material given per
-        frequency lives in a file of the session, which only the caller knows: known_files maps
-        its name to (path from the session's root, sha256). to_csv cannot check that the file
-        holds what was computed with, so load the material from that file (load_material)
-        rather than passing it from memory.
+        frequency is a Material loaded from its file with load_material, which carries the
+        checksum of the bytes computed with. Where that file is kept in the session folder only
+        the caller knows: known_files maps its name to the path from the session folder.
         """
         unknown = set(columns) - set(CSV_COLUMNS)
         if unknown:

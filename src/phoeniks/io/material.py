@@ -3,18 +3,18 @@
 read_material reads a file the user brings, from a paper for example, with checks: which column
 holds what and in which unit is given, never guessed. write_material writes its translation in
 phoeniks's format, and its header says where it came from and how it was read. The user's file
-itself stays untouched. load_material reads a phoeniks file, a translation or a result, as rows
-of (frequency in Hz, n, k), the form a Layer takes a material given per frequency in.
+itself stays untouched. load_material reads a phoeniks file, a translation or a result, as a
+Material carrying the file's checksum, the form a Layer takes and a result can name.
 """
 import csv
 import logging
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
 from scipy.constants import c
 
+from ..types import Material
 from ..utils.provenance import provenance
 from ..utils.validation import valued_span
 from .result_header import FORMAT, check, check_entry
@@ -26,19 +26,6 @@ logger = logging.getLogger(__name__)
 FREQUENCY_UNITS = {"Hz": 1.0, "GHz": 1e9, "THz": 1e12, "1/cm": 100 * c}
 # What the absorption column holds: k, or the power absorption coefficient alpha, to 1/m
 ABSORPTION = {"k": None, "alpha (1/cm)": 100.0, "alpha (1/m)": 1.0}
-
-
-@dataclass
-class Material:
-    """A material's n and k by increasing frequency, and how they were read."""
-    frequency: np.ndarray  # (Hz)
-    n: np.ndarray
-    k: np.ndarray
-    source: dict[str, str] = field(default_factory=dict)
-
-    def rows(self) -> np.ndarray:
-        """Rows of (frequency in Hz, n, k), as a Layer takes them."""
-        return np.column_stack([self.frequency, self.n, self.k])
 
 
 def read_material(path: str | Path, *, frequency_column: int, frequency_unit: str,
@@ -135,9 +122,10 @@ def write_material(path: str | Path, material_name: str, material: Material) -> 
     return Path(path)
 
 
-def load_material(path: str | Path) -> np.ndarray:
-    """Rows of (frequency in Hz, n, k) from a phoeniks file: a material's translation, or a
-    result with an alpha or k column.
+def load_material(path: str | Path) -> Material:
+    """A known material from a phoeniks file: a material's translation, or a result with an
+    alpha or k column. It carries the file's name and the checksum of its bytes, which a result
+    computed with it names.
 
     Rows without a value at either end, outside a result's band, are left out, so the material
     is known over a narrower range. A row without a value between rows with one is refused:
@@ -155,4 +143,5 @@ def load_material(path: str | Path) -> np.ndarray:
     else:
         raise ValueError(f"{table.name}: neither a k column nor an alpha (1/cm) column")
     keep = valued_span(frequency, n, k, table.name)
-    return np.column_stack([frequency[keep], n[keep], k[keep]])
+    return Material(frequency=frequency[keep], n=n[keep], k=k[keep], file=table.name,
+                    sha256=table.sha256)

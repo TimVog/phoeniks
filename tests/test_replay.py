@@ -4,7 +4,6 @@ That is what the header is for: every setting that changes the numbers stands in
 tests catch a setting missing from the header where one of them moves it from its default.
 test_settings_recorded.py catches every new argument of the pipeline.
 """
-import hashlib
 import sys
 from pathlib import Path
 
@@ -46,7 +45,6 @@ def test_a_stack_with_a_known_material_from_an_earlier_result_is_derived_again(t
     (tmp_path / "runs").mkdir()
     coc = extract(files["reference"].trace(), files["sample"].trace(), thickness=1.5177e-3)
     known = coc.to_csv(tmp_path / "runs" / "COC.csv", material="COC", header_extra=keys)
-    sha = hashlib.sha256(known.read_bytes()).hexdigest()
 
     (t_ref, ref), (t_sam, sam) = files["reference"].trace(), files["sample"].trace()
     data = load(t_ref, ref, t_sam, sam, sample_time_offset=1e-12)
@@ -61,6 +59,6 @@ def test_a_stack_with_a_known_material_from_an_earlier_result_is_derived_again(t
         n_bounds=(1.3, 2.0), freq_step=2, filter_starts=True, n_eff=1.53))
     assert np.isfinite(data.n).sum() > 100
     result = data.to_csv(tmp_path / "film.csv", material="film", header_extra=keys,
-                         known_files={"COC": ("runs/COC.csv", sha)})
+                         known_files={"COC": "runs/COC.csv"})
     assert_rederived(result, tmp_path, files={role: EXAMPLE / f"{role}.csv"
                                               for role in ("reference", "sample")})

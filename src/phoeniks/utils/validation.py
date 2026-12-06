@@ -2,7 +2,7 @@ import logging
 
 import numpy as np
 
-from ..types import LayerStack, THzData
+from ..types import LayerStack, Material, THzData
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +26,10 @@ def validate_layer_stack(layer_stack: LayerStack) -> bool:
                 if layer.material.shape[0] < 1:
                     logger.error(f"Layer '{layer.name}' must have at least 1 sample.")
                     return False
+            elif isinstance(layer.material, Material):
+                if len(layer.material.frequency) < 2:
+                    logger.error(f"Layer '{layer.name}': a material per frequency needs two rows.")
+                    return False
             # If THzData is given, 'optimized' must be populated
             elif isinstance(layer.material, THzData):
                 if layer.material.optimized is None:
@@ -34,7 +38,7 @@ def validate_layer_stack(layer_stack: LayerStack) -> bool:
             elif isinstance(layer.material, str) and layer.material == "solve":
                 solve_names.append(layer.name)
             else:
-                logger.error(f"Layer '{layer.name}' must have the following objects for material: str('solve') | THzData | np.ndarray.")
+                logger.error(f"Layer '{layer.name}' must have the following objects for material: str('solve') | Material | THzData | np.ndarray.")
                 return False
         if len(solve_names) == 0:
             logger.error("At least one layer must be marked as 'solve'.")

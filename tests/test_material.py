@@ -1,5 +1,6 @@
 """A known material from the user's own file: read with checks, written in phoeniks's format,
 loaded back as rows of (frequency, n, k) for a layer."""
+import hashlib
 import logging
 
 import numpy as np
@@ -74,7 +75,8 @@ def test_how_to_read_the_file_is_checked(tmp_path, kwargs, words):
 
 def test_the_translation_is_a_phoeniks_file_that_loads_back(tmp_path):
     """The user's file stays as it is in raw/. The run writes its translation, which says where
-    it came from and how it was read, and which a layer then takes as rows of (f, n, k)."""
+    it came from and how it was read, and which a layer then takes, with the checksum of the file
+    it was loaded from."""
     rows = [(60.0, 1.96, 3.0), (40.0, 1.955, 2.0), (20.0, 1.95, 1.0)]
     material = read_material(_file(tmp_path, rows), frequency_column=1, frequency_unit="1/cm",
                              n_column=2, absorption_column=3, absorption="alpha (1/cm)")
@@ -87,7 +89,10 @@ def test_the_translation_is_a_phoeniks_file_that_loads_back(tmp_path):
                  "# source_n_column = 2", "# source_absorption_column = 3",
                  "# source_absorption = alpha (1/cm)"):
         assert line + "\n" in text
-    rows_back = load_material(out)
+    loaded = load_material(out)
+    assert loaded.file == "fused silica.csv"
+    assert loaded.sha256 == hashlib.sha256(out.read_bytes()).hexdigest()
+    rows_back = loaded.rows()
     np.testing.assert_allclose(rows_back[:, 0], material.frequency, rtol=1e-14)
     np.testing.assert_allclose(rows_back[:, 1], material.n, rtol=1e-15)
     np.testing.assert_allclose(rows_back[:, 2], material.k, rtol=1e-12)
@@ -110,7 +115,7 @@ def test_a_result_file_loads_as_a_material(tmp_path):
     """The windows measured in the same run are a result file with an alpha column: a layer takes
     them the same way, without the rows outside the band."""
     data = _result([1.527, 1.529, 1.528], [0.30, 0.35, 0.45], (0.5e12, 1.0e12))
-    rows = load_material(data.to_csv(tmp_path / "quartz.csv", material="quartz"))
+    rows = load_material(data.to_csv(tmp_path / "quartz.csv", material="quartz")).rows()
     assert rows.shape == (2, 3)
     np.testing.assert_allclose(rows[0], [0.5e12, 1.527, 0.30 * 100 * c / (4 * np.pi * 0.5e12)])
 

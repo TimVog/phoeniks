@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from phoeniks.io.result_header import check
-from phoeniks.types import Layer, LayerStack
+from phoeniks.types import Layer, LayerStack, Material
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_types import _make_full
@@ -268,7 +268,9 @@ def test_an_unknown_record_key_is_a_decision_for_phoeniks_and_skipped_by_readers
         "polish is neither a core key nor a record key phoeniks writes"]
 
 
-QUARTZ_PER_FREQUENCY = np.array([[0.2e12, 1.95, 0.0], [2.0e12, 1.96, 0.01]])
+# The window per frequency, as load_material gives it: with the checksum of its file
+QUARTZ_PER_FREQUENCY = Material(frequency=np.array([0.2e12, 2.0e12]), n=np.array([1.95, 1.96]),
+                                k=np.array([0.0, 0.01]), file="quartz.csv", sha256=SHA)
 INPUTS = {"reference_file": "raw/empty.csv", "reference_sha256": SHA,
           "sample_file": "raw/filled.csv", "sample_sha256": SHA}
 
@@ -293,7 +295,7 @@ def test_to_csv_writes_a_liquid_against_the_empty_cell(tmp_path):
     data.optimized.layer_stack = _cell("solve", "ethanol")
     data.optimized.reference_stack = _cell(np.array([[1.00027, 0.0]]), "air")
     text = data.to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=INPUTS,
-                       known_files={"quartz": ("runs/run-001/quartz.csv", SHA)}
+                       known_files={"quartz": "runs/run-001/quartz.csv"}
                        ).read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
     assert (_block(text, "# reference_file", "# ambient")
@@ -316,11 +318,20 @@ def test_to_csv_writes_the_window_from_the_empty_cell_against_air(tmp_path):
 
 
 def test_a_known_material_per_frequency_needs_its_file(tmp_path):
-    """Its n and k per frequency are in a file of the session, which only the caller knows."""
+    """The checksum comes with the material loaded from its file, where the file is kept in the
+    session folder only the caller knows. A material from memory has no file to name."""
     data = _make_full()
     data.optimized.layer_stack = _cell("solve", "ethanol")
-    with pytest.raises(ValueError, match="quartz"):
+    with pytest.raises(ValueError, match=r"say where quartz's file quartz\.csv is kept"):
         data.to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=INPUTS)
+    rows = QUARTZ_PER_FREQUENCY.rows()
+    unsaved = Material(QUARTZ_PER_FREQUENCY.frequency, QUARTZ_PER_FREQUENCY.n, QUARTZ_PER_FREQUENCY.k)
+    for from_memory in (rows, unsaved):
+        data.optimized.layer_stack = LayerStack([Layer("quartz", 1.25e-3, from_memory),
+                                                 Layer("ethanol", 1e-3, "solve")])
+        with pytest.raises(ValueError, match="load it from its file with load_material"):
+            data.to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=INPUTS,
+                        known_files={"quartz": "runs/run-001/quartz.csv"})
 
 
 def test_a_layer_says_where_its_thickness_came_from(tmp_path):
@@ -335,7 +346,7 @@ def test_a_layer_says_where_its_thickness_came_from(tmp_path):
     extra |= {f"{role}_layer2_thickness_{field}": value for role in ("reference", "sample")
               for field, value in (("file", "runs/run-001/quartz.csv"), ("sha256", SHA))}
     text = data.to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=extra,
-                       known_files={"quartz": ("runs/run-001/quartz.csv", SHA)}
+                       known_files={"quartz": "runs/run-001/quartz.csv"}
                        ).read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
     assert ("# sample_layer2_thickness_source = algorithm\n"
@@ -353,7 +364,7 @@ def test_a_layer_says_where_its_thickness_came_from(tmp_path):
     with pytest.raises(ValueError, match="layer4"):
         data.to_csv(tmp_path / "x.csv", material="ethanol",
                     header_extra=INPUTS | {"sample_layer4_thickness_source": "user"},
-                    known_files={"quartz": ("runs/run-001/quartz.csv", SHA)})
+                    known_files={"quartz": "runs/run-001/quartz.csv"})
 
 
 def test_every_input_records_its_time_offset(tmp_path):
