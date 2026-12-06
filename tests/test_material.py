@@ -127,3 +127,17 @@ def test_a_material_without_a_value_inside_its_range_is_refused(tmp_path):
                                Layer("quartz", thickness=1e-3, material=data)])
     with pytest.raises(ValueError, match=r"Layer 'quartz': no n and k at 1\.0 THz"):
         PathBuilder(stack, PathBuilderConfig())
+
+
+def test_an_extraction_that_skipped_frequencies_on_purpose_is_a_known_material():
+    """With freq_step = 2 the frequency between two computed ones is NaN by design. A layer takes
+    the computed ones, so the skipped frequency is no gap."""
+    from dataclasses import replace
+
+    from phoeniks.extraction.path_builder import PathBuilder, PathBuilderConfig
+    from phoeniks.types import Layer, LayerStack
+    data = _result([1.527, np.nan, 1.528], [0.30, np.nan, 0.45], (0.5e12, 1.5e12))
+    data = replace(data, optimized=replace(data.optimized, freq_step=2))
+    stack = LayerStack(layers=[Layer("sample", thickness=1e-4),
+                               Layer("quartz", thickness=1e-3, material=data)])
+    PathBuilder(stack, PathBuilderConfig())

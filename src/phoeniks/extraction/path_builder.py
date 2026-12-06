@@ -101,16 +101,23 @@ def count_paths(n_layers: int, max_echoes: int) -> int:
 
 def _per_frequency(layer) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """A known material per frequency as (frequency in Hz, n, k): rows of (frequency, n, k), or
-    an earlier extraction from its first to its last frequency with n and k (see valued_span).
-    Refuses what cannot be placed on a frequency."""
+    an earlier extraction at the frequencies it computed, from its first to its last with n and k
+    (see valued_span). Refuses what cannot be placed on a frequency."""
     material = layer.material
     if isinstance(material, THzData):
-        if material.optimized is None or material.windowed is None:
+        windowed, optimized = material.windowed, material.optimized
+        if optimized is None or windowed is None:
             raise ValueError(f"Layer '{layer.name}': an earlier extraction needs optimized n and k.")
-        keep = valued_span(material.windowed.frequency, material.optimized.n, material.optimized.k,
-                           f"Layer '{layer.name}'")
-        frequency = material.windowed.frequency[keep]
-        n, k = material.optimized.n[keep], material.optimized.k[keep]
+        # The band's frequencies, every freq_step-th of them: those in between were skipped on
+        # purpose, they are no missing values
+        computed = np.arange(len(windowed.frequency))
+        if windowed.freq_range is not None:
+            low, high = windowed.freq_range
+            computed = np.flatnonzero((windowed.frequency >= low) & (windowed.frequency <= high))
+        computed = computed[::optimized.freq_step or 1]
+        frequency, n, k = windowed.frequency[computed], optimized.n[computed], optimized.k[computed]
+        keep = valued_span(frequency, n, k, f"Layer '{layer.name}'")
+        frequency, n, k = frequency[keep], n[keep], k[keep]
     elif material.ndim == 2 and material.shape[1] == 3:
         frequency, n, k = (np.asarray(column, dtype=float) for column in material.T)
     else:
