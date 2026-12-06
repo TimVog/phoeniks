@@ -150,6 +150,61 @@ class ThicknessSearchBounds:
     n_high: float
 
 
+def index_range(echoes_n: float | None, search_range: float, n_min: float, n_max: float,
+                n_ambient: float = N_AIR) -> tuple[float, float, bool]:
+    """The index range a thickness search assumes: (n_low, n_high, from the echo).
+
+    With an echo index, its excess over the ambient index +- search_range, inside n_min and
+    n_max. Without one, or with an echo index the bounds cannot hold, n_min to n_max.
+    """
+    has_echo_n = echoes_n is not None and not np.isnan(echoes_n)
+
+    if has_echo_n:
+        # Echo-aware path: margin on the excess over the ambient index
+        excess = echoes_n - n_ambient
+        n_low = n_ambient + excess * (1.0 - search_range)
+        n_high = n_ambient + excess * (1.0 + search_range)
+        # Clamp to safety rails
+        n_low = max(n_low, n_min)
+        n_high = min(n_high, n_max)
+        # Guard: if echoes_n falls outside the user bounds, clamping can produce
+        # n_low > n_high (both get pushed to the same rail from opposite sides).
+        # The echo estimate then contradicts the user's bounds: the user's bounds hold.
+        if n_low >= n_high:
+            logger.warning(
+                f"echoes_n={echoes_n:.3f} inconsistent with n_bounds=[{n_min},{n_max}] "
+                f"(clamped n_low={n_low:.3f} >= n_high={n_high:.3f}), "
+                f"falling back to safety-rail bounds.")
+            n_low, n_high = n_min, n_max
+            has_echo_n = False  # the thickness bounds widen as well
+        else:
+            logger.info(f"Echo-aware bounds: n_echo={echoes_n:.3f}, "
+                        f"n_low={n_low:.3f}, n_high={n_high:.3f}")
+    if not has_echo_n:
+        # Fallback: wide physical bounds
+        n_low = n_min
+        n_high = n_max
+        logger.info(f"No echo n available, using safety-rail bounds: "
+                    f"n_low={n_low:.3f}, n_high={n_high:.3f}")
+
+    return n_low, n_high, has_echo_n
+
+
+def frequency_step(delta_time: float, frequency: np.ndarray, n_low: float,
+                   n_ambient: float = N_AIR, points_per_period: int = 4) -> int:
+    """How many computed frequencies apart the n,k solve may run, so that a Fabry-Perot fringe
+    period still holds points_per_period of them.
+
+    The pulse delay gives the excess optical path, (n - n_ambient) d = c delta_time, so the round
+    trip 2 n d = 2 c delta_time n / (n - n_ambient). It is longest, and its fringe period
+    c / (2 n d) shortest, at the lowest index the search assumes, n_low.
+    """
+    nd_max = n_low / (n_low - n_ambient) * delta_time * c
+    fp_period_hz = c / (2.0 * nd_max)
+    df = frequency[1] - frequency[0]
+    return max(1, int(fp_period_hz / df / points_per_period))
+
+
 def compute_search_bounds(
     delta_time: float,
     frequency: np.ndarray,
@@ -192,36 +247,7 @@ def compute_search_bounds(
     -------
     ThicknessSearchBounds
     """
-    has_echo_n = echoes_n is not None and not np.isnan(echoes_n)
-
-    if has_echo_n:
-        # Echo-aware path: margin on the excess over the ambient index
-        excess = echoes_n - n_ambient
-        n_low = n_ambient + excess * (1.0 - search_range)
-        n_high = n_ambient + excess * (1.0 + search_range)
-        # Clamp to safety rails
-        n_low = max(n_low, n_min)
-        n_high = min(n_high, n_max)
-        # Guard: if echoes_n falls outside the user bounds, clamping can produce
-        # n_low > n_high (both get pushed to the same rail from opposite sides).
-        # In that case the echo estimate is inconsistent with user bounds — trust
-        # the user and fall back to safety rails.
-        if n_low >= n_high:
-            logger.warning(
-                f"echoes_n={echoes_n:.3f} inconsistent with n_bounds=[{n_min},{n_max}] "
-                f"(clamped n_low={n_low:.3f} >= n_high={n_high:.3f}) — "
-                f"falling back to safety-rail bounds.")
-            n_low, n_high = n_min, n_max
-            has_echo_n = False  # also widen d bounds below
-        else:
-            logger.info(f"Echo-aware bounds: n_echo={echoes_n:.3f}, "
-                        f"n_low={n_low:.3f}, n_high={n_high:.3f}")
-    if not has_echo_n:
-        # Fallback: wide physical bounds
-        n_low = n_min
-        n_high = n_max
-        logger.info(f"No echo n available, using safety-rail bounds: "
-                    f"n_low={n_low:.3f}, n_high={n_high:.3f}")
+    n_low, n_high, has_echo_n = index_range(echoes_n, search_range, n_min, n_max, n_ambient)
 
     # d = delta_time * c / (n - n_ambient)  =>  lower n → higher d
     d_max_from_n = delta_time * c / (n_low - n_ambient)
@@ -242,11 +268,7 @@ def compute_search_bounds(
             f"[{EngFormatter('m')(d_min)}, {EngFormatter('m')(d_max)}], clamping.")
         d_guess = float(np.clip(d_guess, d_min, d_max))
 
-    # Freq decimation: FP period from conservative n_low
-    nd_max = n_low / (n_low - n_ambient) * delta_time * c
-    fp_period_hz = c / (2.0 * nd_max)
-    df = frequency[1] - frequency[0]
-    freq_step = max(1, int(fp_period_hz / df / 4))
+    freq_step = frequency_step(delta_time, frequency, n_low, n_ambient)
 
     logger.info(f"Search bounds: d in [{EngFormatter('m')(d_min)}, {EngFormatter('m')(d_max)}], "
                 f"freq_step={freq_step}")

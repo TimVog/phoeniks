@@ -15,10 +15,10 @@ from scipy.signal import butter, find_peaks, get_window, sosfiltfilt
 
 from ..extraction.optimization import OptimizationConfig, _optimize_nk_loop
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
-from ..preprocessing.windowing import echo_cutoff, echoes_in_window
+from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_delay
 from ..types import N_AIR, Layer, LayerStack, QuasiSpaceDebug, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
-from .bounds import calculate_physical_constraints
+from .bounds import calculate_physical_constraints, frequency_step, index_range
 from .trials import FAILED_COST, at_wall, computed, edge, failure, recorded
 
 logger = logging.getLogger(__name__)
@@ -552,7 +552,9 @@ def qs_scheller(data: THzData,
     config: OptimizationConfig | None
         n,k optimization settings used at each trial thickness. Default None builds a
         duvillaret/gauss-newton config with n_bounds=(n_min, n_max), k_bounds=(-0.05, 1.0),
-        freq_step=2.
+        solved at 8 frequencies per Fabry-Perot fringe period (see bounds.frequency_step). The
+        quasi-space axis then reaches at least 4 round trips, so the 2nd to 6th harmonic of the
+        fringe cannot fold onto the search window around the first.
     n_ambient: float
         Refractive index of the ambient medium, which the sample replaces in the beam
         path. Default N_AIR, dry air.
@@ -589,7 +591,10 @@ def qs_scheller(data: THzData,
             optimizer="gauss-newton",
             n_bounds=(n_min, n_max),
             k_bounds=(-0.05, 1.0),
-            freq_step=2,
+            freq_step=frequency_step(windowed_delay(data), data.windowed.frequency,
+                                     index_range(data.echoes.n if data.echoes is not None else None,
+                                                 search_range, n_min, n_max, n_ambient)[0],
+                                     n_ambient, points_per_period=8),
         )
 
     # The transfer function is built once, with the thickness as one of its arguments, and every
