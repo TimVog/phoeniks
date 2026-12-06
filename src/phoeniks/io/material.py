@@ -17,7 +17,7 @@ from scipy.constants import c
 
 from ..utils.provenance import provenance
 from ..utils.validation import valued_span
-from .result_header import FORMAT, check
+from .result_header import FORMAT, check, check_entry
 from .text import read
 
 logger = logging.getLogger(__name__)
@@ -110,15 +110,19 @@ def write_material(path: str | Path, material_name: str, material: Material) -> 
     it came from and how it was read. material.source["source_file"] is the path the session
     keeps the user's file at, such as raw/window.csv."""
     material_name = material_name.strip()
-    if not material_name or "\n" in material_name:
-        raise ValueError("the material needs a name of one line")
+    if not material_name:
+        raise ValueError("the material needs a name")
     prov = provenance()
     head = {"format": str(FORMAT), "material": material_name, "engine": prov["summary"],
             "created": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "dependencies": ", ".join(f"{name} {version}"
                                       for name, version in prov["dependencies"].items())}
-    lines = [f"{key} = {value}" for key, value in
-             (head | material.source | {"columns": "frequency (THz), n, k"}).items()]
+    entries = head | material.source | {"columns": "frequency (THz), n, k"}
+    for key, value in entries.items():
+        problems = check_entry(key, value)
+        if problems:
+            raise ValueError(problems[0])
+    lines = [f"{key} = {value}" for key, value in entries.items()]
     problems = check("\n".join(f"# {line}" for line in lines), known_only=True)
     if problems:
         raise ValueError("the header does not follow the result file format: " + "; ".join(problems))

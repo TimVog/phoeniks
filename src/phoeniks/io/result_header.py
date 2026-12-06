@@ -18,10 +18,16 @@ on the result file. In short:
 Core keys define the format and keep their meaning for as long as format stays 1. A key that
 changes the meaning of the numbers, such as an angle of incidence, raises the format. Record
 keys hold the settings of the computation; a later phoeniks may add or drop them without a new
-format, and a reader skips record keys it does not know.
+format, and a reader skips record keys it does not know. Notes, note_<name>, are the words of
+the person who wrote the file: phoeniks writes them last and never reads them.
+
+Every value is one line of text that reads as it is: no line break of any kind, no control
+character, no mark that turns the direction text is shown in, no space at either end, at most
+MAX_VALUE characters.
 """
 
 import re
+import unicodedata
 
 from .text import LENGTH_UNITS, TIME_UNITS
 
@@ -55,6 +61,17 @@ CORE = tuple(re.compile(pattern) for pattern in (
 SOURCE_KEYS = ("source_file", "source_sha256", "source_frequency_column", "source_frequency_unit",
                "source_n_column", "source_absorption_column", "source_absorption")
 
+# A key: lowercase letters, digits and _, as every key phoeniks writes
+KEY = re.compile(r"[a-z][a-z0-9_]*")
+# A note: free text by the person who wrote the file, which phoeniks never reads
+NOTE = re.compile(r"note_[a-z0-9_]+")
+# The longest value. Enough for a sentence, and a header stays readable.
+MAX_VALUE = 1000
+# Every character at which str.splitlines ends a line, so at which a reader can
+_LINE_BREAKS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
+# Marks that turn the direction text is shown in, so a value would read other than it is
+_BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
 # The record keys phoeniks writes today: the settings of the computation.
 RECORD = (
     "error_function", "optimizer", "n_bounds", "k_bounds",
@@ -78,6 +95,26 @@ def is_core(key: str) -> bool:
     return any(pattern.fullmatch(key) for pattern in CORE)
 
 
+def check_entry(key: str, value: str) -> list[str]:
+    """What is wrong with one key = value line before it is written. Empty when nothing is.
+
+    A writer calls it for every line: a value that breaks the line would put a line of its
+    own choosing into the header, and a space at an end would not read back."""
+    if not KEY.fullmatch(key):
+        return [f"{key!r} is no key, a key is lowercase letters, digits and _"]
+    if len(value) > MAX_VALUE:
+        return [f"{key} is {len(value)} characters long, at most {MAX_VALUE}"]
+    if any(ch in _LINE_BREAKS for ch in value):
+        return [f"{key} breaks the line, a value is one line"]
+    if any(unicodedata.category(ch) == "Cc" for ch in value):
+        return [f"{key} holds a control character"]
+    if any(ch in _BIDI for ch in value):
+        return [f"{key} holds a mark that turns the direction text is shown in"]
+    if value != value.strip():
+        return [f"{key} starts or ends with a space, which a reader drops"]
+    return []
+
+
 def check(text: str, *, known_only: bool = False) -> list[str]:
     """What is wrong with a result file's header, one sentence per problem. Empty when it
     follows the format.
@@ -99,6 +136,7 @@ def check(text: str, *, known_only: bool = False) -> list[str]:
         if key in keys:
             problems.append(f"{key} appears twice")
         keys[key] = value
+        problems += check_entry(key, value)
 
     order = list(keys)
     if order[:2] != ["format", "material"]:
@@ -111,7 +149,10 @@ def check(text: str, *, known_only: bool = False) -> list[str]:
         if not keys.get(key):
             problems.append(f"{key} is missing or empty")
     for key in keys:
-        if not is_core(key) and known_only and key not in RECORD:
+        if key.startswith("note_"):
+            if not keys[key]:
+                problems.append(f"{key} is empty")
+        elif not is_core(key) and known_only and key not in RECORD:
             problems.append(f"{key} is neither a core key nor a record key phoeniks writes")
 
     problems += _check_inputs(keys)

@@ -8,7 +8,7 @@ from typing import Literal
 import numpy as np
 
 from .config import N_AIR, ExtractionConfig
-from .io.result_header import FORMAT, check, is_core
+from .io.result_header import FORMAT, NOTE, check, check_entry, is_core
 from .utils.provenance import provenance
 
 # The optional result columns, in the order they are written, with their column label
@@ -565,7 +565,8 @@ class THzData:
 
     def to_csv(self, path, *, material: str = "material", columns: tuple[str, ...] = ("alpha",),
                full_grid: bool = False, header_extra: dict | None = None,
-               known_files: dict[str, tuple[str, str]] | None = None) -> Path:
+               known_files: dict[str, tuple[str, str]] | None = None,
+               notes: dict[str, str] | None = None) -> Path:
         """Write the result in the valid band as text, how it was computed in a key = value
         header that follows the result file format (see phoeniks.io.result_header).
 
@@ -575,9 +576,16 @@ class THzData:
         step-th computed frequency (see adapted_grid), or on every computed frequency with
         full_grid. Values are written as computed, at repr.
 
-        header_extra adds keys the caller knows: reference_ and sample_ keys about the input
-        files join the inputs, a <role>_layerK_ key replaces the one written here (where a
-        thickness came from, for example), and every other key joins the settings.
+        header_extra adds keys of the format the caller knows: reference_ and sample_ keys
+        about the input files join the inputs, a <role>_layerK_ key replaces the one written
+        here (where a thickness came from, for example), and a record key phoeniks writes, such
+        as window_source, joins the settings. A key the format does not have is refused.
+
+        notes are the caller's own words, {"temperature": "19.15 °C"} for example. They are
+        written last, as note_temperature = 19.15 °C, and phoeniks never reads them. A name is
+        lowercase letters, digits and _, a value one line of text.
+
+        Every value is one line that reads as it is (see phoeniks.io.result_header.check_entry).
 
         A result from layer stacks (optimize_refractive_index with a layer_stack of several layers
         or a reference_stack) writes each stack's layers. The layers solved for carry material,
@@ -589,8 +597,8 @@ class THzData:
         if unknown:
             raise ValueError(f"unknown column(s) {sorted(unknown)}, choose from {list(CSV_COLUMNS)}")
         material = material.strip()
-        if not material or "\n" in material:
-            raise ValueError("the material needs a name of one line")
+        if not material:
+            raise ValueError("the material needs a name")
         # The ambient medium, as the extraction was configured
         ambient = self.config.ambient.name if self.config is not None else AMBIENT_NAME
         if material == ambient:
@@ -670,8 +678,8 @@ class THzData:
         inputs = {"reference": {}, "sample": {}}
         for key, value in (header_extra or {}).items():
             value = str(value)
-            if "\n" in value:
-                raise ValueError(f"{key}: a header value is one line")
+            if key.startswith("note_"):
+                raise ValueError(f"{key}: notes are given in notes, without note_")
             layer_key = _LAYER_KEY.fullmatch(key)
             if layer_key:
                 role, number = layer_key.group(1), layer_key.group(2)
@@ -716,9 +724,16 @@ class THzData:
         # Same layout as the input files, so phoeniks.io.text reads a result back by name
         settings["columns"] = ", ".join(["frequency (THz)", "n"]
                                         + [CSV_COLUMNS[name] for name in chosen])
-        lines = [f"{key} = {value}" for key, value in
-                 (head | inputs["reference"] | layers["reference"] | inputs["sample"]
-                  | layers["sample"] | known_keys | settings).items()]
+        note_keys = {f"note_{name}": str(value) for name, value in (notes or {}).items()}
+        entries = (head | inputs["reference"] | layers["reference"] | inputs["sample"]
+                   | layers["sample"] | known_keys | settings | note_keys)
+        for key, value in entries.items():
+            problems = check_entry(key, value)
+            if key in note_keys and not NOTE.fullmatch(key):
+                problems = [f"note {key[5:]!r}: a note's name is lowercase letters, digits and _"]
+            if problems:
+                raise ValueError(problems[0])
+        lines = [f"{key} = {value}" for key, value in entries.items()]
         # header_extra passes what only the caller knows. It cannot add a key or a value the
         # format does not have: the header is checked as phoeniks's own tests check it.
         problems = check("\n".join(f"# {line}" for line in lines), known_only=True)

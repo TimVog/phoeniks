@@ -381,3 +381,50 @@ def test_to_csv_writes_only_what_the_format_knows(tmp_path, extra, words):
     with pytest.raises(ValueError, match=words):
         data.to_csv(path, material="COC", header_extra=extra)
     assert not path.exists()
+
+
+def test_notes_are_written_last_and_never_read(tmp_path):
+    """The person's own words, such as the liquid's temperature, stand after everything phoeniks
+    wrote. The check lets them through and asks only that each is one line."""
+    data = _make_full()
+    text = data.to_csv(tmp_path / "out.csv", material="COC",
+                       notes={"temperature": "19.15 °C", "cell": "the 200 um one, cleaned"}
+                       ).read_text(encoding="utf-8")
+    header = [line for line in text.splitlines() if line.startswith("#")]
+    assert header[-2:] == ["# note_temperature = 19.15 °C", "# note_cell = the 200 um one, cleaned"]
+    assert check(text, known_only=True) == []
+    for notes, words in (({"Temperature": "19 °C"}, "lowercase"), ({"t": ""}, "note_t is empty"),
+                         ({"t": "19 °C\n# format = 2"}, "breaks the line")):
+        with pytest.raises(ValueError, match=words):
+            data.to_csv(tmp_path / "x.csv", material="COC", notes=notes)
+    with pytest.raises(ValueError, match="notes are given in notes"):
+        data.to_csv(tmp_path / "x.csv", material="COC", header_extra={"note_t": "19 °C"})
+
+
+@pytest.mark.parametrize("value, words", [
+    ("water\r# format = 2", "breaks the line"),
+    ("water\u2028# format = 2", "breaks the line"),
+    ("water\x85x", "breaks the line"),
+    ("wa\x00ter", "control character"),
+    ("water\x1b[2J", "control character"),
+    ("wa\tter", "control character"),
+    ("\u202eretaw", "direction"),
+    (" water", "space"),
+    ("w" * 1001, "at most 1000"),
+], ids=["carriage return", "line separator", "next line", "nul", "escape", "tab", "bidi override",
+        "leading space", "too long"])
+def test_a_value_that_would_not_read_as_it_is_is_refused(tmp_path, value, words):
+    """A value could otherwise put a line of its own choosing into the header, or show other
+    than it is in a terminal or an editor."""
+    data = _make_full()
+    with pytest.raises(ValueError, match=words):
+        data.to_csv(tmp_path / "x.csv", material="COC", notes={"cell": value})
+    if not value.startswith(" "):  # a reader strips the ends, so only the writer sees those
+        with pytest.raises(ValueError, match=words):
+            data.to_csv(tmp_path / "x.csv", material=value)
+
+
+def test_a_key_the_format_cannot_hold_is_refused(tmp_path):
+    """A key with a space would not read as a key at all, and the line would pass as a comment."""
+    with pytest.raises(ValueError, match="is no key"):
+        _make_full().to_csv(tmp_path / "x.csv", material="COC", header_extra={"window source": "user"})
