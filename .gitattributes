@@ -1,1 +1,3 @@
 .git_archival.txt  export-subst
+# The example traces are checked by their sha256: no line-end conversion on checkout
+webapp/sample_data/**/*.csv -text
