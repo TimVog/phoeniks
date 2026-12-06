@@ -18,7 +18,7 @@ from ..extraction.path_builder import PathBuilder, PathBuilderConfig
 from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_delay
 from ..types import N_AIR, Layer, LayerStack, QuasiSpaceDebug, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
-from .bounds import calculate_physical_constraints, frequency_step, index_range
+from .bounds import calculate_physical_constraints, first_step, frequency_step, index_range
 from .trials import FAILED_COST, at_wall, computed, edge, failure, recorded
 
 logger = logging.getLogger(__name__)
@@ -544,7 +544,8 @@ def qs_scheller(data: THzData,
     qs_pad: int
         Zero-padded length of the quasi-space rFFT. Default 2**16.
     rhobeg_frac: float
-        COBYLA initial step as a fraction of d_guess. Default 0.02.
+        COBYLA's first step as a fraction of d_guess, at most a quarter of the spacing between
+        neighboring minima of the cost (see bounds.first_step). Default 0.02.
     tolerance: float
         COBYLA convergence tolerance (final trust region radius) in (m). Default 0.1 um.
     maxiter: int
@@ -632,6 +633,8 @@ def qs_scheller(data: THzData,
 
     d_min = d_guess * (1 - search_range)
     d_max = d_guess * (1 + search_range)
+    rhobeg = first_step(d_guess, windowed_delay(data), f_hi, rhobeg_frac)
+    logger.info(f"First step: {EngFormatter('m')(rhobeg)}.")
     trials = []
     result = minimize(
         recorded(objective, trials),
@@ -641,7 +644,7 @@ def qs_scheller(data: THzData,
             {"type": "ineq", "fun": lambda x: x[0] - d_min},
             {"type": "ineq", "fun": lambda x: d_max - x[0]},
         ],
-        options={"rhobeg": d_guess * rhobeg_frac, "tol": tolerance, "maxiter": maxiter},
+        options={"rhobeg": rhobeg, "tol": tolerance, "maxiter": maxiter},
     )
     d_final = result.x[0]
     # An optimum resting on the search boundary means the true minimum is outside the bracket (or absent).
