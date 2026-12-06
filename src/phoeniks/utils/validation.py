@@ -19,8 +19,9 @@ def validate_layer_stack(layer_stack: LayerStack) -> bool:
                 if layer.material.ndim != 2:
                     logger.error(f"Layer '{layer.name}': material array must be 2D, got {layer.material.ndim}D.")
                     return False
-                if layer.material.shape[1] != 2:
-                    logger.error(f"Layer '{layer.name}' must have exactly 2 columns.")
+                if layer.material.shape != (1, 2) and layer.material.shape[1] != 3:
+                    logger.error(f"Layer '{layer.name}' must be one row [[n, k]] or rows of "
+                                 "(frequency in Hz, n, k).")
                     return False
                 if layer.material.shape[0] < 1:
                     logger.error(f"Layer '{layer.name}' must have at least 1 sample.")

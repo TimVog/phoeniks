@@ -45,6 +45,8 @@ class _LayerInfo:
     thickness: float
     is_solve: bool = False
     n_for_duration: float | None = None
+    # A known material given per frequency: (omega in rad/s, n, k), increasing omega
+    per_frequency: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
 
 def _path_key(path: list[PathElement]) -> tuple:
     """Canonical identity of a path: its ordered sequence of interfaces and layers.
@@ -96,6 +98,57 @@ def count_paths(n_layers: int, max_echoes: int) -> int:
     return sum(paths_per_level)
 
 
+def _per_frequency(layer) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A known material per frequency as (frequency in Hz, n, k): rows of (frequency, n, k), or
+    the finite part of an earlier extraction. Refuses what cannot be placed on a frequency."""
+    material = layer.material
+    if isinstance(material, THzData):
+        if material.optimized is None or material.windowed is None:
+            raise ValueError(f"Layer '{layer.name}': an earlier extraction needs optimized n and k.")
+        keep = np.isfinite(material.optimized.n) & np.isfinite(material.optimized.k)
+        frequency = material.windowed.frequency[keep]
+        n, k = material.optimized.n[keep], material.optimized.k[keep]
+    elif material.ndim == 2 and material.shape[1] == 3:
+        frequency, n, k = (np.asarray(column, dtype=float) for column in material.T)
+    else:
+        raise ValueError(f"Layer '{layer.name}': a known material is one row [[n, k]], or rows of "
+                         f"(frequency in Hz, n, k), got an array of shape {material.shape}.")
+    if len(frequency) < 2 or not np.all(np.isfinite([frequency, n, k])) or np.any(np.diff(frequency) <= 0):
+        raise ValueError(f"Layer '{layer.name}': n and k per frequency need at least two finite rows "
+                         "with increasing frequency.")
+    return frequency, n, k
+
+
+def known_frequency_range(*stacks: "LayerStack | None") -> tuple[float, float] | None:
+    """The frequencies, in (Hz), at which every known material given per frequency in the stacks
+    is given. None when no layer is given per frequency."""
+    ranges = []
+    for stack in stacks:
+        for layer in (stack.layers if stack is not None else []):
+            material = layer.material
+            if isinstance(material, THzData) or (isinstance(material, np.ndarray)
+                                                 and material.shape != (1, 2)):
+                frequency = _per_frequency(layer)[0]
+                ranges.append((frequency[0], frequency[-1]))
+    if not ranges:
+        return None
+    return max(r[0] for r in ranges), min(r[1] for r in ranges)
+
+
+def _with_known(function: Callable, known: list) -> Callable:
+    """function with the known layers given per frequency filled in at each omega: their n and k
+    interpolated on the frequencies they were given at, NaN outside them (no extrapolation)."""
+    if not known:
+        return function
+
+    def transfer_function(omega, *args):
+        values = [np.interp(omega, grid, n, left=np.nan, right=np.nan)
+                  - 1j * np.interp(omega, grid, k, left=np.nan, right=np.nan)
+                  for _, grid, n, k in known]
+        return function(omega, *args, *values)
+    return transfer_function
+
+
 class PathBuilder:
     """Builds transfer function from LayerStack by enumerating ray paths.
 
@@ -113,6 +166,8 @@ class PathBuilder:
         self.reference_stack = reference_stack
         if reference_stack is not None:
             self._check_reference(reference_stack)
+        # Names the symbols of known layers given per frequency, distinct for the reference
+        self._known_prefix = "known"
 
         # Internal representation: list where index 0 = entry ambient, 1..N = layers, N+1 = exit ambient
         self._layers: list[_LayerInfo] = []
@@ -194,17 +249,19 @@ class PathBuilder:
                                      thickness=0)
         # Actual layers (index 1 to N)
         for i, layer in enumerate(self.layer_stack.layers):
-            # A known material enters as one constant n and k. Its frequency dependence is not
-            # carried through the transfer function yet, so a material given per frequency is
-            # refused rather than averaged, which would give wrong numbers without a word.
-            if isinstance(layer.material, np.ndarray) and len(layer.material) == 1:
+            # A known material enters as one constant n and k, or per frequency: rows of
+            # (frequency in Hz, n, k), or an earlier extraction. Rows of n, k without their
+            # frequencies are refused rather than averaged, which would give wrong numbers.
+            if isinstance(layer.material, np.ndarray) and layer.material.shape == (1, 2):
                 self._layers[i + 1] = _LayerInfo(n_estimate=float(layer.material[0, 0]),
                                                  k_estimate=float(layer.material[0, 1]),
                                                  thickness=layer.thickness)
             elif isinstance(layer.material, (np.ndarray, THzData)):
-                raise NotImplementedError(
-                    f"Layer '{layer.name}': a material with n and k per frequency is not "
-                    f"supported yet. Give it as one row [[n, k]], constant over frequency.")
+                frequency, n, k = _per_frequency(layer)
+                # Pruning estimates: the median index, no absorption (it only weakens an echo)
+                self._layers[i + 1] = _LayerInfo(n_estimate=float(np.median(n)), k_estimate=0.0,
+                                                 thickness=layer.thickness,
+                                                 per_frequency=(2 * np.pi * frequency, n, k))
             elif isinstance(layer.material, str) and layer.material == "solve":
                 n_low, n_high = min(self.config.n_bounds), max(self.config.n_bounds)
                 n_expected = self.config.n_expected
@@ -394,9 +451,9 @@ class PathBuilder:
         which is what THz-TDS measures. The reference is the reference stack, or without one a
         pulse that traveled through ambient medium (n_ambient) over the total sample thickness.
         """
-        expr, args = self._build_substituted_expr()
+        expr, args, known = self._build_substituted_expr()
         logger.debug(f"After substitution, free symbols: {expr.free_symbols}")
-        return sp.lambdify(args, expr, modules='numpy')
+        return _with_known(sp.lambdify(args + [s for s, *_ in known], expr, modules='numpy'), known)
 
     def _build_substituted_expr(self):
         """Single source of truth: fully-substituted symbolic transfer function + its lambdify args.
@@ -408,6 +465,7 @@ class PathBuilder:
         expr = self.get_symbolic_expression()
         expr = expr.subs(_get_symbol("c"), c_0)
         d_total = self._total_thickness()
+        known = []
 
         omega_sym = _get_symbol("omega")
         n_ambient = self.layer_stack.n_ambient
@@ -419,8 +477,10 @@ class PathBuilder:
             # reference is substituted with its own indices first, as both trees name their
             # layers n_1, d_1, ... by position.
             reference = PathBuilder(self.reference_stack, self.config)
+            reference._known_prefix = "known_reference"
             reference_expr = reference._substitute_layers(
                 reference.get_symbolic_expression().subs(_get_symbol("c"), c_0))
+            known.extend(reference._known_layers())
             expr = expr / reference_expr * sp.exp(
                 sp.I * omega_sym * (d_total - reference._total_thickness()) * n_ambient / c_0)
 
@@ -429,7 +489,8 @@ class PathBuilder:
         k_solve = _get_symbol("k_solve")
         d_solve = _get_symbol("d_solve")
         args = [omega_sym, n_solve, k_solve] + ([d_solve] if d_solve in expr.free_symbols else [])
-        return expr, args
+        known = self._known_layers() + known
+        return expr, args, known
 
     def _total_thickness(self):
         """Thickness of the stack in (m), the symbol d_solve when the solve layer's is unknown."""
@@ -451,10 +512,18 @@ class PathBuilder:
                 expr = expr.subs(_get_symbol(f"n_{i}"), n_solve - 1j * k_solve)
                 expr = expr.subs(_get_symbol(f"d_{i}"),
                                  layer.thickness if layer.thickness is not None else _get_symbol("d_solve"))
+            elif layer.per_frequency is not None:
+                expr = expr.subs(_get_symbol(f"n_{i}"), _get_symbol(f"{self._known_prefix}_{i}"))
+                expr = expr.subs(_get_symbol(f"d_{i}"), layer.thickness)
             else:
                 expr = expr.subs(_get_symbol(f"n_{i}"), layer.n_estimate - 1j * layer.k_estimate)
                 expr = expr.subs(_get_symbol(f"d_{i}"), layer.thickness)
         return expr
+
+    def _known_layers(self) -> list:
+        """The symbols of the known layers given per frequency, with their (omega, n, k)."""
+        return [(_get_symbol(f"{self._known_prefix}_{i}"), *layer.per_frequency)
+                for i, layer in enumerate(self._layers) if layer.per_frequency is not None]
 
     def build_transfer_function_with_derivatives(self):
         """Return (H, dH_dn) as lambdified callables with the same signature as
@@ -462,10 +531,11 @@ class PathBuilder:
         on the solve layer only through ñ = n_solve - 1j*k_solve. Used for the analytic
         Duvillaret gradient / Gauss-Newton solver.
         """
-        expr, args = self._build_substituted_expr()
+        expr, args, known = self._build_substituted_expr()
         n_solve = _get_symbol("n_solve")
-        H = sp.lambdify(args, expr, modules='numpy')
-        dH_dn = sp.lambdify(args, sp.diff(expr, n_solve), modules='numpy')
+        full = args + [s for s, *_ in known]
+        H = _with_known(sp.lambdify(full, expr, modules='numpy'), known)
+        dH_dn = _with_known(sp.lambdify(full, sp.diff(expr, n_solve), modules='numpy'), known)
         return H, dH_dn
 
 if __name__ == "__main__":

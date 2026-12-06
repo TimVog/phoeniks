@@ -107,16 +107,16 @@ def test_an_echo_counts_by_its_delay_behind_the_direct_path():
     assert max(path.echo_level for path in builder.paths) == 1
 
 
-def test_a_material_given_per_frequency_is_refused_rather_than_averaged():
-    """Averaging n and k over frequency would hand the model a material that was never
-    measured. Until the frequency dependence is carried, such a material is refused."""
+def test_a_material_without_frequencies_is_refused_rather_than_averaged():
+    """Rows of n, k without their frequencies cannot be placed on the measured grid, and
+    averaging them would hand the model a material that was never measured."""
     from phoeniks.types import THzData
-    per_frequency = np.array([[1.5, 0.0], [1.6, 0.0], [1.7, 0.0]])
-    earlier = THzData(raw=None)
-    for material in (per_frequency, earlier):
+    no_frequencies = np.array([[1.5, 0.0], [1.6, 0.0], [1.7, 0.0]])
+    no_result = THzData(raw=None)
+    for material in (no_frequencies, no_result):
         stack = LayerStack(layers=[Layer("film", thickness=1e-4),
                                    Layer("substrate", thickness=1e-3, material=material)])
-        with pytest.raises(NotImplementedError, match="per frequency"):
+        with pytest.raises(ValueError, match="substrate"):
             PathBuilder(stack, PathBuilderConfig())
 
 
@@ -171,3 +171,49 @@ def test_a_reference_stack_that_cannot_be_known_is_refused():
                              (other_medium, "surrounding medium")):
         with pytest.raises(ValueError, match=words):
             PathBuilder(_stack([2.1]), config, reference_stack=reference)
+
+
+def _window_per_frequency(n_of_f, k_of_f, f=np.linspace(0.1e12, 3.0e12, 59)):
+    """A known material given per frequency: rows of (frequency in Hz, n, k)."""
+    return np.column_stack([f, n_of_f(f), k_of_f(f)])
+
+
+def test_a_material_per_frequency_that_is_constant_is_the_constant_material():
+    constant = _cell(np.array([[1.0, 0.0]]))
+    per_frequency = LayerStack(
+        layers=[Layer("quartz", 1e-3, _window_per_frequency(lambda f: 1.95 + 0 * f, lambda f: 0 * f)),
+                Layer("middle", 100e-6, np.array([[1.0, 0.0]])),
+                Layer("quartz", 1e-3, _window_per_frequency(lambda f: 1.95 + 0 * f, lambda f: 0 * f))],
+        n_ambient=1.0)
+    sample = _cell("solve")
+    config = PathBuilderConfig(max_echoes=2, amplitude_cutoff=1e-6)
+    omega = 2 * np.pi * np.array([0.3e12, 1.0e12, 2.0e12])
+    a = PathBuilder(sample, config, reference_stack=constant).build_transfer_function()
+    b = PathBuilder(sample, config, reference_stack=per_frequency).build_transfer_function()
+    assert np.allclose(a(omega, 2.2, 0.6), b(omega, 2.2, 0.6), rtol=1e-12, atol=0)
+
+
+def test_a_material_per_frequency_enters_at_each_frequency():
+    """At every frequency the model takes the material's n and k there: the same as a constant
+    material with those values."""
+    n_of_f = lambda f: 1.95 + 0.02 * f / 1e12  # noqa: E731
+    k_of_f = lambda f: 0.004 * f / 1e12  # noqa: E731
+    stack = LayerStack(layers=[Layer("window", 1e-3, _window_per_frequency(n_of_f, k_of_f)),
+                               Layer("film", 100e-6, "solve")], n_ambient=1.0)
+    config = PathBuilderConfig(max_echoes=2, amplitude_cutoff=1e-6)
+    h = PathBuilder(stack, config).build_transfer_function()
+    for f in (0.5e12, 1.5e12):
+        fixed = LayerStack(layers=[Layer("window", 1e-3, np.array([[n_of_f(f), k_of_f(f)]])),
+                                   Layer("film", 100e-6, "solve")], n_ambient=1.0)
+        expected = PathBuilder(fixed, config).build_transfer_function()(2 * np.pi * f, 2.2, 0.6)
+        assert h(2 * np.pi * f, 2.2, 0.6) == pytest.approx(expected, rel=1e-12)
+
+
+def test_outside_a_material_per_frequency_the_model_is_nan():
+    """No extrapolation: a frequency the material was not given at has no model."""
+    stack = LayerStack(layers=[Layer("window", 1e-3, _window_per_frequency(lambda f: 1.95 + 0 * f,
+                                                                          lambda f: 0 * f)),
+                               Layer("film", 100e-6, "solve")], n_ambient=1.0)
+    h = PathBuilder(stack, PathBuilderConfig(max_echoes=1)).build_transfer_function()
+    values = h(2 * np.pi * np.array([0.05e12, 1.0e12, 3.5e12]), 2.2, 0.6)
+    assert np.isnan(values[0]) and np.isfinite(values[1]) and np.isnan(values[2])

@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 import numpy as np
+from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 from scipy.optimize import differential_evolution, minimize
 
@@ -13,7 +14,7 @@ from ..preprocessing.windowing import echo_cutoff, echoes_in_window
 from ..types import N_AIR, Layer, LayerStack, OptimizedResult, THzData
 from ..utils.validation import validate_layer_stack
 from .error_functions import duvillaret, duvillaret_grad, zhou
-from .path_builder import PathBuilder, PathBuilderConfig
+from .path_builder import PathBuilder, PathBuilderConfig, known_frequency_range
 
 logger = logging.getLogger(__name__)
 
@@ -453,9 +454,25 @@ def optimize_refractive_index(
     # Build H and its analytic derivative dH/dn (enables gauss-newton and jac for scipy TNC/L-BFGS-B)
     transfer_function, transfer_function_dn = builder.build_transfer_function_with_derivatives()
 
+    # A known material given per frequency has no model outside the frequencies it is given at:
+    # the band is narrowed to them rather than failing at every frequency outside
+    band_data = data
+    known = known_frequency_range(layer_stack, reference_stack)
+    if known is not None:
+        low, high = data.windowed.freq_range
+        narrowed = (max(low, known[0]), min(high, known[1]))
+        if narrowed[0] >= narrowed[1]:
+            raise ValueError(f"The known materials are given from {EngFormatter('Hz')(known[0])} to "
+                             f"{EngFormatter('Hz')(known[1])}, outside the band.")
+        if narrowed != (low, high):
+            logger.warning(f"The known materials are given from {EngFormatter('Hz')(known[0])} to "
+                           f"{EngFormatter('Hz')(known[1])}: the extraction runs from "
+                           f"{EngFormatter('Hz')(narrowed[0])} to {EngFormatter('Hz')(narrowed[1])}.")
+            band_data = replace(data, windowed=replace(data.windowed, freq_range=narrowed))
+
     # Run optimization loop
     n_optimal, k_optimal, freq_mask = _optimize_nk_loop(
-        data, transfer_function, d=None, config=config, transfer_function_dn=transfer_function_dn,
+        band_data, transfer_function, d=None, config=config, transfer_function_dn=transfer_function_dn,
         on_frequency=on_frequency)
 
     # Store result - full arrays with NaN outside valid range

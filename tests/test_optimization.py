@@ -190,3 +190,22 @@ def test_a_reference_stack_reaches_the_model_and_the_result(tmp_path):
     assert referenced.optimized.reference_stack is ambient
     with pytest.raises(NotImplementedError, match="reference"):
         referenced.to_csv(tmp_path / "result.csv", material="COC")
+
+
+def test_the_band_is_narrowed_to_where_the_known_materials_are_given(caplog):
+    """A known material given per frequency, from 0.5 to 1.5 THz: the extraction runs there and
+    says so, instead of failing at every frequency outside it."""
+    import logging
+
+    from phoeniks.types import Layer, LayerStack
+    data = _prepared()
+    f = np.linspace(0.5e12, 1.5e12, 11)
+    coating = np.column_stack([f, np.full_like(f, 1.5), np.zeros_like(f)])
+    stack = LayerStack(layers=[Layer("coating", thickness=1e-6, material=coating),
+                               Layer("sample", thickness=1.518e-3, material="solve")])
+    with caplog.at_level(logging.WARNING, logger="phoeniks.extraction.optimization"):
+        result = optimize_refractive_index(data, layer_stack=stack)
+    finite = result.windowed.frequency[np.isfinite(result.optimized.n)]
+    assert finite.min() >= 0.5e12 and finite.max() <= 1.5e12
+    assert np.isfinite(result.optimized.n).sum() > 100
+    assert "known materials are given from 500 GHz to 1.5 THz" in caplog.text
