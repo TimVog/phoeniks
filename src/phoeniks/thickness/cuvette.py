@@ -19,9 +19,10 @@ import numpy as np
 from scipy.optimize import least_squares, minimize_scalar
 
 from .._warn import warn
+from ..config import ExtractionConfig
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
 from ..preprocessing.windowing import echo_cutoff
-from ..types import N_AIR, Layer, LayerStack, THzData
+from ..types import FoundThickness, Layer, LayerStack
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,9 @@ class CuvetteGap:
         Every gap tried, for a plot of the misfit against the gap.
     reason : str
         Why no gap was found, empty when one was.
+    thickness : FoundThickness | None
+        The gap as a Layer takes it: value, with how it was found and from which two traces, which
+        a saved result states. None when no gap was found.
     """
     value: float
     n_window: float
@@ -51,18 +55,25 @@ class CuvetteGap:
     misfit: float
     trials: list[tuple[float, float]] = field(default_factory=list)
     reason: str = ""
+    thickness: FoundThickness | None = None
 
 
-def cuvette_gap(data: THzData, front: float, back: float, gap_range: tuple[float, float],
-             n_bounds: tuple[float, float] = (1.3, 5.0), n_ambient: float = N_AIR,
-             points: int = 200, coarse: int = 16, max_echoes: int = 3) -> CuvetteGap:
+def cuvette_gap(reference, sample, front: float, back: float, gap_range: tuple[float, float], *,
+                config: ExtractionConfig | None = None, n_bounds: tuple[float, float] = (1.3, 5.0),
+                points: int = 200, coarse: int = 16, max_echoes: int = 3) -> CuvetteGap:
     """The gap of a cuvette from |H| of the empty cuvette (sample) against the ambient medium alone
-    (reference), which also fills the gap.
+    (reference), which also fills the gap. Found before the measurements are described with their
+    layers, which need it: Layer("air", gap.thickness, ...).
 
     Parameters
     ----------
-    data : THzData
-        Windowed and transformed, with the band (freq_range) set.
+    reference, sample : Measurement | Trace
+        The measurement through the ambient medium, and through the empty cuvette, with their
+        time offsets and cuts. Their layers, if any, are not used.
+    config : ExtractionConfig | None
+        How the two are prepared and the ambient medium, as for extract(). Its window has to be
+        given (config.window.window_start and window_end): the search reads |H| alone and runs
+        no echo analysis to suggest one.
     front, back : float
         The thickness of the front and the back window in (m).
     gap_range : (float, float)
@@ -71,8 +82,6 @@ def cuvette_gap(data: THzData, front: float, back: float, gap_range: tuple[float
         one's (plot trials). A minimum on its edge counts as no gap.
     n_bounds : (float, float)
         The windows' index range. Default (1.3, 5.0).
-    n_ambient : float
-        Index of the ambient medium, which also fills the gap. Default N_AIR.
     points : int
         About how many frequencies of the band the fit takes. Default 200.
     coarse : int
@@ -80,8 +89,14 @@ def cuvette_gap(data: THzData, front: float, back: float, gap_range: tuple[float
     max_echoes : int
         Echo levels the model holds, those inside the trace. Default 3.
     """
-    if data.windowed is None or data.windowed.freq_range is None:
-        raise ValueError("Data needs a transfer function and a band. Run window() and calculate_fft() first.")
+    from ..facade import Measurement, prepare
+    cfg = config if config is not None else ExtractionConfig()
+    if cfg.window.window_start is None or cfg.window.window_end is None:
+        raise ValueError("cuvette_gap needs the window in config: window_start and window_end.")
+    n_ambient = cfg.ambient.n
+    # |H| alone: no echo timing, so a moved time zero, which would turn the delay negative, is
+    # no obstacle. The window comes from config.
+    data = prepare(reference, sample, cfg, echoes=False)
     low, high = gap_range
     if not 0 < low < high:
         raise ValueError(f"gap_range must be two increasing positive lengths, got {gap_range!r}.")
@@ -140,4 +155,8 @@ def cuvette_gap(data: THzData, front: float, back: float, gap_range: tuple[float
         misfit(gap)
     n_window, slope = fits[gap]
     logger.info(f"cuvette_gap: {gap * 1e6:.1f} um, windows n {n_window:.4f}, k {slope:.4f} f/THz")
-    return CuvetteGap(gap, float(n_window), float(slope), float(refined.fun), sorted(trials))
+    traces = [value.trace if isinstance(value, Measurement) else value for value in (reference, sample)]
+    found = FoundThickness(gap, f"gap fringe in |H| of the empty cuvette against {cfg.ambient.name}",
+                           *traces)
+    return CuvetteGap(gap, float(n_window), float(slope), float(refined.fun), sorted(trials),
+                      thickness=found)

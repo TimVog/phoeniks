@@ -13,7 +13,7 @@ from scipy.optimize import differential_evolution, minimize
 from .._warn import warn
 from ..io.result_header import writable
 from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_delay
-from ..types import N_AIR, Layer, LayerStack, OptimizedResult, THzData
+from ..types import N_AIR, FoundThickness, Layer, LayerStack, OptimizedResult, THzData
 from ..utils.stage_warnings import stage
 from ..utils.validation import validate_layer_stack
 from .error_functions import duvillaret, duvillaret_grad, zhou
@@ -414,6 +414,12 @@ def _check_delay(data: THzData, sample: LayerStack, reference: LayerStack | None
                        f"the {fmt(longest)} the layers allow with n <= {n_high}. Or {moved}")
 
 
+def _writable_thickness(thickness: float) -> float:
+    """thickness as the result file can state it, a found one keeping how it was found."""
+    moved = writable(thickness, "mm")
+    return thickness.moved_to(moved) if isinstance(thickness, FoundThickness) else moved
+
+
 @stage
 def optimize_refractive_index(
     data: THzData,
@@ -485,7 +491,7 @@ def optimize_refractive_index(
     # Each thickness as the result file can state it, a few units in the last place at most
     layer_stack, reference_stack = (
         None if stack is None else replace(stack, layers=[
-            replace(layer, thickness=None if layer.thickness is None else writable(layer.thickness, "mm"))
+            replace(layer, thickness=None if layer.thickness is None else _writable_thickness(layer.thickness))
             for layer in stack.layers])
         for stack in (layer_stack, reference_stack))
 

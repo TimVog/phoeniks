@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from phoeniks import calculate_fft, cut_time, interpolate, load, window
+from phoeniks.config import AmbientConfig, BandwidthConfig, ExtractionConfig, WindowConfig
 from phoeniks.extraction.path_builder import PathBuilder, PathBuilderConfig
 from phoeniks.thickness.cuvette import cuvette_gap
 from phoeniks.types import Layer, LayerStack
@@ -29,17 +29,13 @@ def _empty_cell_against_air(gap, n_window=1.95, k_slope=0.004, max_echoes=3):
     return (t, air), (t, np.fft.irfft(spectrum, size))
 
 
-def _prepared(gap, window_echoes, max_echoes=3):
-    """Through the pipeline. Without window echoes the window ends 9 ps after the main pulse,
-    before the windows' own echoes (13 ps), as in a short measured trace."""
-    air, empty = _empty_cell_against_air(gap, max_echoes=max_echoes)
-    data = interpolate(cut_time(load(air, empty)))
-    t = data.interpolated.time
-    end = t[-1] - 1e-12 if window_echoes else 25e-12
-    data = calculate_fft(window(data, auto_detect=False, window_start=t[0] + 8e-12,
-                                window_end=end, t_rolloff=0.5e-12))
-    data.windowed.freq_range = (0.2e12, 3.0e12)
-    return data
+def _config(window_echoes):
+    """Without window echoes the window ends 9 ps after the main pulse, before the windows' own
+    echoes (13 ps), as in a short measured trace. In vacuum, as the traces are computed."""
+    end = 81.9e-12 - 1e-12 if window_echoes else 25e-12
+    return ExtractionConfig(ambient=AmbientConfig("vacuum", 1.0),
+                            window=WindowConfig(window_start=8e-12, window_end=end, t_rolloff=0.5e-12),
+                            bandwidth=BandwidthConfig(freq_range=(0.2e12, 3.0e12)))
 
 
 @pytest.mark.parametrize("gap, window_echoes", [(150e-6, False), (400e-6, False), (150e-6, True)],
@@ -51,17 +47,21 @@ def test_the_gap_comes_from_the_magnitude_of_the_empty_cell(gap, window_echoes):
     # Two echo levels where the trace holds the windows' echoes too, three otherwise: the model
     # grows fast with the paths, and two show the side minima as well
     echoes = 2 if window_echoes else 3
-    found = cuvette_gap(_prepared(gap, window_echoes, echoes), front=D_WINDOW, back=D_WINDOW,
-                     gap_range=(0.5 * gap, 2.0 * gap), n_ambient=1.0, max_echoes=echoes)
+    air, empty = _empty_cell_against_air(gap, max_echoes=echoes)
+    found = cuvette_gap(air, empty, front=D_WINDOW, back=D_WINDOW, gap_range=(0.5 * gap, 2.0 * gap),
+                        config=_config(window_echoes), max_echoes=echoes)
     assert found.value == pytest.approx(gap, abs=2e-6)
     assert found.n_window == pytest.approx(1.95, abs=0.01)
     assert len(found.trials) >= 10
+    # The gap as a layer takes it, with how it was found and from which two traces
+    assert float(found.thickness) == found.value and found.thickness.sample is empty
+    assert found.thickness.method == "gap fringe in |H| of the empty cuvette against vacuum"
 
 
 def test_a_gap_on_the_edge_of_its_range_is_no_gap():
     """A minimum resting on the edge of the range searched found none: the 150 um gap just
     below a range from 160 um."""
-    found = cuvette_gap(_prepared(150e-6, False), front=D_WINDOW, back=D_WINDOW,
-                     gap_range=(160e-6, 320e-6), n_ambient=1.0)
+    found = cuvette_gap(*_empty_cell_against_air(150e-6), front=D_WINDOW, back=D_WINDOW,
+                        gap_range=(160e-6, 320e-6), config=_config(False))
     assert np.isnan(found.value)
-    assert "edge" in found.reason
+    assert "edge" in found.reason and found.thickness is None

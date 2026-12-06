@@ -85,3 +85,22 @@ def test_a_layer_nobody_solved_or_gave_is_refused_by_name():
     slab = Measurement(filled_trace, layers=[Layer("liquid", 2 * D_WINDOW + GAP, np.array([[2.0, 0.0]]))])
     with pytest.raises(ValueError, match="no layer of the sample is called water"):
         extract(Solve("water", reference=air_trace, sample=slab, config=_config()))
+
+
+def test_a_found_gap_says_how_it_was_found():
+    """A gap that cuvette_gap found is a number with how it was found: the result file says so,
+    without the script writing it."""
+    from phoeniks.types import FoundThickness
+    air_trace, empty_trace, filled_trace = _traces()
+    gap = FoundThickness(GAP, "gap fringe in |H| of the empty cuvette against vacuum", air_trace, empty_trace)
+    glass = np.array([[N_WINDOW, 0.0]])
+    filled = Measurement(filled_trace, layers=[Layer("glass", D_WINDOW, glass), Layer("liquid", gap),
+                                               Layer("glass", D_WINDOW, glass)])
+    empty = Measurement(empty_trace, layers=[Layer("glass", D_WINDOW, glass), Layer("vacuum", gap, VACUUM),
+                                             Layer("glass", D_WINDOW, glass)])
+    result = extract(Solve("liquid", reference=empty, sample=filled, config=_config()))
+    text = result.to_csv(None, material="liquid").decode("utf-8")
+    assert ("# reference_layer2_thickness_source = algorithm\n"
+            "# reference_layer2_thickness_method = gap fringe in |H| of the empty cuvette against vacuum\n") in text
+    assert ("# sample_layer2_thickness_source = algorithm\n"
+            "# sample_layer2_thickness_method = gap fringe in |H| of the empty cuvette against vacuum\n") in text

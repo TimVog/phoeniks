@@ -221,28 +221,40 @@ def _known_layers(solve: Solve, known: dict[str, Material]) -> tuple[list[Layer]
     return sample, reference
 
 
-@stage(name="extract")
-def _run(solve: Solve, known: dict[str, Material]) -> THzData:
-    """The THzData of one Solve: the pipeline from load() to the n, k extraction."""
-    cfg = solve.config if solve.config is not None else ExtractionConfig()
-    ref, sam = solve.reference, solve.sample
-    sample_layers, reference_layers = _known_layers(solve, known)
-
-    data = load(ref.trace, sam.trace, reference_time_offset=ref.time_offset,
-                sample_time_offset=sam.time_offset)
-    data = cut_time(data, start_ref=ref.cut[0], stop_ref=ref.cut[1],
-                    start_sam=sam.cut[0], stop_sam=sam.cut[1])
+def prepare(reference: Measurement, sample: Measurement, config: ExtractionConfig | None = None,
+            echoes: bool = True) -> THzData:
+    """Two measurements through the pipeline up to the transfer function and its band: load, cut,
+    interpolate, echo analysis, window, Fourier transform. What extract() and cuvette_gap() run
+    before they solve. echoes=False leaves out the echo analysis, for a window given in config
+    and a search that does not time echoes, as cuvette_gap's: it reads |H| alone."""
+    cfg = config if config is not None else ExtractionConfig()
+    reference, sample = (value if isinstance(value, Measurement) else Measurement(value)
+                         for value in (reference, sample))
+    data = load(reference.trace, sample.trace, reference_time_offset=reference.time_offset,
+                sample_time_offset=sample.time_offset)
+    data = cut_time(data, start_ref=reference.cut[0], stop_ref=reference.cut[1],
+                    start_sam=sample.cut[0], stop_sam=sample.cut[1])
     data = interpolate(data)
-    data = analyze_echoes(data,
-                          n_min=cfg.echo.n_min,
-                          n_max=cfg.echo.n_max,
-                          max_echoes=cfg.echo.max_echoes,
-                          main_pulse_half_width=cfg.echo.main_pulse_half_width,
-                          n_ambient=cfg.ambient.n)
+    if echoes:
+        data = analyze_echoes(data,
+                              n_min=cfg.echo.n_min,
+                              n_max=cfg.echo.n_max,
+                              max_echoes=cfg.echo.max_echoes,
+                              main_pulse_half_width=cfg.echo.main_pulse_half_width,
+                              n_ambient=cfg.ambient.n)
     data = _run_window(data, cfg)
     data = calculate_fft(data, noise_start=cfg.bandwidth.noise_start,
                          freq_min=cfg.bandwidth.freq_min)
     _apply_bandwidth(data, cfg)
+    return data
+
+
+@stage(name="extract")
+def _run(solve: Solve, known: dict[str, Material]) -> THzData:
+    """The THzData of one Solve: the pipeline from load() to the n, k extraction."""
+    cfg = solve.config if solve.config is not None else ExtractionConfig()
+    sample_layers, reference_layers = _known_layers(solve, known)
+    data = prepare(solve.reference, solve.sample, cfg)
 
     if len(sample_layers) == 1 and not reference_layers:
         # A single slab: its thickness given, or found by config.thickness ("auto")

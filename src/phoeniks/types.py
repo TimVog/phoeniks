@@ -435,6 +435,32 @@ class InitialResult:
     phase_range: tuple[float, float] | None = None
 
 
+class FoundThickness(float):
+    """A thickness in (m) that an algorithm found in two measurements, such as a cuvette's gap
+    from the empty cuvette against air. It is a number like any other, and a Layer takes it as
+    its thickness. A result file then says it was found, how, and from which measurements.
+
+    Attributes
+    ----------
+    method : str
+        How it was found, as the result file states it.
+    reference, sample : Trace | None
+        The two traces it was found from.
+    """
+
+    def __new__(cls, value: float, method: str, reference=None, sample=None):
+        found = super().__new__(cls, value)
+        found.method, found.reference, found.sample = method, reference, sample
+        return found
+
+    def moved_to(self, value: float) -> "FoundThickness":
+        """The same finding at value, a few units in the last place away (see writable)."""
+        return FoundThickness(value, self.method, self.reference, self.sample)
+
+    def __reduce__(self):
+        return (FoundThickness, (float(self), self.method, self.reference, self.sample))
+
+
 @dataclass
 class Material:
     """A material's n and k by increasing frequency, and where they came from.
@@ -564,6 +590,10 @@ def _stack_keys(material: str, ambient: str, n_ambient: float, stacks: dict,
             layers[role] |= {f"{role}_layer{number}_material": name,
                              f"{role}_layer{number}_thickness": exact(layer.thickness, "mm"),
                              f"{role}_layer{number}_thickness_source": "user"}
+            if isinstance(layer.thickness, FoundThickness):
+                # Found by an algorithm, cuvette_gap for example: it says how
+                layers[role] |= {f"{role}_layer{number}_thickness_source": "algorithm",
+                                 f"{role}_layer{number}_thickness_method": layer.thickness.method}
     register(ambient, np.array([[n_ambient, 0.0]]), "the ambient medium")
     known_keys: dict[str, str] = {}
     for number, (name, entry) in enumerate(known.items(), start=1):
