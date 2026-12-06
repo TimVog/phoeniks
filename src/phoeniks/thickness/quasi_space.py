@@ -13,8 +13,10 @@ from scipy.constants import c
 from scipy.optimize import minimize
 from scipy.signal import butter, find_peaks, get_window, sosfiltfilt
 
-from ..extraction.optimization import OptimizationConfig, optimize_refractive_index
-from ..types import N_AIR, QuasiSpaceDebug, ThicknessResult, THzData
+from ..extraction.optimization import OptimizationConfig, _optimize_nk_loop
+from ..extraction.path_builder import PathBuilder, PathBuilderConfig
+from ..preprocessing.windowing import echo_cutoff, echoes_in_window
+from ..types import N_AIR, Layer, LayerStack, QuasiSpaceDebug, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from .bounds import calculate_physical_constraints
 from .trials import FAILED_COST, at_wall, computed, edge, failure, recorded
@@ -590,6 +592,17 @@ def qs_scheller(data: THzData,
             freq_step=2,
         )
 
+    # The transfer function is built once, with the thickness as one of its arguments, and every
+    # trial thickness only evaluates it
+    if data.echoes is None:
+        raise ValueError("Data missing echo analysis. Run analyze_echoes() first.")
+    builder = PathBuilder(
+        LayerStack(layers=[Layer("sample", thickness=None, material="solve")], n_ambient=n_ambient),
+        PathBuilderConfig(max_echoes=echoes_in_window(data), time_cutoff=echo_cutoff(data),
+                          n_bounds=config.n_bounds, n_expected=data.echoes.n))
+    builder.build_paths()
+    transfer_function, transfer_function_dn = builder.build_transfer_function_with_derivatives()
+
     # A failed trial costs FAILED_COST rather than inf, since COBYLA does not handle inf well.
     # The last error is kept, so a search where every trial failed can say why.
     errors = []
@@ -601,17 +614,12 @@ def qs_scheller(data: THzData,
         try:
             data_d = replace(data_sch, thickness=ThicknessResult(value=d_val, method="qs_scheller"))
             data_d = get_initial_refractive_index(data_d, n_ambient=n_ambient)
-            # TODO(perf): optimize_refractive_index rebuilds the PathBuilder and re-runs sympy
-            # diff+lambdify on every COBYLA trial-d (~15-60 rebuilds per search). oe_thickness avoids
-            # this by building H/dH once with the parametric d_solve symbol and passing d as a runtime
-            # arg. Refactor qs_scheller to the same build-once pattern (and reuse _optimize_nk_loop with
-            # transfer_function_dn) to drop the per-trial-d symbolic cost. Not per-frequency (that is
-            # already cached); milliseconds each, but free to remove.
-            data_d = optimize_refractive_index(data_d, config=config, n_ambient=n_ambient)
-            freq = data_d.windowed.frequency
-            fmask = (freq >= f_lo) & (freq <= f_hi)
-            y_obs = getattr(data_d.optimized, observable)
-            peak = _qs_fp_peak(y_obs[fmask], freq[fmask], d_val, n_guess, qs_pad)
+            n, k, computed_at = _optimize_nk_loop(data_d, transfer_function, d=d_val, config=config,
+                                                  transfer_function_dn=transfer_function_dn)
+            freq = data_d.windowed.frequency[computed_at]
+            omega = data_d.windowed.circular_frequency[computed_at]
+            y_obs = {"n": n, "k": k, "alpha": 0.01 * 2 * omega * k / c}[observable]
+            peak = _qs_fp_peak(y_obs, freq, d_val, n_guess, qs_pad)
             return peak if np.isfinite(peak) else FAILED_COST
         except Exception as error:
             errors.append(str(error) or type(error).__name__)

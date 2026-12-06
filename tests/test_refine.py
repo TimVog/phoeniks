@@ -80,16 +80,25 @@ def test_an_echo_seed_without_an_echo_is_refused(coc):
         refine_thickness(no_echo, seed="echoes", algorithms=["oe"])
 
 
-def test_a_search_where_every_trial_failed_returns_no_thickness(coc):
-    """Without the echo analysis every qs_scheller trial raises. The cost is flat, COBYLA stopped
-    after its first step and reported success, and seed + 2 % joined the median."""
-    from phoeniks.thickness import qs_scheller
-    result = qs_scheller(replace(coc, echoes=None), d_guess=1.40e-3, n_guess=1.53).thickness
+def test_a_search_where_every_trial_failed_returns_no_thickness(coc, monkeypatch):
+    """Every qs_scheller trial raises. The cost is flat, COBYLA stopped after its first step and
+    reported success, and seed + 2 % joined the median."""
+    from phoeniks.thickness import quasi_space
+
+    def broken(*args, **kwargs):
+        raise ValueError("the solve broke")
+    monkeypatch.setattr(quasi_space, "_optimize_nk_loop", broken)
+    result = quasi_space.qs_scheller(coc, d_guess=1.40e-3, n_guess=1.53).thickness
     assert np.isnan(result.value)
-    assert result.reason.startswith("no trial could be computed, the last error:")
+    assert result.reason == "no trial could be computed, the last error: the solve broke"
+    member = refine_module.refine_single(coc, "qs_scheller", 1.40e-3, n_guess=1.53)
+    assert np.isnan(member.value) and member.reason.startswith("no trial could be computed")
+
+
+def test_qs_scheller_without_the_echo_analysis_says_so(coc):
     member = refine_module.refine_single(replace(coc, echoes=None), "qs_scheller", 1.40e-3,
                                          n_guess=1.53)
-    assert np.isnan(member.value) and member.reason.startswith("no trial could be computed")
+    assert np.isnan(member.value) and "analyze_echoes" in member.reason
 
 
 @pytest.mark.parametrize("name, module", [("oe", "offset_exponential"),
