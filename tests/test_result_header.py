@@ -316,7 +316,9 @@ def test_a_layer_says_where_its_thickness_came_from(tmp_path):
                        known_files={"quartz": ("runs/run-001/quartz.csv", SHA)}
                        ).read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
-    assert "# sample_layer2_thickness_source = algorithm\n" in text
+    assert ("# sample_layer2_thickness_source = algorithm\n"
+            "# sample_layer2_thickness_method = gap fringe in |H| of the empty cell against air\n"
+            "# sample_layer3_material = quartz\n") in text, "a layer's keys stay together"
     assert "# sample_layer1_thickness_source = user\n" in text
     with pytest.raises(ValueError, match="layer4"):
         data.to_csv(tmp_path / "x.csv", material="ethanol",

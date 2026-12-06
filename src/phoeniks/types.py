@@ -653,10 +653,15 @@ class THzData:
             offset = getattr(self.raw, f"{short}_time_offset", None) if self.raw is not None else None
             inputs[role].setdefault(f"{role}_time_offset", f"{float(offset or 0.0)!r} s")
             inputs[role].setdefault(f"{role}_time_offset_source", "default" if offset is None else "user")
-        for role_layers in layers.values():
+        for role, role_layers in layers.items():
             for key in [k for k in role_layers if k.endswith("_thickness_source")]:
                 if role_layers[key] != "algorithm":
                     role_layers.pop(key.replace("_source", "_method"), None)
+            # A key given in header_extra stands with its layer, in the format's field order
+            fields = ("material", "thickness", "thickness_source", "thickness_method")
+            layers[role] = dict(sorted(role_layers.items(), key=lambda item: (
+                int(_LAYER_KEY.fullmatch(item[0]).group(2)),
+                fields.index(item[0].split("_", 2)[2]) if item[0].split("_", 2)[2] in fields else len(fields))))
 
         # With freq_step the extraction computed every freq_step-th frequency only. The rows are
         # taken from those, the adapted grid counted in them, so no row is a skipped NaN.
