@@ -8,6 +8,7 @@ Material carrying the file's checksum, the form a Layer takes and a result can n
 """
 import csv
 import logging
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from ..types import Material
 from ..utils.provenance import provenance
 from ..utils.validation import valued_span
 from .result_header import FORMAT, check, check_entry
-from .text import read
+from .text import loads, read
 
 logger = logging.getLogger(__name__)
 
@@ -123,15 +124,33 @@ def write_material(path: str | Path, material_name: str, material: Material) -> 
     return Path(path)
 
 
-def load_material(path: str | Path) -> Material:
+def load_material(path: str | Path, member: str | None = None) -> Material:
     """A known material from a phoeniks file: a material's translation, or a result with an
     alpha or k column. It carries the file's name and the checksum of its bytes, which a result
     computed with it names.
 
+    path is the file, or a session zip with member the file's path inside the session folder,
+    such as "runs/run-001/fused silica.csv".
+
     Rows without a value at either end, outside a result's band, are left out, so the material
     is known over a narrower range. A row without a value between rows with one is refused:
     bridging it would make up values the file does not hold."""
-    table = read(path)
+    if member is not None:
+        with zipfile.ZipFile(path) as archive:
+            # The session zip holds one folder, the session folder, and the member inside it
+            found = [name for name in archive.namelist() if name.split("/", 1)[-1] == member]
+            if len(found) != 1:
+                raise ValueError(f"{Path(path).name} holds no {member} in its session folder")
+            return load_material_bytes(archive.read(found[0]), member)
+    return _material(read(path))
+
+
+def load_material_bytes(content: bytes, name: str) -> Material:
+    """load_material for a file's bytes in memory, named name."""
+    return _material(loads(content.decode("utf-8"), name))
+
+
+def _material(table) -> Material:
     by_name = {column.name: column for column in table.columns}
     if "frequency" not in by_name or by_name["frequency"].unit != "THz" or "n" not in by_name:
         raise ValueError(f"{table.name}: not a phoeniks file, its columns are not frequency (THz), n, ...")

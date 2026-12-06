@@ -1,4 +1,4 @@
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from numbers import Real
 
 import numpy as np
@@ -6,6 +6,8 @@ import numpy as np
 from .config import ExtractionConfig
 from .extraction.optimization import OptimizationConfig, optimize_refractive_index
 from .io.loader import load
+from .io.material import load_material_bytes
+from .io.text import Trace
 from .preprocessing.echo_analysis import analyze_echoes
 from .preprocessing.freq_data import calculate_fft
 from .preprocessing.interpolating import interpolate
@@ -13,7 +15,7 @@ from .preprocessing.time_domain import cut_time
 from .preprocessing.windowing import window
 from .thickness.extraction import extract_thickness
 from .thickness.refine import refine_thickness
-from .types import ThicknessResult, THzData
+from .types import Layer, LayerStack, Material, ThicknessResult, THzData
 from .utils.analytical import get_initial_refractive_index
 from .utils.stage_warnings import stage
 
@@ -82,44 +84,154 @@ def _to_opt_config(cfg: ExtractionConfig) -> OptimizationConfig:
                              k_bounds=cfg.optimize.k_bounds,
                              freq_step=cfg.optimize.freq_step)
 
-@stage
-def extract(
-    reference: tuple[np.ndarray, np.ndarray],
-    sample: tuple[np.ndarray, np.ndarray],
-    thickness: float | str,
-    *,
-    config: ExtractionConfig | None = None,
-) -> THzData:
-    """The refractive index and absorption of a sample from one reference and one sample trace.
+@dataclass(frozen=True)
+class Measurement:
+    """One measured trace and what its beam passed through.
 
-    Runs the whole pipeline: load, echo analysis, window, Fourier transform and band, the
-    thickness, the analytic start values and the extraction of n and k frequency by frequency.
-
-    Parameters
+    Attributes
     ----------
-    reference, sample : tuple[np.ndarray, np.ndarray]
-        Each trace as (time in (s), amplitude in any unit). The time may run backwards, see
-        phoeniks.load. phoeniks.io.text.read(path).trace() gives this pair from a file.
-    thickness : float | str
-        The sample's thickness in (m), or "auto" to find it with config.thickness.method.
-    config : ExtractionConfig | None
-        Every setting of the pipeline. Default None uses ExtractionConfig().
-
-    Returns
-    -------
-    THzData
-        Every stage's result. result.n, result.alpha, result.k and result.frequency hold the
-        extraction, result.thickness the thickness used, result.to_csv writes the result file.
+    trace : Trace | tuple[np.ndarray, np.ndarray]
+        (time in (s), signal). phoeniks.io.text.read(path).trace() gives one that carries its
+        file, which a saved result then holds in raw/.
+    layers : tuple[Layer, ...]
+        What the beam passed through besides the ambient medium, in beam order. None for a
+        measurement through the ambient medium only, the usual reference. A layer without
+        values is a material to be solved, here or by an earlier Solve.
+    time_offset : float | None
+        Added to the trace's time axis in (s), when the time zero moved, see phoeniks.load.
+    cut : tuple[float | None, float | None]
+        The part of the trace kept, (start, stop) in (s), see phoeniks.cut_time. Default all.
+    name : str | None
+        The trace's name in a saved result's raw/, needed for a trace given as arrays. One read
+        from a file keeps its file's name.
     """
-    if config is None:
-        cfg = ExtractionConfig()
-    else:
-        cfg = config
-    ref_t, ref_s = reference
-    sam_t, sam_s = sample
+    trace: Trace | tuple
+    layers: tuple[Layer, ...] = ()
+    time_offset: float | None = None
+    cut: tuple[float | None, float | None] = (None, None)
+    name: str | None = None
 
-    data = load((ref_t, ref_s), (sam_t, sam_s))
-    data = cut_time(data)
+    def __post_init__(self):
+        object.__setattr__(self, "layers", tuple(self.layers or ()))
+
+
+@dataclass(frozen=True)
+class Solve:
+    """One material, solved from the transfer function of two measurements, sample over
+    reference. The layers named after the material are the ones solved. Every other layer has
+    values, or is a material an earlier Solve of the same extract() solved.
+
+    Attributes
+    ----------
+    material : str
+        What is solved: the name of the layers it fills. One result file is written per material.
+    reference, sample : Measurement | Trace | tuple
+        The two measurements. A bare trace is a measurement through the ambient medium only.
+    config : ExtractionConfig | None
+        Every setting of the computation. Default None uses ExtractionConfig().
+    """
+    material: str
+    reference: Measurement | Trace | tuple
+    sample: Measurement | Trace | tuple
+    config: ExtractionConfig | None = None
+
+    def __post_init__(self):
+        for role in ("reference", "sample"):
+            value = getattr(self, role)
+            if not isinstance(value, Measurement):
+                object.__setattr__(self, role, Measurement(value))
+
+
+class Result:
+    """What extract() computed: for each material solved, in the order solved, its THzData.
+
+    With one material the result answers as its THzData does: result.n, result.alpha,
+    result.frequency and every other field. With several, take one by name: result["water"].n.
+    """
+
+    def __init__(self, solves: tuple[Solve, ...], data: dict[str, THzData], files: dict[str, bytes]):
+        object.__setattr__(self, "solves", tuple(solves))
+        object.__setattr__(self, "_data", dict(data))
+        # The result files a later Solve read, as the bytes it read. save_result writes these.
+        object.__setattr__(self, "files", dict(files))
+
+    @property
+    def materials(self) -> list[str]:
+        return list(self._data)
+
+    def __getitem__(self, material: str) -> THzData:
+        if material not in self._data:
+            raise KeyError(f"no material {material!r} in this result, it holds {', '.join(self._data)}")
+        return self._data[material]
+
+    def _one(self, name: str) -> THzData:
+        data = self.__dict__.get("_data", {})
+        if len(data) != 1:
+            names = list(data)
+            raise AttributeError(f"this result holds {', '.join(names)}: take one by name, "
+                                 f"result[{names[-1]!r}].{name}")
+        return next(iter(data.values()))
+
+    def __getattr__(self, name: str):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return getattr(self._one(name), name)
+
+    def __setattr__(self, name: str, value) -> None:
+        setattr(self._one(name), name, value)
+
+    def __repr__(self) -> str:
+        return f"Result({', '.join(self._data)})"
+
+
+def _material_name(sample: Measurement) -> str:
+    """As the GUI names it: the sample file's material line, else its file name, else
+    "material"."""
+    origin = getattr(sample.trace, "origin", None)
+    if origin is None:
+        return "material"
+    if origin.material:
+        return origin.material
+    stem = origin.file.rsplit("/", 1)[-1].rsplit(".", 1)[0].strip()
+    return stem or "material"
+
+
+def _known_layers(solve: Solve, known: dict[str, Material]) -> tuple[list[Layer], list[Layer]]:
+    """The sample's and the reference's layers, the solved ones marked, every other one with
+    values: its own, or those of a material an earlier Solve solved."""
+    def resolve(layer: Layer, role: str) -> Layer:
+        unknown = isinstance(layer.material, str) and layer.material == "solve"
+        if layer.name == solve.material:
+            if not unknown:
+                raise ValueError(f"{role}: {layer.name} is solved here, its layer takes no values.")
+            if role == "reference":
+                raise ValueError(f"{solve.material} is solved here, so it cannot be a layer of the "
+                                 "reference: a reference holds known layers only.")
+            return layer
+        if not unknown:
+            return layer
+        if layer.name not in known:
+            raise ValueError(f"{role}: {layer.name} is not known. Give its values, or solve it "
+                             "in a Solve before this one.")
+        return replace(layer, material=known[layer.name])
+    sample = [resolve(layer, "sample") for layer in solve.sample.layers]
+    reference = [resolve(layer, "reference") for layer in solve.reference.layers]
+    if not any(layer.name == solve.material for layer in sample):
+        raise ValueError(f"no layer of the sample is called {solve.material}, nothing to solve.")
+    return sample, reference
+
+
+@stage(name="extract")
+def _run(solve: Solve, known: dict[str, Material]) -> THzData:
+    """The THzData of one Solve: the pipeline from load() to the n, k extraction."""
+    cfg = solve.config if solve.config is not None else ExtractionConfig()
+    ref, sam = solve.reference, solve.sample
+    sample_layers, reference_layers = _known_layers(solve, known)
+
+    data = load(ref.trace, sam.trace, reference_time_offset=ref.time_offset,
+                sample_time_offset=sam.time_offset)
+    data = cut_time(data, start_ref=ref.cut[0], stop_ref=ref.cut[1],
+                    start_sam=sam.cut[0], stop_sam=sam.cut[1])
     data = interpolate(data)
     data = analyze_echoes(data,
                           n_min=cfg.echo.n_min,
@@ -130,13 +242,100 @@ def extract(
     data = _run_window(data, cfg)
     data = calculate_fft(data, noise_start=cfg.bandwidth.noise_start,
                          freq_min=cfg.bandwidth.freq_min)
-
     _apply_bandwidth(data, cfg)
 
-    data = _set_thickness(data, thickness, cfg)
-
-    data = get_initial_refractive_index(data, n_ambient=cfg.ambient.n)
-    data = optimize_refractive_index(data, config=_to_opt_config(cfg), n_ambient=cfg.ambient.n)
-
+    if len(sample_layers) == 1 and not reference_layers:
+        # A single slab: its thickness given, or found by config.thickness ("auto")
+        thickness = sample_layers[0].thickness
+        data = _set_thickness(data, "auto" if thickness is None else thickness, cfg)
+        data = get_initial_refractive_index(data, n_ambient=cfg.ambient.n)
+        data = optimize_refractive_index(data, config=_to_opt_config(cfg), n_ambient=cfg.ambient.n)
+    else:
+        for layer in sample_layers + reference_layers:
+            if layer.thickness is None:
+                raise ValueError(f"layer {layer.name} has no thickness: in a stack every layer needs "
+                                 "one. A single slab can find its own.")
+        # The start values for the material's whole thickness in the sample
+        start = sum(layer.thickness for layer in sample_layers if layer.name == solve.material)
+        data = replace(data, thickness=ThicknessResult(value=start, method="start values"))
+        data = get_initial_refractive_index(data, n_ambient=cfg.ambient.n)
+        data = optimize_refractive_index(
+            data, layer_stack=LayerStack(sample_layers, n_ambient=cfg.ambient.n),
+            reference_stack=LayerStack(reference_layers, n_ambient=cfg.ambient.n) if reference_layers else None,
+            max_echoes=cfg.echo.max_echoes, config=_to_opt_config(cfg), n_ambient=cfg.ambient.n)
     data.config = cfg
     return data
+
+
+def extract(*solves, thickness: float | str | None = None, material: str | None = None,
+            config: ExtractionConfig | None = None, reference=None, sample=None) -> Result:
+    """The refractive index and absorption of one or more materials.
+
+    Short form, for a single slab: extract(reference, sample, thickness=..., material=...).
+    reference and sample are traces, each (time in (s), signal), for example
+    phoeniks.io.text.read(path).trace(). thickness is the slab's in (m), or "auto" to find it with
+    config.thickness.method. material names the slab's material; default the sample file's
+    material line, else its file name, else "material".
+
+    General form: extract(Solve(...), Solve(...), ...). Each Solve names one material and the two
+    measurements it is solved from, see Solve and Measurement. They run in the order given, and a
+    material solved earlier is known to the later ones: it is written as a result file on the
+    full grid, and read back from those bytes, so a saved result derives again bit for bit. A
+    cuvette is two Solves: its windows from the empty cuvette against air, then the liquid from
+    the filled cuvette against the empty one.
+
+    Save the result with phoeniks.save_result: one zip with the inputs and every result file,
+    from which anyone can derive the result again. result.n and result.alpha are there to plot.
+
+    Returns
+    -------
+    Result
+        One THzData per material. With one, the result answers as that THzData:
+        result.n, result.alpha, result.k, result.frequency, result.thickness.
+    """
+    if reference is not None or sample is not None:
+        solves = (reference, sample, *solves)
+    if solves and not all(isinstance(solve, Solve) for solve in solves):
+        if len(solves) != 2 or any(isinstance(solve, Solve) for solve in solves):
+            raise ValueError("extract() takes Solves, or a reference and a sample trace with "
+                             "thickness= for a single slab.")
+        if thickness is None:
+            raise ValueError("a single slab needs thickness=, in (m), or 'auto' to find it.")
+        reference_trace, sample_trace = solves
+        name = material or _material_name(Measurement(sample_trace))
+        slab = Layer(name, None if isinstance(thickness, str) and thickness == "auto" else thickness)
+        if isinstance(thickness, str) and thickness != "auto":
+            raise ValueError(f"thickness must be a positive length in meters or 'auto', "
+                             f"got {thickness!r}.")
+        solves = (Solve(name, Measurement(reference_trace),
+                        Measurement(sample_trace, layers=[slab]), config),)
+    elif thickness is not None or material is not None or config is not None:
+        raise ValueError("thickness=, material= and config= belong to the short form. With Solves, "
+                         "each Solve takes its own config.")
+    if not solves:
+        raise ValueError("nothing to extract: give Solves, or a reference and a sample trace.")
+
+    names = [solve.material for solve in solves]
+    if len(set(names)) != len(names):
+        raise ValueError(f"a material is solved once per extract(), got {names}")
+    # Which materials a later Solve reads: those are written now, on the full grid
+    read_later = {layer.name for solve in solves[1:]
+                  for layer in (*solve.sample.layers, *solve.reference.layers)
+                  if layer.name in names and layer.name != solve.material}
+    known: dict[str, Material] = {}
+    data: dict[str, THzData] = {}
+    files: dict[str, bytes] = {}
+    for solve in solves:
+        result = _run(solve, known)
+        data[solve.material] = result
+        if solve.material in read_later:
+            if any(isinstance(layer.material, Material) and layer.material.file in files
+                   for layer in result.optimized.layer_stack.layers):
+                raise ValueError(f"{solve.material} uses a material solved in this extract(), and a "
+                                 "later Solve uses it in turn. Chains of three are not supported yet.")
+            content = result.to_csv(None, material=solve.material, columns=("alpha", "k"),
+                                    full_grid=True)
+            name = f"{solve.material}.csv"
+            files[name] = content
+            known[solve.material] = load_material_bytes(content, name)
+    return Result(tuple(solves), data, files)

@@ -1,4 +1,5 @@
 import csv
+import io
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -716,7 +717,7 @@ class THzData:
     def to_csv(self, path, *, material: str = "material", columns: tuple[str, ...] = ("alpha",),
                full_grid: bool = False, header_extra: dict | None = None,
                known_files: dict[str, str] | None = None,
-               notes: dict[str, str] | None = None) -> Path:
+               notes: dict[str, str] | None = None) -> Path | bytes:
         """Write the result in the valid band as text, how it was computed in a key = value
         header that follows the result file format (see phoeniks.io.result_header).
 
@@ -724,7 +725,8 @@ class THzData:
         Frequency and n are always written. columns adds "alpha" (power absorption
         coefficient, 1/cm) and "k", in that order. The rows sit on the adapted grid, every
         step-th computed frequency (see adapted_grid), or on every computed frequency with
-        full_grid. Values are written as computed, at repr.
+        full_grid. Values are written as computed, at repr. With path None, the file's bytes are
+        returned instead of written.
 
         header_extra adds keys of the format the caller knows: reference_ and sample_ keys
         about the input files join the inputs, a <role>_layerK_ key replaces the one written
@@ -914,13 +916,16 @@ class THzData:
                else np.ones(len(self.frequency), dtype=bool)
         rows = np.flatnonzero(mask)[::freq_step][::per_row]
         values = [self.n] + [getattr(self, name) for name in chosen]
-        with open(path, "w", encoding="utf-8", newline="") as fh:
-            for line in lines:
-                fh.write(f"# {line}\n")
-            writer = csv.writer(fh, lineterminator="\n")
-            for i in rows:
-                # The shortest number that reads back to the computed frequency where one does
-                writer.writerow([shortest(self.frequency[i], "THz").split(" ")[0]]
-                                + [column[i] for column in values])
+        text = io.StringIO()
+        for line in lines:
+            text.write(f"# {line}\n")
+        writer = csv.writer(text, lineterminator="\n")
+        for i in rows:
+            # The shortest number that reads back to the computed frequency where one does
+            writer.writerow([shortest(self.frequency[i], "THz").split(" ")[0]]
+                            + [column[i] for column in values])
+        if path is None:
+            return text.getvalue().encode("utf-8")
+        Path(path).write_bytes(text.getvalue().encode("utf-8"))
         return Path(path)
 

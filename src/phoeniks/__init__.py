@@ -8,7 +8,7 @@ from .config import (
 )
 from .extraction.error_functions import duvillaret, zhou
 from .extraction.optimization import optimize_refractive_index
-from .facade import extract
+from .facade import Measurement, Result, Solve, extract
 from .io.loader import load
 from .preprocessing.echo_analysis import analyze_echoes
 from .preprocessing.freq_data import calculate_fft
@@ -24,7 +24,10 @@ __all__ = [
     "BandwidthConfig",
     "EchoConfig",
     "ExtractionConfig",
+    "Measurement",
     "OptimizeConfig",
+    "Result",
+    "Solve",
     "ThicknessConfig",
     "WindowConfig",
     "__version__",

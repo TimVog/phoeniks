@@ -83,6 +83,7 @@ class TraceOrigin:
     amplitude_column: int  # counted from 1
     time_unit: str
     time_unit_source: str  # "file" when the file states it, "user" when it was passed
+    material: str | None = None  # what the file's "# material = ..." line names, if it has one
 
 
 class Trace(tuple):
@@ -186,7 +187,8 @@ class TraceFile:
         t, s = ordered(t, s_col.values, f"{self.name}: the time column", "data row", 1)
         origin = TraceOrigin(file=self.name, data=self.data, sha256=self.sha256,
                              time_column=t_col.index + 1, amplitude_column=s_col.index + 1,
-                             time_unit=unit, time_unit_source="file" if t_col.unit == unit else "user")
+                             time_unit=unit, time_unit_source="file" if t_col.unit == unit else "user",
+                             material=(self.header.get("material") or "").strip() or None)
         return Trace(t, s, origin)
 
 

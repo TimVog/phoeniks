@@ -225,8 +225,9 @@ def test_an_automatic_thickness_that_finds_none_says_so():
     with pytest.raises(ValueError, match="found no thickness with quasi_space"):
         phoeniks.extract(reference=ref, sample=sam, thickness="auto", config=cfg)
     # The wrapper's "auto" returns nan like every method, it no longer raises NotImplementedError
-    data = phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=_cfg())
-    found = extract_thickness(data, method="auto", min_thickness=3.0e-3, max_thickness=4.0e-3)
+    result = phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=_cfg())
+    found = extract_thickness(result[result.materials[0]], method="auto", min_thickness=3.0e-3,
+                              max_thickness=4.0e-3)
     assert np.isnan(found.thickness.value)
 
 

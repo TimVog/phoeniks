@@ -15,8 +15,13 @@ from .._warn import KEPT
 from ..types import THzData
 
 
-def stage(function):
-    """function, with the warnings phoeniks gives while it runs kept on the THzData it returns."""
+def stage(function=None, *, name: str | None = None):
+    """function, with the warnings phoeniks gives while it runs kept on the THzData it returns,
+    each line headed by the stage's name: name, else the function's."""
+    if function is None:
+        return functools.partial(stage, name=name)
+    heading = name or function.__name__
+
     @functools.wraps(function)
     def wrapped(*args, **kwargs):
         if KEPT.get() is not None:
@@ -31,6 +36,6 @@ def stage(function):
             given = next((value for value in (*args, *kwargs.values()) if isinstance(value, THzData)),
                          None)
             earlier = list(given.warnings) if given is not None else []
-            result.warnings = earlier + [f"{function.__name__}: {line}" for line in kept]
+            result.warnings = earlier + [f"{heading}: {line}" for line in kept]
         return result
     return wrapped
