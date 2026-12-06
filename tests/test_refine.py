@@ -17,7 +17,7 @@ EXAMPLE = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
 def coc():
     ref = read(EXAMPLE / "reference.csv").trace()
     sam = read(EXAMPLE / "sample.csv").trace()
-    data = analyze_echoes(interpolate(cut_time(load(*ref, *sam))))
+    data = analyze_echoes(interpolate(cut_time(load(ref, sam))))
     return calculate_fft(window(data))
 
 

@@ -13,7 +13,7 @@ def test_interpolate_with_valid_arrays():
     reference_signal = np.zeros(len(reference_light_time))
     sample_light_time = np.linspace(0,15e-12, 128)
     sample_signal = np.zeros(len(sample_light_time))
-    data = load(reference_light_time, reference_signal, sample_light_time, sample_signal)
+    data = load((reference_light_time, reference_signal), (sample_light_time, sample_signal))
     data = cut_time(data)
     data = interpolate(data)
     # data should be of type ThzData
@@ -30,7 +30,7 @@ def test_interpolate_with_oversampled_arrays():
     reference_signal = np.zeros(len(reference_light_time))
     sample_light_time = np.linspace(0,15e-12, 1024)
     sample_signal = np.zeros(len(sample_light_time))
-    data = load(reference_light_time, reference_signal, sample_light_time, sample_signal)
+    data = load((reference_light_time, reference_signal), (sample_light_time, sample_signal))
     data = cut_time(data)
     data = interpolate(data)
     # Since the sampling rate was too high, it should be downsampled (larger delta time)
@@ -43,7 +43,7 @@ def test_interpolate_with_wrong_order_valueerror():
     reference_signal = np.zeros(len(reference_light_time))
     sample_light_time = np.linspace(0,15e-12, 128)
     sample_signal = np.zeros(len(sample_light_time))
-    data = load(reference_light_time, reference_signal, sample_light_time, sample_signal)
+    data = load((reference_light_time, reference_signal), (sample_light_time, sample_signal))
     # We go from the processing step 'raw' to 'interpolated' and jump over 'cut'
     with pytest.raises(ValueError):
         data = interpolate(data)
@@ -72,7 +72,7 @@ def test_interpolate_with_nonequidistant_arrays():
     reference_signal = thz
     sample_light_time = 15e-12 * shaker
     sample_signal = thz
-    data = load(reference_light_time, reference_signal, sample_light_time, sample_signal)
+    data = load((reference_light_time, reference_signal), (sample_light_time, sample_signal))
     data = cut_time(data)
     # No resampling which can reduce resolution, we only want to test the conversion to equidistant grid
     data = interpolate(data, resample=False)
@@ -90,7 +90,7 @@ def test_interpolate_keeps_a_step_that_differs_from_the_grid_step_by_rounding():
     dt = 1 / (2 * 15e12) * (1 - 3.4e-7)
     time = -200e-12 + dt * np.arange(21000)
     signal = np.sin(2 * np.pi * 1e12 * time)
-    data = interpolate(cut_time(load(time, signal, time, signal)), max_frequency=15e12)
+    data = interpolate(cut_time(load((time, signal), (time, signal))), max_frequency=15e12)
     assert len(data.interpolated.time) == len(time)
     assert np.allclose(data.interpolated.time, time, rtol=0, atol=1e-3 * dt)
     assert np.allclose(data.interpolated.ref_time_signal, signal)
@@ -103,7 +103,7 @@ def test_each_trace_is_low_passed_for_its_own_step():
     def pulse(dt):
         time = np.arange(-20e-12, 40e-12, dt)
         return time, -time / 0.1e-12 * np.exp(-0.5 * (time / 0.1e-12) ** 2)
-    data = interpolate(cut_time(load(*pulse(10e-15), *pulse(40e-15))), max_frequency=10e12)
+    data = interpolate(cut_time(load(pulse(10e-15), pulse(40e-15))), max_frequency=10e12)
     t = data.interpolated.time
     freq = np.fft.rfftfreq(len(t), t[1] - t[0])
     ref = np.abs(np.fft.rfft(data.interpolated.ref_time_signal))

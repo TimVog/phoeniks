@@ -20,8 +20,7 @@ INPUTS = "the input's values, from the file named by <role>_file with <role>_sha
 
 RECORDED = {
     load: {
-        "reference_light_time": INPUTS, "reference_signal": INPUTS,
-        "sample_light_time": INPUTS, "sample_signal": INPUTS,
+        "reference": INPUTS, "sample": INPUTS,
         "reference_time_offset": ["reference_time_offset"],
         "sample_time_offset": ["sample_time_offset"],
     },

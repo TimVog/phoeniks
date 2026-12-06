@@ -11,7 +11,7 @@ def test_cut_time_with_valid_arrays():
     reference_signal = np.zeros(len(reference_light_time))
     sample_light_time = np.linspace(0,15e-12, 1024)
     sample_signal = np.zeros(len(sample_light_time))
-    data = load(reference_light_time, reference_signal, sample_light_time, sample_signal)
+    data = load((reference_light_time, reference_signal), (sample_light_time, sample_signal))
     data = cut_time(data, start=1e-12, stop=14e-12)
     assert isinstance(data, THzData)
     assert data.cut.ref_time[0] >= 1e-12
@@ -23,7 +23,7 @@ def test_cut_time_time_start_before_data_clips():
     reference_signal = np.zeros(len(reference_light_time))
     sample_light_time = np.linspace(0,15e-12, 1024)
     sample_signal = np.zeros(len(sample_light_time))
-    data = load(reference_light_time, reference_signal, sample_light_time, sample_signal)
+    data = load((reference_light_time, reference_signal), (sample_light_time, sample_signal))
     data = cut_time(data, start=-1e-12)  # No error
     assert data.cut.ref_time[0] >= 0  # Clipped to start
 
@@ -32,7 +32,7 @@ def test_cut_time_two_starts_valueerror():
     reference_signal = np.zeros(len(reference_light_time))
     sample_light_time = np.linspace(0,15e-12, 1024)
     sample_signal = np.zeros(len(sample_light_time))
-    data = load(reference_light_time, reference_signal, sample_light_time, sample_signal)
+    data = load((reference_light_time, reference_signal), (sample_light_time, sample_signal))
     with pytest.raises(ValueError):
         data = cut_time(data, start=1e-12, start_ref=2e-12)
 
@@ -53,7 +53,7 @@ def test_cut_non_overlapping_traces():
     reference_signal = np.zeros(len(reference_light_time))
     sample_light_time = np.linspace(16e-12,31e-12, 1024)
     sample_signal = np.zeros(len(sample_light_time))
-    data = load(reference_light_time, reference_signal, sample_light_time, sample_signal)
+    data = load((reference_light_time, reference_signal), (sample_light_time, sample_signal))
     data = cut_time(data, start=5e-12)
     assert data.cut.ref_time[0] >= 5e-12  # Larger or equal to cut start value
     assert data.cut.sam_time[0] > 5e-12  # Clipped start_value, first time point is larger
@@ -63,7 +63,7 @@ def test_cut_non_overlapping_traces():
 
 def _trace():
     time = np.linspace(-10e-12, 10e-12, 201)
-    return load(time, np.sin(time / 1e-12), time, np.cos(time / 1e-12))
+    return load((time, np.sin(time / 1e-12)), (time, np.cos(time / 1e-12)))
 
 
 def test_a_stop_on_the_last_point_keeps_it():

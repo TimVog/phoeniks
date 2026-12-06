@@ -23,7 +23,7 @@ def _prepared():
     ref, sam = _load()
     cfg = ExtractionConfig(optimize=OptimizeConfig(n_bounds=(1.4, 1.8)),
                            bandwidth=BandwidthConfig(freq_min=0.2e12))
-    data = phoeniks.load(*ref, *sam)
+    data = phoeniks.load(ref, sam)
     data = phoeniks.cut_time(data)
     data = phoeniks.interpolate(data)
     data = phoeniks.analyze_echoes(data, n_min=cfg.echo.n_min, n_max=cfg.echo.n_max,

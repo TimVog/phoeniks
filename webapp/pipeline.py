@@ -54,7 +54,7 @@ def preprocess_stage(t_ref: np.ndarray,
     needs is low-pass filtered and resampled. cut_time() without bounds keeps the traces
     whole.
     """
-    data = phoeniks.load(t_ref, ref, t_sam, sam)
+    data = phoeniks.load((t_ref, ref), (t_sam, sam))
     data = phoeniks.cut_time(data)
     return phoeniks.interpolate(data, max_frequency=max_frequency)
 

@@ -71,6 +71,33 @@ _NAME_UNIT = re.compile(r"(?P<name>.*?)\s*(?:\(\s*(?P<round>[^()\[\]]*?)\s*\)"
                         r"|\[\s*(?P<square>[^()\[\]]*?)\s*\])\s*")
 
 
+@dataclass(frozen=True)
+class TraceOrigin:
+    """Where a trace came from: the file, its bytes as read, and how it was read. Carried with the
+    trace into load(), so a saved result names the file it was computed from, and holds it."""
+    file: str
+    data: bytes = field(repr=False)
+    sha256: str
+    time_column: int  # counted from 1
+    amplitude_column: int  # counted from 1
+    time_unit: str
+    time_unit_source: str  # "file" when the file states it, "user" when it was passed
+
+
+class Trace(tuple):
+    """A trace as (time in s, signal), which unpacks like a pair. One taken from a file with
+    TraceFile.trace() also carries its origin, None for one built from arrays."""
+
+    def __new__(cls, time, signal, origin: TraceOrigin | None = None):
+        trace = super().__new__(cls, (time, signal))
+        trace.origin = origin
+        return trace
+
+    def __reduce__(self):
+        # Pickled whole, as the GUI hands traces to its worker processes
+        return (Trace, (self[0], self[1], self.origin))
+
+
 @dataclass
 class Column:
     """One column: its name and unit when the file declares them, and the values."""
@@ -99,6 +126,8 @@ class TraceFile:
     columns : tuple of Column
     sha256 : str
         Checksum of the file's bytes (read) or of the UTF-8 text (loads).
+    data : bytes
+        Those bytes, which a saved result keeps in raw/.
     decimal_comma : bool
         True when the numbers were written with a decimal comma and read with a point.
     """
@@ -110,6 +139,7 @@ class TraceFile:
     columns: tuple[Column, ...]
     sha256: str
     decimal_comma: bool = False
+    data: bytes = field(default=b"", repr=False)
 
     def column(self, key: int | str) -> Column:
         """A column by 0-based position or by declared name."""
@@ -128,8 +158,9 @@ class TraceFile:
         return matches[0]
 
     def trace(self, time: int | str = 0, signal: int | str = 1,
-              time_unit: str | None = None) -> tuple[np.ndarray, np.ndarray]:
-        """Time axis in seconds and the signal, ready for phoeniks.load().
+              time_unit: str | None = None) -> Trace:
+        """Time axis in seconds and the signal, ready for phoeniks.load(), with the file it came
+        from and how it was read.
 
         Parameters
         ----------
@@ -151,7 +182,11 @@ class TraceFile:
             raise ValueError(f"{self.name}: time unit {unit!r} is not one of "
                              f"{', '.join(TIME_UNITS)}")
         t = t_col.values * TIME_UNITS[unit]
-        return ordered(t, s_col.values, f"{self.name}: the time column", "data row", 1)
+        t, s = ordered(t, s_col.values, f"{self.name}: the time column", "data row", 1)
+        origin = TraceOrigin(file=self.name, data=self.data, sha256=self.sha256,
+                             time_column=t_col.index + 1, amplitude_column=s_col.index + 1,
+                             time_unit=unit, time_unit_source="file" if t_col.unit == unit else "user")
+        return Trace(t, s, origin)
 
 
 def read(path: str | Path) -> TraceFile:
@@ -163,12 +198,12 @@ def read(path: str | Path) -> TraceFile:
     except UnicodeDecodeError as exc:
         raise ValueError(f"{path.name}: not UTF-8 text (byte {raw[exc.start]:#04x} at position "
                          f"{exc.start}). Save the file as UTF-8") from None
-    return _parse(text, path.name, hashlib.sha256(raw).hexdigest())
+    return _parse(text, path.name, raw)
 
 
 def loads(text: str, name: str = "text") -> TraceFile:
     """Read columns from a string, e.g. pasted text. Same rules as read()."""
-    return _parse(text, name, hashlib.sha256(text.encode("utf-8")).hexdigest())
+    return _parse(text, name, text.encode("utf-8"))
 
 
 def input_keys(role: str, trace_file: TraceFile, time: int | str = 0, signal: int | str = 1,
@@ -210,7 +245,7 @@ def length(text: str) -> float:
     return float(number) * LENGTH_UNITS[unit]
 
 
-def _parse(text: str, name: str, sha256: str) -> TraceFile:
+def _parse(text: str, name: str, raw: bytes) -> TraceFile:
     # A byte-order mark, which some Windows programs write, would otherwise glue itself to
     # the first line and turn a header or the first data row into a skipped line.
     lines = text.removeprefix("\ufeff").splitlines()
@@ -257,8 +292,8 @@ def _parse(text: str, name: str, sha256: str) -> TraceFile:
     skipped = tuple(text_ for _, text_ in body[:start])
     names = _column_names(header, skipped, sep, values.shape[1], name)
     columns = tuple(Column(i, n, u, values[:, i].copy()) for i, (n, u) in enumerate(names))
-    return TraceFile(name, header, tuple(comments), skipped, _SEPARATORS[sep], columns, sha256,
-                     decimal_comma)
+    return TraceFile(name, header, tuple(comments), skipped, _SEPARATORS[sep], columns,
+                     hashlib.sha256(raw).hexdigest(), decimal_comma, raw)
 
 
 def _readings(body: list[tuple[int, str]], name: str) -> tuple[dict, list[ValueError]]:

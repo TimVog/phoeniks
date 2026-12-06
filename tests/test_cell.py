@@ -33,7 +33,7 @@ def _prepared(gap, window_echoes, max_echoes=3):
     """Through the pipeline. Without window echoes the window ends 9 ps after the main pulse,
     before the windows' own echoes (13 ps), as in a short measured trace."""
     air, empty = _empty_cell_against_air(gap, max_echoes=max_echoes)
-    data = interpolate(cut_time(load(*air, *empty)))
+    data = interpolate(cut_time(load(air, empty)))
     t = data.interpolated.time
     end = t[-1] - 1e-12 if window_echoes else 25e-12
     data = calculate_fft(window(data, auto_detect=False, window_start=t[0] + 8e-12,

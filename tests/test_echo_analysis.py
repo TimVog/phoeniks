@@ -12,7 +12,7 @@ EXAMPLE = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
 def _interpolated():
     ref = read(EXAMPLE / "reference.csv").trace()
     sam = read(EXAMPLE / "sample.csv").trace()
-    return interpolate(cut_time(load(*ref, *sam)))
+    return interpolate(cut_time(load(ref, sam)))
 
 
 def _extent(data):
@@ -42,9 +42,9 @@ def test_the_echo_analysis_does_not_depend_on_the_amplitude_unit(name, scale):
     folder = EXAMPLE.parent / name
     (t_ref, ref), (t_sam, sam) = (read(folder / "reference.csv").trace(),
                                   read(folder / "sample.csv").trace())
-    base = analyze_echoes(interpolate(cut_time(load(t_ref, ref, t_sam, sam)))).echoes
-    scaled = analyze_echoes(interpolate(cut_time(load(t_ref, ref * scale,
-                                                      t_sam, sam * scale)))).echoes
+    base = analyze_echoes(interpolate(cut_time(load((t_ref, ref), (t_sam, sam))))).echoes
+    scaled = analyze_echoes(interpolate(cut_time(load((t_ref, ref * scale),
+                                                      (t_sam, sam * scale))))).echoes
     assert scaled.n_echoes == base.n_echoes
     assert scaled.n == pytest.approx(base.n, rel=1e-4)
     assert scaled.d == pytest.approx(base.d, rel=1e-4)

@@ -80,7 +80,7 @@ class TestValidateLayerStack:
         reference_signal = np.zeros(len(reference_light_time))
         sample_light_time = np.linspace(0, 15e-12, 128)
         sample_signal = np.zeros(len(sample_light_time))
-        data = load(reference_light_time, reference_signal, sample_light_time, sample_signal)
+        data = load((reference_light_time, reference_signal), (sample_light_time, sample_signal))
         data = cut_time(data)
         data = interpolate(data)
         # Did not reach optimized step

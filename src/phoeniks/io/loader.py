@@ -4,33 +4,28 @@ import numpy as np
 from matplotlib.ticker import EngFormatter
 
 from ..types import THzData, TimeDomainData
+from .text import Trace
 from .time_axis import ordered
 
 logger = logging.getLogger(__name__)
 
 
 def load(
-    reference_light_time: np.ndarray,
-    reference_signal: np.ndarray,
-    sample_light_time: np.ndarray,
-    sample_signal: np.ndarray,
+    reference: tuple[np.ndarray, np.ndarray] | Trace,
+    sample: tuple[np.ndarray, np.ndarray] | Trace,
     reference_time_offset: float | None = None,
     sample_time_offset: float | None = None,
 ) -> THzData:
-    """Load 1-D arrays of the (averaged) reference and sample trace with their associated time axis in light_time (s).
-    Typically, the light_time range is from picoseconds to hundreds of picoseconds. The signal is in (V) or other,
-    arbitrary units, and shows the signal in time domain.
+    """Load the (averaged) reference and sample trace, each as (time in s, signal).
+
+    Typically the time spans picoseconds to hundreds of picoseconds. The signal is in (V) or
+    arbitrary units. A trace read with phoeniks.io.text (TraceFile.trace()) carries the file it
+    came from, and a saved result keeps that file. A trace given as arrays is kept as given.
 
     Parameters
     ----------
-    reference_light_time: np.ndarray
-        Reference trace time axis (s)
-    reference_signal: np.ndarray
-        Reference trace amplitude (V)
-    sample_light_time: np.ndarray
-        Sample trace time axis (s)
-    sample_signal: np.ndarray
-        Sample trace amplitude (V)
+    reference, sample: tuple[np.ndarray, np.ndarray] | Trace
+        The trace's time axis in (s) and its signal.
     reference_time_offset, sample_time_offset: float | None
         Added to the trace's time axis in (s), when the time zero moved between the two
         measurements: a delay line moved by dx shifts it by 2 dx / c when a retroreflector
@@ -41,10 +36,14 @@ def load(
     THzData
         Container with raw TimeDomainData populated.
     """
-    reference_light_time = np.array(reference_light_time, dtype=float).ravel()
-    reference_signal = np.array(reference_signal).ravel()
-    sample_light_time = np.array(sample_light_time, dtype=float).ravel()
-    sample_signal = np.array(sample_signal).ravel()
+    given = {}
+    for role, trace in (("reference", reference), ("sample", sample)):
+        if len(trace) != 2:
+            raise ValueError(f"{role} must be a pair (time in s, signal), got {len(trace)} items.")
+        time, signal = (np.array(values).ravel() for values in trace)
+        given[role] = Trace(time.astype(float), signal, getattr(trace, "origin", None))
+    reference_light_time, reference_signal = (values.copy() for values in given["reference"])
+    sample_light_time, sample_signal = (values.copy() for values in given["sample"])
     for name, offset in (("reference_time_offset", reference_time_offset),
                          ("sample_time_offset", sample_time_offset)):
         if offset is not None and not np.isfinite(offset):
@@ -70,6 +69,8 @@ def load(
         sam_signal=sample_signal,
         ref_time_offset=None if reference_time_offset is None else float(reference_time_offset),
         sam_time_offset=None if sample_time_offset is None else float(sample_time_offset),
+        ref_given=given["reference"],
+        sam_given=given["sample"],
     )
     data = THzData(raw=raw_data)
     _check_min_length(data.raw.ref_time, "reference_light_time")

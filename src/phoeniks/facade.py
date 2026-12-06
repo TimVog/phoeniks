@@ -116,7 +116,7 @@ def extract(
     ref_t, ref_s = reference
     sam_t, sam_s = sample
 
-    data = load(ref_t, ref_s, sam_t, sam_s)
+    data = load((ref_t, ref_s), (sam_t, sam_s))
     data = cut_time(data)
     data = interpolate(data)
     data = analyze_echoes(data,

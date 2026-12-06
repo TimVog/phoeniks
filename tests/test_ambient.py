@@ -58,7 +58,7 @@ def test_the_echo_analysis_with_air_taken_as_1_is_the_old_one():
     from the delay follows."""
     folder = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
     ref, sam = (read(folder / f"{role}.csv").trace() for role in ("reference", "sample"))
-    data = interpolate(cut_time(load(*ref, *sam)))
+    data = interpolate(cut_time(load(ref, sam)))
     old = analyze_echoes(data, n_ambient=1.0).echoes
     assert old.n == pytest.approx(1.526390, abs=2e-6)
     assert old.d == pytest.approx(1.518136e-3, abs=2e-9)

@@ -21,6 +21,7 @@ from .io.result_header import (
     shortest,
     writable,
 )
+from .io.text import Trace
 from .utils.provenance import provenance
 
 # The optional result columns, in the order they are written, with their column label
@@ -45,6 +46,9 @@ class TimeDomainData:
         Sample trace, y-axis values (amplitude) in time domain (V)
     ref_time_offset, sam_time_offset : float | None
         The shift already added to the time axis in (s), None when none was given.
+    ref_given, sam_given : Trace | None
+        The traces exactly as given to load(), before the shift and the ordering, with the file
+        they came from when they were read from one. What a saved result keeps in raw/.
     """
     ref_time: np.ndarray
     ref_signal: np.ndarray
@@ -52,6 +56,8 @@ class TimeDomainData:
     sam_signal: np.ndarray
     ref_time_offset: float | None = None
     sam_time_offset: float | None = None
+    ref_given: "Trace | None" = None
+    sam_given: "Trace | None" = None
 
 
 @dataclass(frozen=True)

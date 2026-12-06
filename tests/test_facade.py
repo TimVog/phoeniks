@@ -75,7 +75,7 @@ def test_facade_equals_manual_pipeline():
     from phoeniks.preprocessing.windowing import window
     from phoeniks.types import ThicknessResult
     from phoeniks.utils.analytical import get_initial_refractive_index
-    d = load(*ref, *sam)
+    d = load(ref, sam)
     d = cut_time(d)
     d = interpolate(d)
     d = analyze_echoes(d, n_min=cfg.echo.n_min, n_max=cfg.echo.n_max, max_echoes=cfg.echo.max_echoes)

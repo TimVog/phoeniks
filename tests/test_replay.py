@@ -47,7 +47,7 @@ def test_a_stack_with_a_known_material_from_an_earlier_result_is_derived_again(t
     known = coc.to_csv(tmp_path / "runs" / "COC.csv", material="COC", header_extra=keys)
 
     (t_ref, ref), (t_sam, sam) = files["reference"].trace(), files["sample"].trace()
-    data = load(t_ref, ref, t_sam, sam, sample_time_offset=1e-12)
+    data = load((t_ref, ref), (t_sam, sam), sample_time_offset=1e-12)
     data = interpolate(cut_time(data, start=-60e-12), max_frequency=20e12)
     data = analyze_echoes(data, n_min=1.4, n_max=1.7, max_echoes=3)
     data = calculate_fft(window(data, t_rolloff=4e-12), n=2 ** 17)

@@ -72,7 +72,7 @@ def save(fig, name):
 def load_coc():
     ref = np.loadtxt(SAMPLE / "reference.csv", comments="#", delimiter=",")
     sam = np.loadtxt(SAMPLE / "sample.csv", comments="#", delimiter=",")
-    data = ph.load(ref[:, 0], ref[:, 1], sam[:, 0], sam[:, 1])
+    data = ph.load((ref[:, 0], ref[:, 1]), (sam[:, 0], sam[:, 1]))
     return ph.analyze_echoes(ph.interpolate(ph.cut_time(data)))
 
 
@@ -339,7 +339,7 @@ def synthetic_slab(n, k, d, noise=1.0, seed=1, n_min=1.3, n_max=8.0):
     H = 4 * index / (index + 1) ** 2 * single * np.exp(1j * omega * d / c) / (1 - r**2 * single**2)
     sam = np.fft.irfft(np.fft.rfft(ref, padded) * H, padded)[:len(time)]
     sam += np.random.default_rng(seed).normal(0, noise * np.std(ref[:200]), len(time))
-    data = ph.load(time, ref, time, sam)
+    data = ph.load((time, ref), (time, sam))
     return ph.analyze_echoes(ph.interpolate(ph.cut_time(data)), n_min=n_min, n_max=n_max)
 
 

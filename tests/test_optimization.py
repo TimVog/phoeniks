@@ -22,7 +22,7 @@ def _prepared():
     """The COC example up to the optimizer, at the caliper thickness."""
     ref = read(EXAMPLE / "reference.csv").trace()
     sam = read(EXAMPLE / "sample.csv").trace()
-    d = interpolate(cut_time(load(*ref, *sam)))
+    d = interpolate(cut_time(load(ref, sam)))
     d = analyze_echoes(d, n_min=1.3, n_max=8.0, max_echoes=5)
     d = calculate_fft(window(d, auto_detect=True, t_rolloff=5e-12))
     d.windowed.freq_range = (0.2e12, d.windowed.freq_range[1])
@@ -235,7 +235,7 @@ def _prepared_with_offset(sample_time_offset):
     """The COC example up to the optimizer, the sample's time axis shifted."""
     ref = read(EXAMPLE / "reference.csv").trace()
     sam = read(EXAMPLE / "sample.csv").trace()
-    d = interpolate(cut_time(load(*ref, *sam, sample_time_offset=sample_time_offset)))
+    d = interpolate(cut_time(load(ref, sam, sample_time_offset=sample_time_offset)))
     d = analyze_echoes(d, n_min=1.3, n_max=8.0, max_echoes=5)
     d = calculate_fft(window(d, auto_detect=True, t_rolloff=5e-12))
     d.thickness = ThicknessResult(value=1.518e-3, method="provided by user")

@@ -13,7 +13,7 @@ EXAMPLE = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
 def windowed():
     ref = read(EXAMPLE / "reference.csv").trace()
     sam = read(EXAMPLE / "sample.csv").trace()
-    return window(analyze_echoes(interpolate(cut_time(load(*ref, *sam)))))
+    return window(analyze_echoes(interpolate(cut_time(load(ref, sam)))))
 
 
 def test_the_noise_band_defaults_to_the_upper_half(windowed):

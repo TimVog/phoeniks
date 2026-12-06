@@ -69,7 +69,7 @@ def replay(result: Path, session_folder: Path, files: dict[str, Path] | None = N
         return LayerStack(layers=layers, n_ambient=n_ambient) if layers else None
 
     (t_ref, ref), (t_sam, sam) = trace("reference"), trace("sample")
-    data = load(t_ref, ref, t_sam, sam,
+    data = load((t_ref, ref), (t_sam, sam),
                 reference_time_offset=_quantity(h["reference_time_offset"]),
                 sample_time_offset=_quantity(h["sample_time_offset"]))
     (start_ref, stop_ref), (start_sam, stop_sam) = (_span(h["time_cut_reference"]),
