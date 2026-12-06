@@ -543,7 +543,13 @@ function spectrumPlot(p) {
   $("spectrum-plot").hidden = false;
   const c = theme();
   const empty = { freq_thz: [], n: [], alpha: [], band_thz: extractBand };
-  const q = p || empty;
+  const all = p || empty;
+  // Only the band's points: outside it the values are empty, and a double click autoscales over
+  // every x it is given, empty or not
+  const [low, high] = all.band_thz || [-Infinity, Infinity];
+  const inBand = all.freq_thz.map((f, i) => (f >= low && f <= high ? i : -1)).filter((i) => i >= 0);
+  const q = { band_thz: all.band_thz, freq_thz: inBand.map((i) => all.freq_thz[i]),
+              n: inBand.map((i) => all.n[i]), alpha: inBand.map((i) => all.alpha[i]) };
   const title = (text, yref) => ({ text, xref: "paper", x: 0, xanchor: "left", yref, y: 1,
                                    yanchor: "bottom", yshift: 4, showarrow: false,
                                    font: { color: c.ink, size: 13 } });
@@ -1009,7 +1015,9 @@ async function readInto(role, body) {
   }
 }
 
-function adopt(role, preview, fromFile) {
+// settle false leaves loadChanged to the caller, for a pair adopted together: with one slot
+// adopted, the pair would be the new trace and the old one, which the server no longer holds.
+function adopt(role, preview, fromFile, settle = true) {
   // A file loaded after a run on the pair before starts a new measurement in the log.
   if (logMarks.loadEnd !== null) {
     say("new measurement, the log of its saved runs starts here");
@@ -1030,7 +1038,7 @@ function adopt(role, preview, fromFile) {
     suggestSessionName(fromFile ? preview.name : "");
   }
   sayAxis(role);
-  loadChanged();
+  if (settle) loadChanged();
 }
 
 // The thickness step's two sources. The entered value is typed, or taken from the sample
@@ -1407,8 +1415,9 @@ function adoptPendingExample() {
   pendingExample = null;
   for (const role of SLOTS) {
     slotError(role, "");
-    adopt(role, both[role], true);
+    adopt(role, both[role], true, false);
   }
+  loadChanged();
 }
 
 // A short ring around a field the program has just filled in
