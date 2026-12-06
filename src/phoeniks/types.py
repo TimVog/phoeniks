@@ -94,6 +94,9 @@ class InterpolatedData:
         Frequency range of sample's amplitude in frequency domain above the noise floor, start and end frequency in (Hz)
     applied_window : AppliedWindow | None
         The window applied to the traces, set on the windowed data only
+    max_frequency : float | None
+        The max_frequency interpolate() was called with, in (Hz): traces sampled finer were
+        resampled to it. None when interpolate() did not resample.
     """
     time: np.ndarray
     ref_time_signal: np.ndarray
@@ -105,6 +108,7 @@ class InterpolatedData:
     measured_transfer_function: np.ndarray | None = None
     freq_range: tuple[float, float] | None = None
     applied_window: AppliedWindow | None = None
+    max_frequency: float | None = None
 
 
 @dataclass
@@ -674,6 +678,8 @@ class THzData:
         if self.windowed is not None and self.windowed.freq_range is not None:
             low, high = (float(f) / 1e12 for f in self.windowed.freq_range)
             settings["band"] = f"{low!r} to {high!r} THz"
+        if self.interpolated is not None and self.interpolated.max_frequency is not None:
+            settings["max_frequency"] = f"{float(self.interpolated.max_frequency) / 1e12!r} THz"
 
         inputs = {"reference": {}, "sample": {}}
         for key, value in (header_extra or {}).items():

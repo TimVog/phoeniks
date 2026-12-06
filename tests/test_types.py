@@ -194,3 +194,17 @@ def test_an_echo_counts_inside_the_window_up_to_the_middle_of_its_roll_off():
     assert echoes_in_window(data([], 5)) == 5
     # Windowed data that does not record its window keeps the analysis' count
     assert echoes_in_window(data([5e-12, 30e-12], 2, applied=None)) == 2
+
+
+def test_to_csv_says_which_max_frequency_the_traces_were_interpolated_with(tmp_path):
+    """It sets the time grid, so it changes the numbers: a file written from a script says it."""
+    from phoeniks import cut_time, extract, interpolate, load
+    from phoeniks.io.text import read
+    folder = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
+    ref, sam = (read(folder / name).trace() for name in ("reference.csv", "sample.csv"))
+    data = interpolate(cut_time(load(*ref, *sam)), max_frequency=12e12)
+    assert data.interpolated.max_frequency == 12e12
+    assert interpolate(cut_time(load(*ref, *sam)), resample=False).interpolated.max_frequency is None
+    text = extract(ref, sam, thickness=1.5177e-3).to_csv(tmp_path / "out.csv", material="COC"
+                                                         ).read_text(encoding="utf-8")
+    assert "# max_frequency = 30.0 THz\n" in text

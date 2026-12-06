@@ -93,6 +93,7 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
         ref_spectrum=None,
         sam_spectrum=None,
         measured_transfer_function=None,
+        max_frequency=float(max_frequency) if resample else None,
     )
     return THzData(raw=data.raw, cut=data.cut, interpolated=interpolated_data)
 

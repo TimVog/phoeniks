@@ -158,7 +158,6 @@ def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("a
              if params.get("thickness_origin") == "sample file header" else {}) | header
     noise = params.get("noise_from_thz")
     extra |= {
-        "max_frequency": f"{max_frequency(params) / 1e12!r} THz",
         # The library's default reads the noise from the upper half of the spectrum
         "noise_from": f"{float(data.frequency[-1]) / 2e12 if noise is None else noise!r} THz",
         "noise_from_source": ("default" if noise is None or params.get("noise_from_default")
