@@ -51,8 +51,8 @@ class OptimizeConfig: # -> OptimizationConfig
     freq_step: int = 1
 
 @dataclass
-class ThicknessConfig: # -> extract_thickness(method=...). only when thickness="auto"
-    method: str = "quasi_space"
+class ThicknessConfig: # -> only when thickness="auto": refine_thickness, or extract_thickness(method=...)
+    method: str = "refine" # The median of the local algorithms from quasi-space's seed, as the GUI. Or one method's name
     min_thickness: float | None = None # Narrows quasi-space's search in (m). None = from the data
     max_thickness: float | None = None # Narrows quasi-space's search in (m). None = from the data
 

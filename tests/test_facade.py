@@ -40,11 +40,25 @@ def test_golden_anchor():
 
 
 def test_auto_thickness():
+    """As the GUI: the median of the local algorithms, seeded by quasi-space. quasi-space alone
+    was 2 % off on a GaP wafer and a quartz plate, with negative alpha."""
     ref, sam = _load()
     result = phoeniks.extract(ref, sam, thickness="auto", config=_cfg())
+    assert result.thickness.method == ("median of oe, tv_dorney, tv_goumarre, tv_pathbuilder, "
+                                       "qs_scheller, seeded by quasi_space")
+    assert result.thickness.value * 1e6 == pytest.approx(1517.6, abs=1.0)
+    assert np.isfinite(result.n).any()
+
+
+def test_auto_thickness_by_one_method():
+    """ThicknessConfig.method names one method instead of the median."""
+    from phoeniks.config import ThicknessConfig
+    ref, sam = _load()
+    cfg = _cfg()
+    cfg.thickness = ThicknessConfig(method="quasi_space")
+    result = phoeniks.extract(ref, sam, thickness="auto", config=cfg)
     assert result.thickness.method == "quasi_space"
     assert result.thickness.value * 1e6 == pytest.approx(1518.6, abs=2.0)
-    assert np.isfinite(result.n).any()
 
 
 def test_facade_equals_manual_pipeline():
@@ -166,19 +180,19 @@ def test_the_automatic_thickness_searches_the_echo_index_range(monkeypatch):
     import phoeniks.facade as facade
     from phoeniks.config import ThicknessConfig
     seen = {}
-    real = facade.extract_thickness
+    real = facade.refine_thickness
 
-    def spy(data, method, **options):
+    def spy(data, **options):
         seen.update(options)
-        return real(data, method=method, **options)
-    monkeypatch.setattr(facade, "extract_thickness", spy)
+        return real(data, **options)
+    monkeypatch.setattr(facade, "refine_thickness", spy)
     ref, sam = _load()
     cfg = _cfg()
     cfg.echo.n_min, cfg.echo.n_max = 1.4, 2.0
     cfg.thickness = ThicknessConfig(min_thickness=1.0e-3, max_thickness=2.0e-3)
     phoeniks.extract(reference=ref, sample=sam, thickness="auto", config=cfg)
-    assert seen == {"n_min": 1.4, "n_max": 2.0, "n_ambient": 1.00027,
-                    "min_thickness": 1.0e-3, "max_thickness": 2.0e-3}
+    assert seen == {"seed": "quasi_space", "n_min": 1.4, "n_max": 2.0, "n_ambient": 1.00027,
+                    "quasi_space_options": {"min_thickness": 1.0e-3, "max_thickness": 2.0e-3}}
 
 
 @pytest.mark.parametrize("full_grid", [False, True])
@@ -205,6 +219,9 @@ def test_an_automatic_thickness_that_finds_none_says_so():
     ref, sam = _load()
     cfg = _cfg()
     cfg.thickness = ThicknessConfig(min_thickness=3.0e-3, max_thickness=4.0e-3)
+    with pytest.raises(ValueError, match="found no thickness: No seed: quasi-space found no value"):
+        phoeniks.extract(reference=ref, sample=sam, thickness="auto", config=cfg)
+    cfg.thickness = ThicknessConfig(method="quasi_space", min_thickness=3.0e-3, max_thickness=4.0e-3)
     with pytest.raises(ValueError, match="found no thickness with quasi_space"):
         phoeniks.extract(reference=ref, sample=sam, thickness="auto", config=cfg)
     # The wrapper's "auto" returns nan like every method, it no longer raises NotImplementedError

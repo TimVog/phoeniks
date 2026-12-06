@@ -12,6 +12,7 @@ from .preprocessing.interpolating import interpolate
 from .preprocessing.time_domain import cut_time
 from .preprocessing.windowing import window
 from .thickness.extraction import extract_thickness
+from .thickness.refine import refine_thickness
 from .types import ThicknessResult, THzData
 from .utils.analytical import get_initial_refractive_index
 
@@ -41,6 +42,20 @@ def _set_thickness(data: THzData, thickness: float | str | None, cfg: Extraction
         if not np.isfinite(thickness) or thickness <= 0:
             raise ValueError(f"thickness must be a positive length in meters, got {thickness!r}.")
         return replace(data, thickness=ThicknessResult(value=float(thickness), method="provided by user"))
+    elif isinstance(thickness, str) and thickness == "auto" and cfg.thickness.method == "refine":
+        # As the GUI: the local algorithms from quasi-space's seed, and their median. The index
+        # range of the echo search bounds the search.
+        try:
+            found = refine_thickness(data, seed="quasi_space", n_min=cfg.echo.n_min,
+                                     n_max=cfg.echo.n_max, n_ambient=cfg.ambient.n,
+                                     quasi_space_options={"min_thickness": cfg.thickness.min_thickness,
+                                                          "max_thickness": cfg.thickness.max_thickness})
+        except ValueError as exc:
+            raise ValueError(f"thickness='auto' found no thickness: {exc}") from exc
+        if not np.isfinite(found.thickness.value):
+            why = f": {found.thickness.reason}" if found.thickness.reason else ""
+            raise ValueError(f"thickness='auto' found no thickness{why}. Give the thickness in meters.")
+        return found
     elif isinstance(thickness, str) and thickness == "auto":
         # The index range of the echo search bounds the search, as in the GUI
         options = {}
