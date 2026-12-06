@@ -30,6 +30,8 @@ import math
 import re
 import unicodedata
 
+import numpy as np
+
 from .text import LENGTH_UNITS, TIME_UNITS
 
 FORMAT = 1
@@ -106,48 +108,84 @@ def is_core(key: str) -> bool:
     return any(pattern.fullmatch(key) for pattern in CORE)
 
 
-# What a number written with one of these units is multiplied by to read back in SI units, and
-# the SI unit itself
-UNIT_FACTORS = {"s": 1.0, "m": 1.0, "Hz": 1.0, "mm": 1e-3, "THz": 1e12, "GHz": 1e9}
-SI_UNIT = {"s": "s", "m": "m", "Hz": "Hz", "mm": "m", "THz": "Hz", "GHz": "Hz"}
+# What a number written with one of these units is multiplied by to read back in SI units. A
+# reader multiplies: dividing by 1000 instead of multiplying by 1e-3 reads some values one bit off.
+UNIT_FACTORS = {"s": 1.0, "mm": 1e-3, "THz": 1e12, "GHz": 1e9}
+
+
+def _decimals(value: float, unit: str):
+    """value in unit, as decimals from the shortest to the longest repr gives, each written as
+    Python writes the float it reads as."""
+    quotient = float(value) / UNIT_FACTORS[unit]
+    for digits in range(1, 18):
+        yield repr(float(f"{quotient:.{digits}g}"))
+    yield repr(quotient)
 
 
 def exact_number(value: float, unit: str) -> str | None:
-    """value, in SI units, as the number to write before unit so that it reads back to the same
-    float when multiplied by the unit's factor. None when no number does.
+    """The shortest number that, times the unit's factor, reads back to value to the last bit.
+    None for the few values no number reaches: see writable()."""
+    value = float(value)
+    return next((text for text in _decimals(value, unit)
+                 if float(text) * UNIT_FACTORS[unit] == value), None)
 
-    value / factor rounds, and multiplying back rounds again, so for about one value in seven
-    the plain quotient reads back one bit off. A neighbor of it then mostly does. Some values
-    no product with the factor reaches at all.
-    """
-    value, factor = float(value), UNIT_FACTORS[unit]
-    quotient = value / factor
-    for steps in range(4):
-        for candidate in {quotient, *(_step(quotient, steps, way) for way in (1, -1))}:
-            if float(repr(candidate)) * factor == value:
-                return repr(candidate)
-    return None
+
+def writable(value: float, unit: str) -> float:
+    """value, or where no number in unit reads back to it exactly, the nearest float that one
+    does: a few units in the last place away. A quantity that enters the computation is moved
+    there first, so that the header states exactly what was computed with."""
+    value = float(value)
+    if not math.isfinite(value) or exact_number(value, unit) is not None:
+        return value
+    up = down = value
+    while True:
+        up, down = math.nextafter(up, math.inf), math.nextafter(down, -math.inf)
+        for candidate in (up, down):
+            if exact_number(candidate, unit) is not None:
+                return candidate
 
 
 def exact(value: float, unit: str) -> str:
-    """value, in SI units, written as a number and unit that read back to the same float: in
-    unit where a number does, else in the SI unit, which always does."""
+    """value as number and unit that read back to it to the last bit. value has to be writable."""
     number = exact_number(value, unit)
-    return f"{number} {unit}" if number is not None else f"{float(value)!r} {SI_UNIT[unit]}"
+    if number is None:
+        raise ValueError(f"{value!r} has no exact number in {unit}, pass it through writable()")
+    return f"{number} {unit}"
 
 
-def exact_span(low: float, high: float, unit: str) -> str:
-    """A range as "low to high unit", both read back exactly, both in the same unit."""
-    numbers = [exact_number(low, unit), exact_number(high, unit)]
-    if None in numbers:
-        return f"{float(low)!r} to {float(high)!r} {SI_UNIT[unit]}"
-    return f"{numbers[0]} to {numbers[1]} {unit}"
+def shortest(value: float, unit: str) -> str:
+    """value for reading only: the shortest number that reads back exactly where one does."""
+    return f"{exact_number(value, unit) or repr(float(value) / UNIT_FACTORS[unit])} {unit}"
 
 
-def _step(x: float, steps: int, way: int) -> float:
-    for _ in range(steps):
-        x = math.nextafter(x, way * math.inf)
-    return x
+def selecting(value: float, grid: np.ndarray, unit: str, side: str) -> str:
+    """A bound on the frequency grid, written as the shortest number that selects the same grid
+    points: side "low" for a bound the selected points lie at or above, "high" at or below.
+
+    The number need not be the bound's float. It lies between the outermost point selected and
+    its neighbor outside, so a reader taking every grid point from low to high takes the same
+    ones. A bound typed as a short number comes back as typed.
+    """
+    value = float(value)
+    if side == "low":
+        inside, outside = grid[grid >= value], grid[grid < value]
+        edge = float(inside[0]) if inside.size else value
+        beyond = float(outside[-1]) if outside.size else -math.inf
+        within = lambda f: beyond < f <= edge  # noqa: E731
+    else:
+        inside, outside = grid[grid <= value], grid[grid > value]
+        edge = float(inside[-1]) if inside.size else value
+        beyond = float(outside[0]) if outside.size else math.inf
+        within = lambda f: edge <= f < beyond  # noqa: E731
+    candidates = [*_decimals(value, unit), *_decimals(edge, unit)]
+    text = min((t for t in candidates if within(float(t) * UNIT_FACTORS[unit])), key=len, default=None)
+    return f"{text} {unit}" if text is not None else shortest(value, unit)
+
+
+def selecting_span(low: float, high: float, grid: np.ndarray, unit: str) -> str:
+    """A range on the frequency grid as "low to high unit", see selecting()."""
+    return (f"{selecting(low, grid, unit, 'low').split(' ')[0]} to "
+            f"{selecting(high, grid, unit, 'high')}")
 
 
 def check_entry(key: str, value: str) -> list[str]:

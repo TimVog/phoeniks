@@ -187,7 +187,9 @@ def test_a_reference_stack_reaches_the_model_and_the_result(tmp_path):
     np.testing.assert_allclose(referenced.optimized.n, default.optimized.n, rtol=1e-9, equal_nan=True)
     np.testing.assert_allclose(referenced.optimized.k, default.optimized.k, rtol=1e-7, atol=1e-12,
                                equal_nan=True)
-    assert referenced.optimized.reference_stack is ambient
+    # The stack as computed with, each thickness as the result file states it
+    recorded = referenced.optimized.reference_stack
+    assert [(layer.name, layer.thickness) for layer in recorded.layers] == [("air", 1.518e-3)]
     from phoeniks.io.result_header import check
     text = referenced.to_csv(tmp_path / "result.csv", material="COC").read_text(encoding="utf-8")
     assert check(text, known_only=True) == []

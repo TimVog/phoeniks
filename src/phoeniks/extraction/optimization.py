@@ -10,6 +10,7 @@ from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 from scipy.optimize import differential_evolution, minimize
 
+from ..io.result_header import writable
 from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_delay
 from ..types import N_AIR, Layer, LayerStack, OptimizedResult, THzData
 from ..utils.validation import validate_layer_stack
@@ -471,13 +472,19 @@ def optimize_refractive_index(
         if data.echoes is None:
             raise ValueError("Data missing echo analysis. Run analyze_echoes() first.")
         layer_stack = LayerStack(layers=[
-            Layer("sample", thickness=data.thickness.value)
+            Layer("sample", thickness=writable(data.thickness.value, "mm"))
         ], n_ambient=n_ambient)
         n_echoes_to_use = echoes_in_window(data)
     else:
         if not validate_layer_stack(layer_stack):
             raise ValueError("Invalid LayerStack configuration.")
         n_echoes_to_use = max_echoes
+    # Each thickness as the result file can state it, a few units in the last place at most
+    layer_stack, reference_stack = (
+        None if stack is None else replace(stack, layers=[
+            replace(layer, thickness=None if layer.thickness is None else writable(layer.thickness, "mm"))
+            for layer in stack.layers])
+        for stack in (layer_stack, reference_stack))
 
     # Build transfer function
     time_cutoff = echo_cutoff(data)

@@ -4,6 +4,7 @@ import numpy as np
 from scipy.constants import c
 from scipy.optimize import minimize
 
+from phoeniks.io.result_header import writable
 from phoeniks.types import N_AIR, InitialResult, THzData
 
 logger = logging.getLogger(__name__)
@@ -154,7 +155,8 @@ def get_initial_refractive_index(data: THzData,
     ω = data.windowed.circular_frequency
     H = data.windowed.measured_transfer_function
 
-    d = data.thickness.value
+    # As the result file can state it, a few units in the last place at most
+    d = writable(data.thickness.value, "mm")
     if correct_phase_range is None:
         if data.windowed.freq_range is None:
             raise ValueError("No band to choose the phase offset in. Run calculate_fft() first, "

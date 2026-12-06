@@ -4,6 +4,7 @@ import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.interpolate import CubicSpline
 
+from ..io.result_header import writable
 from ..types import InterpolatedData, THzData
 from ..utils.filtering import butter_filter
 
@@ -43,6 +44,8 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
     t_min = min(min(data.cut.ref_time), min(data.cut.sam_time))
     t_max = max(max(data.cut.ref_time), max(data.cut.sam_time))
 
+    # As the result file can state it, a few units in the last place at most
+    max_frequency = writable(max_frequency, "THz")
     dt_nyquist = 1 / (2 * max_frequency)
     dt_data = min(np.min(np.diff(data.cut.ref_time)), np.min(np.diff(data.cut.sam_time)))
 

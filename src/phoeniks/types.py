@@ -15,9 +15,10 @@ from .io.result_header import (
     check,
     check_entry,
     exact,
-    exact_number,
-    exact_span,
     is_core,
+    selecting,
+    selecting_span,
+    shortest,
 )
 from .utils.provenance import provenance
 
@@ -628,7 +629,7 @@ class THzData:
         also at its default: with these and the raw files the result can be derived again."""
         # Who called the pipeline. The GUI says so in header_extra, the numbers do not depend on it
         settings: dict[str, str] = {"interface": "Python"}
-        thz = lambda f: exact(f, "THz")  # noqa: E731
+        grid = self.windowed.frequency if self.windowed is not None else None
         span = lambda low, high, unit: f"{float(low)!r} to {float(high)!r}{unit}"  # noqa: E731
         if self.cut is not None:
             # The span each trace kept. cut_time() with these bounds keeps exactly these points.
@@ -637,7 +638,7 @@ class THzData:
                 settings[f"time_cut_{role}"] = span(np.min(time), np.max(time), " s")
         if self.interpolated is not None:
             maximum = self.interpolated.max_frequency
-            settings["max_frequency"] = "none" if maximum is None else thz(maximum)
+            settings["max_frequency"] = "none" if maximum is None else exact(maximum, "THz")
         echoes = self.echoes
         if echoes is None:
             settings |= {"echo_n_range": "none", "max_echoes": "none",
@@ -648,15 +649,18 @@ class THzData:
                          "echo_main_pulse_half_width": repr(float(echoes.main_pulse_half_width))}
         windowed = self.windowed
         if windowed is not None and windowed.fft_length is not None:
+            # These two only select frequencies of the grid, so they are written as the
+            # shortest number that selects the same ones
             settings |= {"fft_length": str(int(windowed.fft_length)),
-                         "noise_from": thz(windowed.noise_from),
+                         "noise_from": selecting(windowed.noise_from, grid, "THz", "low"),
                          "noise_from_source": "default" if windowed.noise_from_default else "user",
-                         "freq_min": "none" if windowed.freq_min is None else thz(windowed.freq_min)}
+                         "freq_min": ("none" if windowed.freq_min is None
+                                      else selecting(windowed.freq_min, grid, "THz", "low"))}
         initial = self.initial
         if initial is not None and initial.thickness is not None:
             settings["start_thickness"] = exact(initial.thickness, "mm")
             settings["start_phase_range"] = ("none" if initial.phase_range is None
-                                             else exact_span(*initial.phase_range, "THz"))
+                                             else selecting_span(*initial.phase_range, grid, "THz"))
         if used is not None and used.n_bounds is not None:
             settings["start_filter_n"] = ("none" if used.start_filter_n is None
                                           else repr(float(used.start_filter_n)))
@@ -733,7 +737,9 @@ class THzData:
             provided = self.thickness.method == "provided by user"
             layers = {"reference": {}, "sample": {
                 "sample_layer1_material": material,
-                "sample_layer1_thickness": exact(self.thickness_m, "mm"),
+                # The thickness the model was computed with, made writable before it was used
+                "sample_layer1_thickness": exact(stack.layers[0].thickness if stack is not None
+                                                 else self.thickness_m, "mm"),
                 "sample_layer1_thickness_source": "user" if provided else "algorithm"}}
             if not provided:
                 layers["sample"]["sample_layer1_thickness_method"] = self.thickness.method
@@ -782,7 +788,8 @@ class THzData:
             if window_applied.source is not None:
                 settings["window_source"] = window_applied.source
         if self.windowed is not None and self.windowed.freq_range is not None:
-            settings["band"] = exact_span(*self.windowed.freq_range, "THz")
+            # Written so that it selects the frequencies the extraction ran at
+            settings["band"] = selecting_span(*self.windowed.freq_range, self.windowed.frequency, "THz")
         settings |= self._stage_settings(used)
 
         inputs = {"reference": {}, "sample": {}}
@@ -827,7 +834,7 @@ class THzData:
         step = freq_step * per_row
         spacing = step * float(self.frequency[1] - self.frequency[0])
         settings |= {"frequency_grid": "full" if full_grid else "adapted",
-                     "frequency_grid_spacing": exact(spacing, "GHz"),
+                     "frequency_grid_spacing": shortest(spacing, "GHz"),
                      "frequency_grid_step": str(step)}
         if "alpha" in chosen:
             settings["alpha"] = "power absorption coefficient, alpha = 4 * pi * f * k / c"
@@ -864,9 +871,8 @@ class THzData:
                 fh.write(f"# {line}\n")
             writer = csv.writer(fh, lineterminator="\n")
             for i in rows:
-                # The frequency reads back to the computed one, a known material taken from the
-                # file sits on the same frequencies
-                f_thz = exact_number(self.frequency[i], "THz") or repr(float(self.frequency[i]) / 1e12)
-                writer.writerow([f_thz] + [column[i] for column in values])
+                # The shortest number that reads back to the computed frequency where one does
+                writer.writerow([shortest(self.frequency[i], "THz").split(" ")[0]]
+                                + [column[i] for column in values])
         return Path(path)
 

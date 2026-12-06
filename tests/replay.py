@@ -115,9 +115,11 @@ def assert_rederived(result: Path, session: Path, files: dict[str, Path] | None 
     h = table.header
     assert data.optimized.n_echoes == int(h["model_echoes"])
     assert data.optimized.model_paths == int(h["model_paths"])
+    # The frequency column is written for reading, to the shortest number: each row is the grid
+    # frequency it names to well within a grid step
     freq_thz = table.column("frequency").values
     rows = np.searchsorted(data.freq_thz, freq_thz * (1 - 1e-12))
-    np.testing.assert_array_equal(data.freq_thz[rows], freq_thz)
+    np.testing.assert_allclose(data.freq_thz[rows], freq_thz, rtol=1e-12)
     for column in table.columns[1:]:
         np.testing.assert_array_equal(getattr(data, column.name)[rows], column.values,
                                       err_msg=f"{column.name} of {result.name}")
