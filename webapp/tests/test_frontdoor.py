@@ -29,6 +29,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from pydantic import ValidationError
+from scipy.constants import c
 
 HERE = Path(__file__).resolve().parent
 WEBAPP = HERE.parent
@@ -644,7 +645,7 @@ def test_a_live_point_never_carries_nan():
     assert work.point(1e12, float("nan"), float("inf"))[1:] == (None, None)
     freq, n, alpha = work.point(1e12, 1.5, 0.01)
     assert (freq, n) == (1.0, 1.5) and alpha == pytest.approx(0.01 * 2 * 2 * np.pi * 1e12 * 0.01
-                                                             / 299792458.0)
+                                                             / c)
 
 
 def test_cancelling_terminates_the_work():

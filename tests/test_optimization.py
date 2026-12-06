@@ -2,6 +2,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.constants import c
 
 from phoeniks.extraction.optimization import OptimizationConfig, optimize_refractive_index
 from phoeniks.io.loader import load
@@ -126,11 +127,11 @@ def test_solutions_on_a_bound_are_summed_up_in_one_line(caplog):
 
 def _slab(omega, n, k, d=None):
     """H of a bare phase delay through 1 mm, enough for the solver: ln H = -i n~ omega d / c."""
-    return np.exp(-1j * (n - 1j * k) * omega * 1e-3 / 3e8)
+    return np.exp(-1j * (n - 1j * k) * omega * 1e-3 / c)
 
 
 def _slab_dn(omega, n, k, d=None):
-    return -1j * omega * 1e-3 / 3e8 * _slab(omega, n, k)
+    return -1j * omega * 1e-3 / c * _slab(omega, n, k)
 
 
 def test_gauss_newton_reports_why_it_stopped():
@@ -246,7 +247,7 @@ def test_a_delay_the_layers_cannot_explain_is_said(caplog, offset, words):
 
 def test_a_time_offset_is_recorded_in_the_result_file(tmp_path):
     from phoeniks.io.result_header import check
-    offset = 2 * 2.5e-3 / 299792458.0  # a retroreflector moved by 2.5 mm
+    offset = 2 * 2.5e-3 / c  # a retroreflector moved by 2.5 mm
     data = optimize_refractive_index(_prepared_with_offset(offset))
     text = data.to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
