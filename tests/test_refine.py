@@ -160,3 +160,28 @@ def test_oe_fits_globally_once_per_search(coc, monkeypatch):
     member = refine_module.refine_single(coc, "oe", coc.echoes.d)
     assert np.isfinite(member.value)
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("name, module", [("oe", "offset_exponential"),
+                                          ("tv_pathbuilder", "total_variation")])
+def test_the_search_bounds_use_the_group_delay(coc, monkeypatch, name, module):
+    """The walls and the frequency step come from the envelope delay of find_time_delay, as every
+    other delay in phoeniks. They took the delay between the strongest field lobes before."""
+    import importlib
+
+    from scipy.optimize import minimize as scipy_minimize
+
+    from phoeniks.utils.signal import find_time_delay
+    target = importlib.import_module(f"phoeniks.thickness.{module}")
+    delays = []
+    original = target.compute_search_bounds
+
+    def recording(delta_time, *args, **kwargs):
+        delays.append(delta_time)
+        return original(delta_time, *args, **kwargs)
+    monkeypatch.setattr(target, "compute_search_bounds", recording)
+    monkeypatch.setattr(target, "minimize", lambda fun, x0, **kwargs: scipy_minimize(
+        lambda x: (float(x[0]) - x0[0]) ** 2, x0, **kwargs))
+    refine_module.refine_single(coc, name, coc.echoes.d)
+    w = coc.windowed
+    assert delays == [find_time_delay(w.time, w.ref_time_signal, w.sam_time_signal)[0]]

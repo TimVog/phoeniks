@@ -10,8 +10,8 @@ from dataclasses import replace
 import numpy as np
 from scipy.constants import c
 
+from ..preprocessing.windowing import windowed_delay
 from ..types import N_AIR, ThicknessResult, THzData
-from ..utils.signal import find_time_delay
 from .offset_exponential import oe_thickness
 from .quasi_space import extract_thickness_quasi_space, qs_scheller
 from .total_variation import tv_dorney, tv_goumarre, tv_pathbuilder
@@ -69,9 +69,7 @@ def pulse_index(data: THzData, d: float, n_ambient: float = N_AIR) -> float:
     """
     if data.windowed is None:
         raise ValueError("Data missing windowed traces. Run window() first.")
-    w = data.windowed
-    dt = find_time_delay(w.time, w.ref_time_signal, w.sam_time_signal)[0]
-    return float(n_ambient + c * dt / d)
+    return float(n_ambient + c * windowed_delay(data) / d)
 
 
 def refine_single(data: THzData,

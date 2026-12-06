@@ -7,7 +7,7 @@ from scipy.optimize import curve_fit, differential_evolution, minimize
 
 from ..extraction.optimization import OptimizationConfig, _optimize_nk_loop
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
-from ..preprocessing.windowing import echo_cutoff, echoes_in_window
+from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_delay
 from ..types import N_AIR, Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from .bounds import compute_search_bounds
@@ -216,10 +216,8 @@ def oe_thickness(data: THzData,
     if freq_end is None:
         freq_end = data.windowed.freq_range[1]
 
-    time = data.windowed.time
     frequency = data.windowed.frequency
-    delta_time = np.abs(time[np.argmax(np.abs(data.windowed.ref_time_signal))] -
-                        time[np.argmax(np.abs(data.windowed.sam_time_signal))])
+    delta_time = windowed_delay(data)
 
     # Unified search bounds (echo-aware when available, fallback otherwise)
     echoes_n = data.echoes.n if data.echoes is not None else None

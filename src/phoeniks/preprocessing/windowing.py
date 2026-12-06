@@ -145,6 +145,15 @@ def window(
     )
 
 
+def windowed_delay(data: THzData) -> float:
+    """The group delay of the windowed sample pulse behind the windowed reference pulse, in (s).
+
+    The envelope delay of utils.signal.find_time_delay, positive for an index above the ambient.
+    """
+    windowed = data.windowed
+    return find_time_delay(windowed.time, windowed.ref_time_signal, windowed.sam_time_signal)[0]
+
+
 def echo_cutoff(data: THzData) -> float:
     """How long after the sample's main pulse an echo can arrive and still be modeled, in (s).
 
