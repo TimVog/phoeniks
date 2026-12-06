@@ -57,7 +57,7 @@ class ThicknessConfig: # -> only when thickness="auto": refine_thickness, or ext
     max_thickness: float | None = None # Narrows quasi-space's search in (m). None = from the data
 
 @dataclass
-class AmbientConfig: # -> n_ambient of every stage. The ambient medium surrounds the sample and fills the rest of the beam path
+class AmbientConfig: # -> n_ambient of every stage. The ambient medium surrounds the layers and fills the rest of the beam path
     name: str = "air" # Its name in the result file
     n: float = N_AIR # Its refractive index, constant over frequency. N_AIR is dry air, 1.0 vacuum
 

@@ -44,7 +44,7 @@ H_\text{meas}(\omega) = \frac{S_\text{sam}(\omega)}{S_\text{ref}(\omega)} .
 \]
 
 The model writes the same ratio for a sample of thickness \(d\) in an ambient medium of index
-\(n_0\), the medium that surrounds the sample and fills the rest of the beam path.
+\(n_0\), the medium that surrounds the layers and fills the rest of the beam path.
 phoeniks takes \(n_0 = 1.00027\), the index of dry air at 18 °C and 1013.25 hPa
 [^thayer1974]. Dry air is nonpolar, so its index is the same at radio, THz and optical
 frequencies. Nitrogen at laboratory conditions lies within \(1\cdot10^{-5}\) of it

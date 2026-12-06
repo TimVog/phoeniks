@@ -1,9 +1,10 @@
 # The result file
 
-A result file holds the refractive index \(n\) and the absorption coefficient \(\alpha\) of one
-material, frequency by frequency. Above the numbers, a header records how they were computed:
-from which files, through which layers, with which settings. The [save step](../app/steps.md#save)
-writes it into the session's zip, and `THzData.to_csv` writes it from Python.
+A result file holds the refractive index \(n\) and the absorption coefficient \(\alpha\), or the
+extinction coefficient \(k\), of one material, frequency by frequency. Above the numbers, a
+header records how they were computed: from which files, through which layers, with which
+settings. The [save step](../app/steps.md#save) writes it into the session's zip, and
+`THzData.to_csv` writes it from Python.
 
 This is the COC example as the GUI saves it, with only its first two rows of numbers, and with
 `engine` and `created` as a release writes them:
@@ -41,29 +42,34 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 # optimizer = gauss-newton
 # n_bounds = 1.4 to 1.7
 # k_bounds = -0.1 to inf
-# model_echoes = 2
 # max_frequency = 30.0 THz
 # noise_from = 7.499994929423069 THz
 # noise_from_source = default
 # echo_n_range = 1.3 to 8.0
 # max_echoes = 5
+# model_echoes = 2
 # window_start = -2.3261162088403795e-11 s
-# window_end = 1.2843070454947354e-11 s
+# window_end = 1.2843069101725128e-11 s
 # window_source = algorithm
 # window_rolloff = 5e-12 s
 # freq_min = 0.2 THz
+# band = 0.2 to 4.264523484039631 THz
 # frequency_grid = adapted
 # frequency_grid_spacing = 6.408687073481627 GHz
 # frequency_grid_step = 14
 # alpha = power absorption coefficient, alpha = 4 * pi * f * k / c
 # columns = frequency (THz), n, alpha (1/cm)
-0.20004258936510508,1.5287665940373107,-0.05301243607405427
-0.2064512764385867,1.5294275724087545,-0.013244705878656138
+0.20004258936510508,1.5287665950719227,-0.05301235099815229
+0.2064512764385867,1.5294275720479718,-0.013244616915632263
 ```
 
 ## How the header is written { #rules }
 
-- Every header line has the form `# key = value`, and each key holds one quantity.
+- Every header line has the form `# key = value`, and each key holds one quantity. A key is
+  lowercase letters, digits and `_`.
+- A value is one line of text that reads as it is: no line break of any kind, no control
+  character, no mark that turns the direction text is shown in, no space at either end, and at
+  most 1000 characters. phoeniks refuses to write anything else.
 - A value with a unit is a number, one space and the unit: `1.5177 mm`, `5e-12 s`.
 - Numbers are written as Python writes them, with a decimal point on every computer whatever
   its language settings, and with every digit, so that they read back to the same value.
@@ -76,6 +82,15 @@ This is the COC example as the GUI saves it, with only its first two rows of num
   typed or chosen in the GUI, `file` when it was read from an input file's header, `algorithm`
   when phoeniks computed it, `default` when phoeniks used its own default.
 - Numbered keys count from 1 without a gap.
+
+## Conventions { #conventions }
+
+The numbers follow the conventions of the [model](../theory/model.md):
+
+- The complex refractive index is \(\tilde{n} = n - i k\). A positive \(k\) absorbs.
+- The absorption coefficient is the power absorption coefficient
+  \(\alpha = 4 \pi f k / c\), in 1/cm.
+- The first column is the frequency in THz.
 
 ## What the file is about { #about }
 
@@ -100,10 +115,15 @@ by the spectrum of the reference measurement. The keys of each input start with 
 | `<role>_sha256` | The sha256 checksum of the input's bytes as they arrived. It identifies the file: a single changed byte changes it. |
 | `<role>_time_column`, `<role>_amplitude_column` | Which columns of the input hold the time and the amplitude, counted from 1 as a spreadsheet counts them. The columns' names can be read in the input itself. |
 | `<role>_time_unit`, `<role>_time_unit_source` | The unit of the time column, and whether the input's header stated it (`file`) or it was chosen in the GUI (`user`). |
-| `<role>_time_offset`, `<role>_time_offset_source` | How far the input's time axis was shifted, with a unit, and where that came from: `default` for 0 s, `user` when a moved delay line was entered. A delay line passed twice by a retroreflector shifts the time by twice its travel over \(c\). Always written, so a file also says that nothing was moved. |
+| `<role>_time_offset`, `<role>_time_offset_source` | The time added to the input's time values, with a unit, and where that came from: `default` for 0 s, `user` when a moved delay line was entered, `file` when the input's header stated it. A delay line passed twice by a retroreflector shifts the time by twice its travel over \(c\). Always written, so a file also says that nothing was moved. |
 
 When two inputs share a file name, the session keeps them as `raw/reference_<name>` and
 `raw/sample_<name>`, and the header names them there.
+
+An input whose numbers are written with a decimal comma, as a spreadsheet in German saves them,
+is read with its commas as points, where no comma can be a separator. phoeniks reads it that
+way from Python as well as in the GUI. The checksum stays that of the input as it arrived, so
+the reading follows from the input's bytes alone.
 
 ## Layers { #layers }
 
@@ -117,8 +137,9 @@ in its beam, as the usual reference measurement through air.
 |-----|---------|
 | `<role>_layer<K>_material` | The material of layer \(K\), the file's `material` or a known material. |
 | `<role>_layer<K>_thickness` | Its thickness, with a unit. |
-| `<role>_layer<K>_thickness_source` | `user` when typed, `file` when read from the sample input's header, `algorithm` when phoeniks found it. |
+| `<role>_layer<K>_thickness_source` | `user` when typed, `file` when read from that input's header, `algorithm` when phoeniks found it. |
 | `<role>_layer<K>_thickness_method` | Only for a thickness phoeniks found: the algorithm, or how several were combined, such as "median of oe, tv_dorney, tv_goumarre, seeded by quasi_space". |
+| `<role>_layer<K>_thickness_file`, `<role>_layer<K>_thickness_sha256` | Only for a thickness phoeniks found in another measurement, such as a cell's gap from the empty cell against air: the result file of that measurement, whose header says how, with its path from the session's root and its checksum. |
 
 Both measurements span the same distance between emitter and detector. Where one stack is
 thinner than the other, its beam crosses the ambient medium over the difference.
@@ -131,12 +152,23 @@ ambient medium, is known beforehand and listed with a number.
 | Key | Meaning |
 |-----|---------|
 | `known_material<J>` | The material's name. |
-| `known_material<J>_file`, `known_material<J>_sha256` | A result file holding its \(n\) and \(k\), with its path from the session's root and its checksum. |
+| `known_material<J>_file`, `known_material<J>_sha256` | A file phoeniks wrote that holds its \(n\) and \(k\) or \(\alpha\): a result, or the [translation](#translated) of the user's own file. With its path from the session's root and its checksum. |
 | `known_material<J>_n`, `known_material<J>_k` | Or its \(n\) and \(k\) as two numbers, constant over frequency. |
-| `ambient` | The name of the ambient medium, the known material around the stack. |
+| `ambient` | The name of the ambient medium, a known material. |
 
 A known material comes either from a file or from two numbers. Air is written with its index
 1.00027 and \(k = 0\).
+
+From a file, a known material is read as follows:
+
+- Its columns are `n` and `k`, or `n` and `alpha` in 1/cm, which gives \(k = \alpha c / (4 \pi f)\).
+- Between the file's rows, \(n\) and \(k\) are interpolated linearly in frequency.
+- Beyond the file's first and last row the model has no value, so the band of the result
+  narrows to the rows.
+- Rows without a value at either end of the file narrow the band the same way. A row without a
+  value between rows that have one is refused.
+- A result file holds its rows on the grid it was written on, the adapted grid by default, so a
+  known material from a result is known at that spacing.
 
 ## A material from the user's own file { #translated }
 
@@ -154,13 +186,19 @@ and how they were read, and a result that uses the material names the translatio
 | `source_n_column` | The column of \(n\). |
 | `source_absorption_column`, `source_absorption` | The column of the absorption and what it holds: `k`, `alpha (1/cm)` or `alpha (1/m)`, the power absorption coefficient, turned into \(k = \alpha c / (4 \pi f)\). |
 
+The absorption column is required. For a window known to absorb too little to matter, a
+column of zeros states that.
+
 A file whose frequency runs backwards, as wavenumber exports often do, is read reversed. One
 whose frequency neither increases nor decreases throughout, or repeats, is refused, as are
 fewer than two rows, a value that is not a number, and \(n\) not above 0.
 
 ## Settings { #settings }
 
-These keys record the settings of the computation.
+These keys record the settings of the computation. `THzData.to_csv` writes those the data
+records itself: `error_function`, `optimizer`, `n_bounds`, `k_bounds`, `model_echoes`, the
+window, `band` and the grid. The GUI adds the settings it asked for on screen:
+`max_frequency`, `noise_from`, `echo_n_range`, `max_echoes`, `window_source` and `freq_min`.
 
 | Key | Meaning |
 |-----|---------|
@@ -169,11 +207,19 @@ These keys record the settings of the computation.
 | `max_frequency` | The highest frequency preprocessing kept. |
 | `noise_from`, `noise_from_source` | Where the noise level was read from, up to the top of the spectrum. |
 | `echo_n_range`, `max_echoes` | The index range the echo search covered, and the most echoes it looked for. |
-| `model_echoes` | How many echoes the model of the transfer function holds: the detected echoes inside the window, see the [window step](../app/steps.md#window). |
-| `window_start`, `window_end`, `window_source`, `window_rolloff` | The time window on the sample and its roll-off. The reference's window is the same one, shifted by the delay between the two pulses. |
+| `model_echoes` | The highest echo order among the paths the model of the transfer function holds. For a single slab these are the detected echoes inside the window, see the [window step](../app/steps.md#window). |
+| `window_start`, `window_end`, `window_source`, `window_rolloff` | The time window on the sample, on its time axis after the offset, and its roll-off. The reference's window is the same one, shifted by the delay between the two pulses. |
 | `freq_min` | The lowest frequency the band may start at. |
+| `band` | The band the extraction ran in. The rows lie within it. |
 | `frequency_grid`, `frequency_grid_spacing`, `frequency_grid_step` | `adapted` writes every step-th computed frequency, spaced within the trace's resolution, `full` writes every one. |
 | `alpha` | How the absorption coefficient follows from \(k\). |
+
+## Notes { #notes }
+
+Keys `note_<name>` hold free text, such as `note_temperature = 19.15 °C`. From Python they
+come from `THzData.to_csv(notes=...)`, and they stand last in the header. A note is the words
+of the person who wrote the file. phoeniks does not read it, and where it disagrees with another
+key, the other key holds.
 
 ## The format number { #format }
 
@@ -183,17 +229,20 @@ that knows format 1 then sees that it cannot read such a file. Format 1 describe
 measurement in transmission at normal incidence, through isotropic materials, with the same
 ambient medium on both sides of the stack.
 
-Settings are different: a later phoeniks may record a new setting or drop one without a new
-format, and a program reading the file skips settings it does not know.
+A program reading the file takes the columns by their names and skips columns it does not
+know. It skips every key it does not know as well. So a later phoeniks may record a new setting
+or drop one without a new format, and a key a reader must not skip comes with format 2. The
+values of the `_source` keys may grow within format 1. Units may not, since a reader that does
+not know a unit cannot read the number.
 
 `phoeniks.io.result_header.check` reads a header and names everything in it that breaks the
 format.
 
 ## Stacks of several layers { #stacks }
 
-phoeniks computes single slabs so far. The format already describes stacks of several layers,
-and two examples show how. A cuvette's empty cell, measured against air, gives the window
-material:
+From Python, phoeniks computes stacks of several layers. The GUI computes single slabs. Two
+examples show how a stack is written. A cuvette's empty cell, measured against air, gives the
+window material:
 
 ```
 # format = 1
@@ -216,10 +265,12 @@ material:
 # known_material1_n = 1.00027
 # known_material1_k = 0.0
 # ambient = air
+...
 ```
 
 The filled cell, measured against the empty one, then gives the liquid, with the window known
-from the file before:
+from the file before. Here the gap came from the empty cell's fringes, so its layer names the
+file of that measurement:
 
 ```
 # format = 1
@@ -228,15 +279,31 @@ from the file before:
 # reference_file = raw/empty.csv
 ...
 # reference_layer1_material = quartz
+# reference_layer1_thickness = 1.25 mm
+# reference_layer1_thickness_source = user
 # reference_layer2_material = air
+# reference_layer2_thickness = 1.0 mm
+# reference_layer2_thickness_source = algorithm
+# reference_layer2_thickness_method = gap fringe in |H| of the empty cell against air
+# reference_layer2_thickness_file = runs/run-001/quartz.csv
+# reference_layer2_thickness_sha256 = ...
 # reference_layer3_material = quartz
-...
+# reference_layer3_thickness = 1.25 mm
+# reference_layer3_thickness_source = user
 # sample_file = raw/filled.csv
 ...
 # sample_layer1_material = quartz
+# sample_layer1_thickness = 1.25 mm
+# sample_layer1_thickness_source = user
 # sample_layer2_material = ethanol
+# sample_layer2_thickness = 1.0 mm
+# sample_layer2_thickness_source = algorithm
+# sample_layer2_thickness_method = gap fringe in |H| of the empty cell against air
+# sample_layer2_thickness_file = runs/run-001/quartz.csv
+# sample_layer2_thickness_sha256 = ...
 # sample_layer3_material = quartz
-...
+# sample_layer3_thickness = 1.25 mm
+# sample_layer3_thickness_source = user
 # known_material1 = quartz
 # known_material1_file = runs/run-001/quartz.csv
 # known_material1_sha256 = ...
@@ -244,4 +311,5 @@ from the file before:
 # known_material2_n = 1.00027
 # known_material2_k = 0.0
 # ambient = air
+...
 ```

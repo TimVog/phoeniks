@@ -69,7 +69,7 @@ def cell_gap(data: THzData, front: float, back: float, gap_range: tuple[float, f
     n_bounds : (float, float)
         The windows' index range. Default (1.3, 5.0).
     n_ambient : float
-        Index of the ambient medium, around the cell and in its gap. Default N_AIR.
+        Index of the ambient medium, which also fills the gap. Default N_AIR.
     points : int
         About how many frequencies of the band the fit takes. Default 200.
     coarse : int

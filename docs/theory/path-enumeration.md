@@ -18,7 +18,7 @@ Each path is a product of three kinds of factors:
 
 The [transfer function](model.md#transfer-function) section gives the formulas for \(t\), \(r\)
 and \(P\). The model transfer function is the sum of all path products, divided by the
-propagation through the same distance of ambient that the reference took.
+propagation through the same distance of ambient medium that the reference took.
 
 ![The direct path and a path with two echoes through a three-layer stack](../assets/figures/path_examples.svg#only-light)
 ![The direct path and a path with two echoes through a three-layer stack](../assets/figures/path_examples_dark.svg#only-dark)

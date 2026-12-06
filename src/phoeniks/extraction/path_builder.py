@@ -172,7 +172,8 @@ class PathBuilder:
         # Names the symbols of known layers given per frequency, distinct for the reference
         self._known_prefix = "known"
 
-        # Internal representation: list where index 0 = entry ambient, 1..N = layers, N+1 = exit ambient
+        # Internal representation: list where index 0 = ambient medium at the entry,
+        # 1..N = layers, N+1 = ambient medium at the exit
         self._layers: list[_LayerInfo] = []
         self._prepare_layers()
 
@@ -246,7 +247,7 @@ class PathBuilder:
         n_layers = len(self.layer_stack.layers)
         self._layers = [None] * (n_layers + 2)
 
-        # Entry ambient (index 0)
+        # Ambient medium at the entry (index 0)
         self._layers[0] = _LayerInfo(n_estimate=self.layer_stack.n_ambient,
                                      k_estimate=0,
                                      thickness=0)
@@ -283,7 +284,7 @@ class PathBuilder:
             else:
                 raise NotImplementedError(f"Unknown material type: {type(layer.material)}")
 
-        # Exit ambient (index N+1)
+        # Ambient medium at the exit (index N+1)
         self._layers[-1] = _LayerInfo(n_estimate=self.layer_stack.n_ambient,
                                       k_estimate=0,
                                       thickness=0)

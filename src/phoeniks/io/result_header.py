@@ -12,8 +12,8 @@ on the result file. In short:
   the ambient medium as layer 0. A role without layer keys had only the ambient medium in the
   beam.
 - Every layer's material is the file's material or a known material, known_materialJ = <name>
-  with either a file (_file, _sha256) or constant n and k (_n, _k). ambient names the known
-  material around the stack.
+  with either a file (_file, _sha256) or constant n and k (_n, _k). ambient names the ambient
+  medium, a known material.
 
 Core keys define the format and keep their meaning for as long as format stays 1. A key that
 changes the meaning of the numbers, such as an angle of incidence, raises the format. Record
@@ -166,7 +166,7 @@ def check(text: str, *, known_only: bool = False) -> list[str]:
         problems.append(f"the material {material} is in no layer of the sample")
     ambient = keys.get("ambient")
     if ambient and ambient not in known.values():
-        problems.append(f"the ambient {ambient} is not a known material")
+        problems.append(f"the ambient medium {ambient} is not a known material")
     for role, names in layer_materials.items():
         for name in sorted(names - set(known.values()) - {material}):
             problems.append(f"{role}: layer material {name} is neither the file's material "
