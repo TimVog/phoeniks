@@ -211,3 +211,45 @@ def test_the_band_is_narrowed_to_where_the_known_materials_are_given(caplog):
     assert finite.min() >= 0.5e12 and finite.max() <= 1.5e12
     assert np.isfinite(result.optimized.n).sum() > 100
     assert "known materials are given from 500 GHz to 1.5 THz" in caplog.text
+
+
+def _prepared_with_offset(sample_time_offset):
+    """The COC example up to the optimizer, the sample's time axis shifted."""
+    ref = read(EXAMPLE / "reference.csv").trace()
+    sam = read(EXAMPLE / "sample.csv").trace()
+    d = interpolate(cut_time(load(*ref, *sam, sample_time_offset=sample_time_offset)))
+    d = analyze_echoes(d, n_min=1.3, n_max=8.0, max_echoes=5)
+    d = calculate_fft(window(d, auto_detect=True, t_rolloff=5e-12))
+    d.thickness = ThicknessResult(value=1.518e-3, method="provided by user")
+    return get_initial_refractive_index(d)
+
+
+@pytest.mark.parametrize("offset, words", [
+    (None, None),
+    (20e-12, "more than"),
+    (-2.4e-12, "less than"),
+], ids=["as measured", "time zero moved later", "time zero moved earlier"])
+def test_a_delay_the_layers_cannot_explain_is_said(caplog, offset, words):
+    """COC, 1.518 mm, n between 1.4 and 1.8: the sample's pulse may arrive 2.0 to 4.1 ps behind
+    the reference's. A delay outside that is a moved time zero, or a layer not in the beam as
+    the stack says (a cell not filled where the beam passes)."""
+    import logging
+    data = _prepared_with_offset(offset)
+    with caplog.at_level(logging.WARNING, logger="phoeniks.extraction.optimization"):
+        optimize_refractive_index(data, config=OptimizationConfig(n_bounds=(1.4, 1.8)))
+    if words is None:
+        assert "the layers allow" not in caplog.text
+    else:
+        assert words in caplog.text and "the layers allow" in caplog.text
+        assert "time zero" in caplog.text
+
+
+def test_a_time_offset_is_recorded_in_the_result_file(tmp_path):
+    from phoeniks.io.result_header import check
+    offset = 2 * 2.5e-3 / 299792458.0  # a retroreflector moved by 2.5 mm
+    data = optimize_refractive_index(_prepared_with_offset(offset))
+    text = data.to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
+    assert check(text, known_only=True) == []
+    assert (f"# sample_time_offset = {offset!r} s\n"
+            "# sample_time_offset_source = user\n") in text
+    assert "# reference_time_offset = 0.0 s\n# reference_time_offset_source = default\n" in text

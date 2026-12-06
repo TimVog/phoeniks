@@ -10,11 +10,11 @@ from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 from scipy.optimize import differential_evolution, minimize
 
-from ..preprocessing.windowing import echo_cutoff, echoes_in_window
+from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_delay
 from ..types import N_AIR, Layer, LayerStack, OptimizedResult, THzData
 from ..utils.validation import validate_layer_stack
 from .error_functions import duvillaret, duvillaret_grad, zhou
-from .path_builder import PathBuilder, PathBuilderConfig, known_frequency_range
+from .path_builder import PathBuilder, PathBuilderConfig, _per_frequency, known_frequency_range
 
 logger = logging.getLogger(__name__)
 
@@ -372,6 +372,45 @@ def _optimize_nk_loop(
     return n_optimal, k_optimal, freq_mask
 
 
+def _check_delay(data: THzData, sample: LayerStack, reference: LayerStack | None,
+                 n_bounds: tuple[float, float]) -> None:
+    """Warn when the sample's pulse arrives earlier or later behind the reference's than the
+    layers allow, with the solved layers anywhere in n_bounds.
+
+    Too early is a layer not in the beam as the stack says, a cell not filled where the beam
+    passes for example, or a moved time zero. Too late is a moved time zero: a delay line moved
+    between the measurements, a filter in the probe beam, a change in purging. The margin, a
+    twentieth of the range and 20 fs, leaves room for a group index a little off the bounds."""
+    def excess(stack: LayerStack | None, n_solve: float) -> float:
+        """Optical path over the ambient medium, sum of (n - n_ambient) d, in (m)."""
+        total = 0.0
+        for layer in (stack.layers if stack is not None else []):
+            if isinstance(layer.material, str):
+                n = n_solve
+            elif isinstance(layer.material, np.ndarray) and layer.material.shape == (1, 2):
+                n = float(layer.material[0, 0])
+            else:
+                n = float(np.median(_per_frequency(layer)[1]))
+            total += (n - sample.n_ambient) * float(layer.thickness or 0.0)
+        return total
+
+    n_low, n_high = min(n_bounds), max(n_bounds)
+    shortest = (excess(sample, n_low) - excess(reference, n_low)) / c
+    longest = (excess(sample, n_high) - excess(reference, n_high)) / c
+    margin = (longest - shortest) / 20 + 20e-15
+    delay = windowed_delay(data)
+    fmt = EngFormatter("s")
+    moved = ("did the time zero move between the two measurements: a moved delay line (a time "
+             "offset in load), a filter in the probe beam, a change in purging?")
+    if delay < shortest - margin:
+        logger.warning(f"The sample's pulse arrives {fmt(delay)} behind the reference's, less than "
+                       f"the {fmt(shortest)} the layers allow with n >= {n_low}. Is every layer in the "
+                       f"beam as the stack says, a cell filled where the beam passes? Or {moved}")
+    elif delay > longest + margin:
+        logger.warning(f"The sample's pulse arrives {fmt(delay)} behind the reference's, more than "
+                       f"the {fmt(longest)} the layers allow with n <= {n_high}. Or {moved}")
+
+
 def optimize_refractive_index(
     data: THzData,
     layer_stack: LayerStack | None = None,
@@ -453,6 +492,8 @@ def optimize_refractive_index(
     n_echoes_to_use = max(path.echo_level for path in builder.paths)
     # Build H and its analytic derivative dH/dn (enables gauss-newton and jac for scipy TNC/L-BFGS-B)
     transfer_function, transfer_function_dn = builder.build_transfer_function_with_derivatives()
+
+    _check_delay(data, layer_stack, reference_stack, config.n_bounds)
 
     # A known material given per frequency has no model outside the frequencies it is given at:
     # the band is narrowed to them rather than failing at every frequency outside

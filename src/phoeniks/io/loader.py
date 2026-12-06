@@ -14,6 +14,8 @@ def load(
     reference_signal: np.ndarray,
     sample_light_time: np.ndarray,
     sample_signal: np.ndarray,
+    reference_time_offset: float | None = None,
+    sample_time_offset: float | None = None,
 ) -> THzData:
     """Load 1-D arrays of the (averaged) reference and sample trace with their associated time axis in light_time (s).
     Typically, the light_time range is from picoseconds to hundreds of picoseconds. The signal is in (V) or other,
@@ -29,16 +31,28 @@ def load(
         Sample trace time axis (s)
     sample_signal: np.ndarray
         Sample trace amplitude (V)
+    reference_time_offset, sample_time_offset: float | None
+        Added to the trace's time axis in (s), when the time zero moved between the two
+        measurements: a delay line moved by dx shifts it by 2 dx / c when a retroreflector
+        passes the beam twice. Recorded in the result file. Default None, no shift.
 
     Returns
     -------
     THzData
         Container with raw TimeDomainData populated.
     """
-    reference_light_time = np.array(reference_light_time).ravel()
+    reference_light_time = np.array(reference_light_time, dtype=float).ravel()
     reference_signal = np.array(reference_signal).ravel()
-    sample_light_time = np.array(sample_light_time).ravel()
+    sample_light_time = np.array(sample_light_time, dtype=float).ravel()
     sample_signal = np.array(sample_signal).ravel()
+    for name, offset in (("reference_time_offset", reference_time_offset),
+                         ("sample_time_offset", sample_time_offset)):
+        if offset is not None and not np.isfinite(offset):
+            raise ValueError(f"{name} must be a finite time in (s), got {offset!r}.")
+    if reference_time_offset is not None:
+        reference_light_time = reference_light_time + float(reference_time_offset)
+    if sample_time_offset is not None:
+        sample_light_time = sample_light_time + float(sample_time_offset)
     _check_consistent_length(
         reference_light_time, reference_signal, "reference_light_time", "reference_signal"
     )
@@ -54,6 +68,8 @@ def load(
         ref_signal=reference_signal,
         sam_time=sample_light_time,
         sam_signal=sample_signal,
+        ref_time_offset=None if reference_time_offset is None else float(reference_time_offset),
+        sam_time_offset=None if sample_time_offset is None else float(sample_time_offset),
     )
     data = THzData(raw=raw_data)
     _check_min_length(data.raw.ref_time, "reference_light_time")

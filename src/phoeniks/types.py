@@ -31,11 +31,15 @@ class TimeDomainData:
         Sample trace, x-axis values (time) in light time (s)
     sam_signal : np.ndarray
         Sample trace, y-axis values (amplitude) in time domain (V)
+    ref_time_offset, sam_time_offset : float | None
+        The shift already added to the time axis in (s), None when none was given.
     """
     ref_time: np.ndarray
     ref_signal: np.ndarray
     sam_time: np.ndarray
     sam_signal: np.ndarray
+    ref_time_offset: float | None = None
+    sam_time_offset: float | None = None
 
 
 @dataclass(frozen=True)
@@ -644,10 +648,11 @@ class THzData:
                 raise ValueError(f"{key} is written by to_csv itself")
             else:
                 settings[key] = value
-        # How far each input's time axis was shifted: 0 s unless the caller says a delay line moved
-        for role in ("reference", "sample"):
-            inputs[role].setdefault(f"{role}_time_offset", "0.0 s")
-            inputs[role].setdefault(f"{role}_time_offset_source", "default")
+        # How far each input's time axis was shifted: as given to load(), else 0 s
+        for role, short in (("reference", "ref"), ("sample", "sam")):
+            offset = getattr(self.raw, f"{short}_time_offset", None) if self.raw is not None else None
+            inputs[role].setdefault(f"{role}_time_offset", f"{float(offset or 0.0)!r} s")
+            inputs[role].setdefault(f"{role}_time_offset_source", "default" if offset is None else "user")
         for role_layers in layers.values():
             for key in [k for k in role_layers if k.endswith("_thickness_source")]:
                 if role_layers[key] != "algorithm":
