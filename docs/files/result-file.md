@@ -4,7 +4,7 @@ A result file holds the refractive index \(n\) and the absorption coefficient \(
 extinction coefficient \(k\), of one material, frequency by frequency. Above the numbers, a
 header records how they were computed: from which files, through which layers, with which
 settings. The [save step](../app/steps.md#save) writes it into the session zip, and
-`THzData.to_csv` writes it from Python.
+`phoeniks.save_result` writes it from Python, into a session zip as well.
 
 A **session** is a folder: the inputs as they arrived, in `raw/`, and the results computed from
 them, in `runs/`. Every path in a header starts at this folder, the **session folder**. The GUI
@@ -143,9 +143,10 @@ by the spectrum of the reference measurement. The keys of each input start with 
 | `<role>_time_unit`, `<role>_time_unit_source` | The unit of the time column, and whether the input's header stated it (`file`) or it was chosen in the GUI (`user`). |
 | `<role>_time_offset`, `<role>_time_offset_source` | The time added to the input's time values, with a unit, and where that came from: `default` for 0 s, `user` when a moved delay line was entered, `file` when the input's header stated it. A delay line passed twice by a retroreflector shifts the time by twice its travel over \(c\). Always written, so a file also says that nothing was moved. |
 
-From Python, `phoeniks.io.text.input_keys` gives these keys for an input read with
-`phoeniks.io.text.read`, to pass to `THzData.to_csv` in `header_extra`. Without them a file
-cannot say how its inputs were read.
+From Python, `phoeniks.save_result` writes these keys from the traces themselves. A trace read
+with `phoeniks.io.text.read` carries its file, which `raw/` then keeps byte for byte. A trace
+given as arrays is written to `raw/` as a text file, time in s and the amplitude at full
+precision, under the name its `Measurement` gives it.
 
 When two inputs share a file name, the session keeps them as `raw/reference_<name>` and
 `raw/sample_<name>`, and the header names them there.
@@ -232,12 +233,12 @@ the GUI and from Python. Bit for bit holds with the same engine and dependencies
 kind of computer. Elsewhere the last digits may differ, as numerical libraries round
 differently on different processors. A thickness found by an algorithm is recorded as its
 value and its method: the header does not hold what is needed to repeat that search.
-`THzData.to_csv` writes all of them from what the data records. The GUI adds only where
+`phoeniks.save_result` writes all of them from what the data records. The GUI adds only where
 `noise_from` and the window came from.
 
 | Key | Meaning |
 |-----|---------|
-| `interface` | Who wrote the file: `GUI`, or `Python` for `THzData.to_csv` called from a script. The numbers do not depend on it, the GUI and the library write the same file. |
+| `interface` | Who wrote the file: `GUI`, or `Python` for `phoeniks.save_result` called from a script. The numbers do not depend on it, the GUI and the library write the same file. |
 | `time_cut_reference`, `time_cut_sample` | The span of each trace that was kept. `cut_time` with these bounds keeps exactly these points. |
 | `max_frequency` | The highest frequency preprocessing kept: traces sampled finer were resampled to it. `none` when they kept their step. |
 | `echo_n_range`, `max_echoes`, `echo_main_pulse_half_width` | The index range the echo search covered, the most echoes it looked for, and the half width of the main pulse's mask in FWHM of the reference pulse. `none` without an echo search. |
@@ -259,7 +260,8 @@ value and its method: the header does not hold what is needed to repeat that sea
 ## Notes { #notes }
 
 Keys `note_<name>` hold free text, such as `note_temperature = 19.15 °C`. From Python they
-come from `THzData.to_csv(notes=...)`, and they stand last in the header. A note is the words
+come from `Solve(notes=...)`, or `extract(..., notes=...)` for a single slab, and they stand last
+in the header. A note is the words
 of the person who wrote the file. phoeniks does not read it, and where it disagrees with another
 key, the other key holds.
 

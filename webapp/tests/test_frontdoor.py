@@ -573,7 +573,7 @@ def test_the_gui_and_the_library_write_the_same_file(tmp_path):
     keys = {}
     for role, table in files.items():
         keys |= input_keys(role, table)
-    library = data.to_csv(tmp_path / "COC.csv", material="COC",
+    library = data._to_csv(tmp_path / "COC.csv", material="COC",
                           header_extra=keys).read_text(encoding="utf-8")
 
     differ = ("created", "interface", "reference_file", "sample_file")

@@ -1,4 +1,4 @@
-"""The result file format: what to_csv writes follows it, and the check names every breach.
+"""The result file format: what _to_csv writes follows it, and the check names every breach.
 
 The stacks beyond the single slab are written by hand here. No code computes them yet, and the
 examples hold the format to what such a file will look like.
@@ -166,7 +166,7 @@ def test_the_examples_follow_the_format(text):
 
 def test_what_to_csv_writes_follows_the_format(tmp_path):
     data = _make_full()
-    text = data.to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
+    text = data._to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
     assert text.startswith("# format = 1\n# material = COC\n")
     assert "# sample_layer1_thickness_source = user\n" in text
@@ -177,7 +177,7 @@ def test_what_to_csv_writes_follows_the_format(tmp_path):
 def test_a_thickness_the_algorithm_found_names_its_method(tmp_path):
     data = _make_full()
     data.thickness.method = "median of oe, tv_dorney, seeded by quasi_space"
-    text = data.to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
+    text = data._to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
     assert ("# sample_layer1_thickness_source = algorithm\n"
             "# sample_layer1_thickness_method = median of oe, tv_dorney, seeded by quasi_space\n"
@@ -186,7 +186,7 @@ def test_a_thickness_the_algorithm_found_names_its_method(tmp_path):
 
 def test_the_caller_says_a_thickness_came_from_the_file(tmp_path):
     data = _make_full()
-    text = data.to_csv(tmp_path / "out.csv", material="COC",
+    text = data._to_csv(tmp_path / "out.csv", material="COC",
                        header_extra={"sample_layer1_thickness_source": "file"}
                        ).read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
@@ -197,11 +197,11 @@ def test_the_caller_says_a_thickness_came_from_the_file(tmp_path):
 def test_to_csv_refuses_what_it_cannot_describe(tmp_path):
     data = _make_full()
     with pytest.raises(ValueError, match="ambient medium"):
-        data.to_csv(tmp_path / "out.csv", material="air")
+        data._to_csv(tmp_path / "out.csv", material="air")
     with pytest.raises(ValueError, match="needs a name"):
-        data.to_csv(tmp_path / "out.csv", material=" ")
-    with pytest.raises(ValueError, match="written by to_csv itself"):
-        data.to_csv(tmp_path / "out.csv", header_extra={"known_material2": "quartz"})
+        data._to_csv(tmp_path / "out.csv", material=" ")
+    with pytest.raises(ValueError, match="written by _to_csv itself"):
+        data._to_csv(tmp_path / "out.csv", header_extra={"known_material2": "quartz"})
 
 
 def test_the_ambient_index_comes_from_the_stack_and_its_name_has_to_match(tmp_path):
@@ -213,9 +213,9 @@ def test_the_ambient_index_comes_from_the_stack_and_its_name_has_to_match(tmp_pa
     data = _make_full()
     data.optimized.layer_stack = LayerStack([Layer("COC", 1e-3)], n_ambient=1.0)
     with pytest.raises(ValueError, match=r"computed with n = 1\.0, but air has n = 1\.00027"):
-        data.to_csv(tmp_path / "out.csv", material="COC")
+        data._to_csv(tmp_path / "out.csv", material="COC")
     named = replace(data, config=ExtractionConfig(ambient=AmbientConfig("vacuum", 1.0)))
-    text = named.to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
+    text = named._to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
     assert "# known_material1 = vacuum\n# known_material1_n = 1.0\n" in text
 
 
@@ -294,7 +294,7 @@ def test_to_csv_writes_a_liquid_against_the_empty_cell(tmp_path):
     data = _make_full()
     data.optimized.layer_stack = _cell("solve", "ethanol")
     data.optimized.reference_stack = _cell(np.array([[1.00027, 0.0]]), "air")
-    text = data.to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=INPUTS,
+    text = data._to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=INPUTS,
                        known_files={"quartz": "runs/run-001/quartz.csv"}
                        ).read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
@@ -310,7 +310,7 @@ def test_to_csv_writes_the_window_from_the_empty_cell_against_air(tmp_path):
                                              Layer("quartz", 1.25e-3, "solve")])
     extra = {"reference_file": "raw/air.csv", "reference_sha256": SHA,
              "sample_file": "raw/empty.csv", "sample_sha256": SHA}
-    text = data.to_csv(tmp_path / "quartz.csv", material="quartz", header_extra=extra
+    text = data._to_csv(tmp_path / "quartz.csv", material="quartz", header_extra=extra
                        ).read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
     assert (_block(text, "# reference_file", "# ambient")
@@ -323,14 +323,14 @@ def test_a_known_material_per_frequency_needs_its_file(tmp_path):
     data = _make_full()
     data.optimized.layer_stack = _cell("solve", "ethanol")
     with pytest.raises(ValueError, match=r"say where quartz's file quartz\.csv is kept"):
-        data.to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=INPUTS)
+        data._to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=INPUTS)
     rows = QUARTZ_PER_FREQUENCY.rows()
     unsaved = Material(QUARTZ_PER_FREQUENCY.frequency, QUARTZ_PER_FREQUENCY.n, QUARTZ_PER_FREQUENCY.k)
     for from_memory in (rows, unsaved):
         data.optimized.layer_stack = LayerStack([Layer("quartz", 1.25e-3, from_memory),
                                                  Layer("ethanol", 1e-3, "solve")])
         with pytest.raises(ValueError, match="load it from its file with load_material"):
-            data.to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=INPUTS,
+            data._to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=INPUTS,
                         known_files={"quartz": "runs/run-001/quartz.csv"})
 
 
@@ -345,7 +345,7 @@ def test_a_layer_says_where_its_thickness_came_from(tmp_path):
               for role in ("reference", "sample")}
     extra |= {f"{role}_layer2_thickness_{field}": value for role in ("reference", "sample")
               for field, value in (("file", "runs/run-001/quartz.csv"), ("sha256", SHA))}
-    text = data.to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=extra,
+    text = data._to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=extra,
                        known_files={"quartz": "runs/run-001/quartz.csv"}
                        ).read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
@@ -362,7 +362,7 @@ def test_a_layer_says_where_its_thickness_came_from(tmp_path):
     assert any("sample_layer2_thickness_sha256" in p for p in check(short))
     assert "# sample_layer1_thickness_source = user\n" in text
     with pytest.raises(ValueError, match="layer4"):
-        data.to_csv(tmp_path / "x.csv", material="ethanol",
+        data._to_csv(tmp_path / "x.csv", material="ethanol",
                     header_extra=INPUTS | {"sample_layer4_thickness_source": "user"},
                     known_files={"quartz": "runs/run-001/quartz.csv"})
 
@@ -374,7 +374,7 @@ def test_every_input_records_its_time_offset(tmp_path):
     extra = {"reference_file": "raw/air.csv", "reference_sha256": SHA,
              "sample_file": "raw/empty.csv", "sample_sha256": SHA,
              "sample_time_offset": "1.6678204759907602e-11 s", "sample_time_offset_source": "user"}
-    text = data.to_csv(tmp_path / "out.csv", material="COC", header_extra=extra).read_text(encoding="utf-8")
+    text = data._to_csv(tmp_path / "out.csv", material="COC", header_extra=extra).read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
     assert "# reference_time_offset = 0.0 s\n# reference_time_offset_source = default\n" in text
     assert "# sample_time_offset = 1.6678204759907602e-11 s\n" in text
@@ -397,11 +397,11 @@ def test_a_converted_decimal_comma_is_no_header_key():
 ], ids=["unknown input key", "unknown setting", "unknown unit", "offset not a time"])
 def test_to_csv_writes_only_what_the_format_knows(tmp_path, extra, words):
     """header_extra passes what only the caller knows, and cannot add keys or values the format
-    does not have: to_csv checks its own header before writing."""
+    does not have: _to_csv checks its own header before writing."""
     data = _make_full()
     path = tmp_path / "out.csv"
     with pytest.raises(ValueError, match=words):
-        data.to_csv(path, material="COC", header_extra=extra)
+        data._to_csv(path, material="COC", header_extra=extra)
     assert not path.exists()
 
 
@@ -409,7 +409,7 @@ def test_notes_are_written_last_and_never_read(tmp_path):
     """The person's own words, such as the liquid's temperature, stand after everything phoeniks
     wrote. The check lets them through and asks only that each is one line."""
     data = _make_full()
-    text = data.to_csv(tmp_path / "out.csv", material="COC",
+    text = data._to_csv(tmp_path / "out.csv", material="COC",
                        notes={"temperature": "19.15 °C", "cell": "the 200 um one, cleaned"}
                        ).read_text(encoding="utf-8")
     header = [line for line in text.splitlines() if line.startswith("#")]
@@ -418,9 +418,9 @@ def test_notes_are_written_last_and_never_read(tmp_path):
     for notes, words in (({"Temperature": "19 °C"}, "lowercase"), ({"t": ""}, "note_t is empty"),
                          ({"t": "19 °C\n# format = 2"}, "breaks the line")):
         with pytest.raises(ValueError, match=words):
-            data.to_csv(tmp_path / "x.csv", material="COC", notes=notes)
+            data._to_csv(tmp_path / "x.csv", material="COC", notes=notes)
     with pytest.raises(ValueError, match="notes are given in notes"):
-        data.to_csv(tmp_path / "x.csv", material="COC", header_extra={"note_t": "19 °C"})
+        data._to_csv(tmp_path / "x.csv", material="COC", header_extra={"note_t": "19 °C"})
 
 
 @pytest.mark.parametrize("value, words", [
@@ -442,13 +442,13 @@ def test_a_value_that_would_not_read_as_it_is_is_refused(tmp_path, value, words)
     than it is in a terminal or an editor."""
     data = _make_full()
     with pytest.raises(ValueError, match=words):
-        data.to_csv(tmp_path / "x.csv", material="COC", notes={"cell": value})
+        data._to_csv(tmp_path / "x.csv", material="COC", notes={"cell": value})
     if not value.startswith(" "):  # a reader strips the ends, so only the writer sees those
         with pytest.raises(ValueError, match=words):
-            data.to_csv(tmp_path / "x.csv", material=value)
+            data._to_csv(tmp_path / "x.csv", material=value)
 
 
 def test_a_key_the_format_cannot_hold_is_refused(tmp_path):
     """A key with a space would not read as a key at all, and the line would pass as a comment."""
     with pytest.raises(ValueError, match="is no key"):
-        _make_full().to_csv(tmp_path / "x.csv", material="COC", header_extra={"window source": "user"})
+        _make_full()._to_csv(tmp_path / "x.csv", material="COC", header_extra={"window source": "user"})

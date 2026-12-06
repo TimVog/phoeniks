@@ -191,7 +191,7 @@ def test_a_reference_stack_reaches_the_model_and_the_result(tmp_path):
     recorded = referenced.optimized.reference_stack
     assert [(layer.name, layer.thickness) for layer in recorded.layers] == [("air", 1.518e-3)]
     from phoeniks.io.result_header import check
-    text = referenced.to_csv(tmp_path / "result.csv", material="COC").read_text(encoding="utf-8")
+    text = referenced._to_csv(tmp_path / "result.csv", material="COC").read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
     assert "# reference_layer1_material = air\n" in text
     assert "# known_material1 = air\n" in text and "known_material2" not in text
@@ -266,7 +266,7 @@ def test_a_time_offset_is_recorded_in_the_result_file(tmp_path):
     from phoeniks.io.result_header import check
     offset = 2 * 2.5e-3 / c  # a retroreflector moved by 2.5 mm
     data = optimize_refractive_index(_prepared_with_offset(offset))
-    text = data.to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
+    text = data._to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
     assert (f"# sample_time_offset = {offset!r} s\n"
             "# sample_time_offset_source = user\n") in text

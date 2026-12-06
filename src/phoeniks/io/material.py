@@ -164,4 +164,4 @@ def _material(table) -> Material:
         raise ValueError(f"{table.name}: neither a k column nor an alpha (1/cm) column")
     keep = valued_span(frequency, n, k, table.name)
     return Material(frequency=frequency[keep], n=n[keep], k=k[keep], file=table.name,
-                    sha256=table.sha256)
+                    sha256=table.sha256, data=table.data)

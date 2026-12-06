@@ -10,6 +10,7 @@ from .extraction.error_functions import duvillaret, zhou
 from .extraction.optimization import optimize_refractive_index
 from .facade import Measurement, Result, Solve, extract
 from .io.loader import load
+from .io.session import save_result
 from .preprocessing.echo_analysis import analyze_echoes
 from .preprocessing.freq_data import calculate_fft
 from .preprocessing.interpolating import interpolate
@@ -41,6 +42,7 @@ __all__ = [
     "load",
     "optimize_refractive_index",
     "provenance",
+    "save_result",
     "window",
     "zhou",
 ]

@@ -150,13 +150,13 @@ def grid_summary(data) -> dict:
 
 def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("alpha",),
                 full_grid: bool = False) -> str:
-    """The result as phoeniks.THzData.to_csv writes it, with what the screen knows added."""
+    """The result as phoeniks writes it, with what the screen knows added."""
     # The library says user for a provided thickness and algorithm for one it found. Only a
     # value read from the sample file's header needs saying here.
     extra = ({"sample_layer1_thickness_source": "file"}
              if params.get("thickness_origin") == "sample file header" else {}) | header
     noise = params.get("noise_from_thz")
-    # The settings are the ones the data records, to_csv writes them. The screen adds that it
+    # The settings are the ones the data records, _to_csv writes them. The screen adds that it
     # wrote the file, and where noise_from came from, which only it knows.
     extra |= {
         "interface": "GUI",
@@ -164,7 +164,7 @@ def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("a
                               else "user"),
     }
     with tempfile.TemporaryDirectory() as folder:
-        path = data.to_csv(Path(folder) / "results.csv", material=params.get("material")
+        path = data._to_csv(Path(folder) / "results.csv", material=params.get("material")
                            or "material", columns=columns, full_grid=full_grid,
                            header_extra=extra)
         return path.read_text(encoding="utf-8")

@@ -33,7 +33,7 @@ def _inputs():
 def test_a_slab_from_the_facade_is_derived_again(tmp_path):
     files, keys = _inputs()
     data = extract(files["reference"].trace(), files["sample"].trace(), thickness=1.5177e-3)
-    result = data.to_csv(tmp_path / "COC.csv", material="COC", header_extra=keys)
+    result = data._to_csv(tmp_path / "COC.csv", material="COC", header_extra=keys)
     assert_rederived(result, EXAMPLE)
 
 
@@ -44,7 +44,7 @@ def test_a_stack_with_a_known_material_from_an_earlier_result_is_derived_again(t
     files, keys = _inputs()
     (tmp_path / "runs").mkdir()
     coc = extract(files["reference"].trace(), files["sample"].trace(), thickness=1.5177e-3)
-    known = coc.to_csv(tmp_path / "runs" / "COC.csv", material="COC", header_extra=keys)
+    known = coc._to_csv(tmp_path / "runs" / "COC.csv", material="COC", header_extra=keys)
 
     (t_ref, ref), (t_sam, sam) = files["reference"].trace(), files["sample"].trace()
     data = load((t_ref, ref), (t_sam, sam), sample_time_offset=1e-12)
@@ -58,7 +58,7 @@ def test_a_stack_with_a_known_material_from_an_earlier_result_is_derived_again(t
     data = optimize_refractive_index(data, layer_stack=stack, max_echoes=2, config=OptimizationConfig(
         n_bounds=(1.3, 2.0), freq_step=2, filter_starts=True, n_eff=1.53))
     assert np.isfinite(data.n).sum() > 100
-    result = data.to_csv(tmp_path / "film.csv", material="film", header_extra=keys,
+    result = data._to_csv(tmp_path / "film.csv", material="film", header_extra=keys,
                          known_files={"COC": "runs/COC.csv"})
     assert_rederived(result, tmp_path, files={role: EXAMPLE / f"{role}.csv"
                                               for role in ("reference", "sample")})

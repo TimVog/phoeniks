@@ -1,3 +1,4 @@
+import contextlib
 from dataclasses import dataclass, replace
 from numbers import Real
 
@@ -7,6 +8,7 @@ from .config import ExtractionConfig
 from .extraction.optimization import OptimizationConfig, optimize_refractive_index
 from .io.loader import load
 from .io.material import load_material_bytes
+from .io.session import as_input
 from .io.text import Trace
 from .preprocessing.echo_analysis import analyze_echoes
 from .preprocessing.freq_data import calculate_fft
@@ -129,11 +131,15 @@ class Solve:
         The two measurements. A bare trace is a measurement through the ambient medium only.
     config : ExtractionConfig | None
         Every setting of the computation. Default None uses ExtractionConfig().
+    notes : dict[str, str] | None
+        The person's own words for the material's result file, {"temperature": "19.15 °C"}
+        for example, written as note_temperature. phoeniks never reads them.
     """
     material: str
     reference: Measurement | Trace | tuple
     sample: Measurement | Trace | tuple
     config: ExtractionConfig | None = None
+    notes: dict[str, str] | None = None
 
     def __post_init__(self):
         for role in ("reference", "sample"):
@@ -280,14 +286,16 @@ def _run(solve: Solve, known: dict[str, Material]) -> THzData:
 
 
 def extract(*solves, thickness: float | str | None = None, material: str | None = None,
-            config: ExtractionConfig | None = None, reference=None, sample=None) -> Result:
+            config: ExtractionConfig | None = None, notes: dict[str, str] | None = None,
+            reference=None, sample=None) -> Result:
     """The refractive index and absorption of one or more materials.
 
     Short form, for a single slab: extract(reference, sample, thickness=..., material=...).
     reference and sample are traces, each (time in (s), signal), for example
-    phoeniks.io.text.read(path).trace(). thickness is the slab's in (m), or "auto" to find it with
+    phoeniks.io.text.read(path).trace(), or Measurements of them for a name, time offset or cut. thickness is the slab's in (m), or "auto" to find it with
     config.thickness.method. material names the slab's material; default the sample file's
-    material line, else its file name, else "material".
+    material line, else its file name, else "material". notes are the person's own words for the
+    result file, see Solve.
 
     General form: extract(Solve(...), Solve(...), ...). Each Solve names one material and the two
     measurements it is solved from, see Solve and Measurement. They run in the order given, and a
@@ -313,17 +321,21 @@ def extract(*solves, thickness: float | str | None = None, material: str | None 
                              "thickness= for a single slab.")
         if thickness is None:
             raise ValueError("a single slab needs thickness=, in (m), or 'auto' to find it.")
-        reference_trace, sample_trace = solves
-        name = material or _material_name(Measurement(sample_trace))
-        slab = Layer(name, None if isinstance(thickness, str) and thickness == "auto" else thickness)
+        # A trace, or a Measurement for its name, time offset or cut
+        reference_given, sample_given = (value if isinstance(value, Measurement) else Measurement(value)
+                                         for value in solves)
+        if sample_given.layers:
+            raise ValueError("the short form is a single slab, its layer comes from thickness=. "
+                             "For layers, use Solve.")
+        name = material or _material_name(sample_given)
         if isinstance(thickness, str) and thickness != "auto":
             raise ValueError(f"thickness must be a positive length in meters or 'auto', "
                              f"got {thickness!r}.")
-        solves = (Solve(name, Measurement(reference_trace),
-                        Measurement(sample_trace, layers=[slab]), config),)
-    elif thickness is not None or material is not None or config is not None:
-        raise ValueError("thickness=, material= and config= belong to the short form. With Solves, "
-                         "each Solve takes its own config.")
+        slab = Layer(name, None if isinstance(thickness, str) else thickness)
+        solves = (Solve(name, reference_given, replace(sample_given, layers=(slab,)), config, notes),)
+    elif thickness is not None or material is not None or config is not None or notes is not None:
+        raise ValueError("thickness=, material=, config= and notes= belong to the short form. With "
+                         "Solves, each Solve takes its own.")
     if not solves:
         raise ValueError("nothing to extract: give Solves, or a reference and a sample trace.")
 
@@ -345,8 +357,15 @@ def extract(*solves, thickness: float | str | None = None, material: str | None 
                    for layer in result.optimized.layer_stack.layers):
                 raise ValueError(f"{solve.material} uses a material solved in this extract(), and a "
                                  "later Solve uses it in turn. Chains of three are not supported yet.")
-            content = result.to_csv(None, material=solve.material, columns=("alpha", "k"),
-                                    full_grid=True)
+            # Its file names the inputs as a session will keep them, where it can already
+            inputs = {}
+            for role in ("reference", "sample"):
+                measurement = getattr(solve, role)
+                # Unnamed arrays: save_result says what to do, should it come to that
+                with contextlib.suppress(ValueError):
+                    inputs |= as_input(measurement.trace, measurement.name).keys(role)
+            content = result._to_csv(None, material=solve.material, columns=("alpha", "k"),
+                                    full_grid=True, header_extra=inputs, notes=solve.notes)
             name = f"{solve.material}.csv"
             files[name] = content
             known[solve.material] = load_material_bytes(content, name)

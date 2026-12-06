@@ -99,7 +99,7 @@ def test_a_found_gap_says_how_it_was_found():
     empty = Measurement(empty_trace, layers=[Layer("glass", D_WINDOW, glass), Layer("vacuum", gap, VACUUM),
                                              Layer("glass", D_WINDOW, glass)])
     result = extract(Solve("liquid", reference=empty, sample=filled, config=_config()))
-    text = result.to_csv(None, material="liquid").decode("utf-8")
+    text = result._to_csv(None, material="liquid").decode("utf-8")
     assert ("# reference_layer2_thickness_source = algorithm\n"
             "# reference_layer2_thickness_method = gap fringe in |H| of the empty cuvette against vacuum\n") in text
     assert ("# sample_layer2_thickness_source = algorithm\n"

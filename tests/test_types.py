@@ -68,7 +68,7 @@ def test_freq_range_none_when_not_ffted():
 
 def test_to_csv_roundtrip(tmp_path):
     data = _make_full()
-    p = data.to_csv(tmp_path / "out.csv", header_extra={"max_echoes": 3})
+    p = data._to_csv(tmp_path / "out.csv", header_extra={"max_echoes": 3})
     assert isinstance(p, Path)
 
     text = p.read_text(encoding="utf-8")
@@ -92,7 +92,7 @@ def test_to_csv_roundtrip(tmp_path):
 def test_to_csv_reads_back_with_the_text_reader(tmp_path):
     from phoeniks.io.text import read
     data = _make_full()
-    tf = read(data.to_csv(tmp_path / "out.csv", header_extra={"sample_file": "raw/probe_ä.csv",
+    tf = read(data._to_csv(tmp_path / "out.csv", header_extra={"sample_file": "raw/probe_ä.csv",
                                                                "sample_sha256": "03b00a424dcd3920ea5d27ba915ffcdb7173dce5d7a0cc676ef8ab168da32a4f"}))
     assert [(c.name, c.unit) for c in tf.columns] == [
         ("frequency", "THz"), ("n", None), ("alpha", "1/cm")]
@@ -105,7 +105,7 @@ def test_to_csv_without_a_config_writes_what_the_result_recorded(tmp_path):
     The result itself says how it was computed, so the file says it too."""
     data = _make_full()
     data.config = None
-    p = data.to_csv(tmp_path / "out.csv")
+    p = data._to_csv(tmp_path / "out.csv")
     assert isinstance(p, Path)
 
     text = p.read_text(encoding="utf-8")
@@ -145,7 +145,7 @@ def test_adapted_grid_spans_the_trace_resolution():
 
 def test_to_csv_writes_every_step_th_computed_frequency_as_computed(tmp_path):
     data = _make_dense()
-    path = data.to_csv(tmp_path / "out.csv")
+    path = data._to_csv(tmp_path / "out.csv")
     rows = _rows(path)
     band = np.flatnonzero((data.frequency >= 0.2e12) & (data.frequency <= 0.8e12))
     assert [float(r[0]) for r in rows] == list(data.freq_thz[band[::20]])
@@ -158,7 +158,7 @@ def test_to_csv_writes_every_step_th_computed_frequency_as_computed(tmp_path):
 
 def test_to_csv_full_grid_writes_every_computed_frequency(tmp_path):
     data = _make_dense()
-    path = data.to_csv(tmp_path / "out.csv", full_grid=True)
+    path = data._to_csv(tmp_path / "out.csv", full_grid=True)
     band = (data.frequency >= 0.2e12) & (data.frequency <= 0.8e12)
     assert len(_rows(path)) == band.sum()
     assert "# frequency_grid = full\n# frequency_grid_spacing = 0.5 GHz\n" \
@@ -167,14 +167,14 @@ def test_to_csv_full_grid_writes_every_computed_frequency(tmp_path):
 
 def test_to_csv_columns_choose_alpha_and_k_in_a_fixed_order(tmp_path):
     data = _make_dense()
-    text = data.to_csv(tmp_path / "out.csv", columns=("k", "alpha")).read_text(encoding="utf-8")
+    text = data._to_csv(tmp_path / "out.csv", columns=("k", "alpha")).read_text(encoding="utf-8")
     assert "# columns = frequency (THz), n, alpha (1/cm), k\n" in text
-    text = data.to_csv(tmp_path / "out.csv", columns=()).read_text(encoding="utf-8")
+    text = data._to_csv(tmp_path / "out.csv", columns=()).read_text(encoding="utf-8")
     assert "# columns = frequency (THz), n\n" in text
     assert "# alpha = " not in text
     assert all(len(r) == 2 for r in _rows(tmp_path / "out.csv"))
     with pytest.raises(ValueError, match="unknown column"):
-        data.to_csv(tmp_path / "out.csv", columns=("epsilon",))
+        data._to_csv(tmp_path / "out.csv", columns=("epsilon",))
 
 
 def test_an_echo_counts_inside_the_window_up_to_the_middle_of_its_roll_off():
@@ -205,6 +205,6 @@ def test_to_csv_says_which_max_frequency_the_traces_were_interpolated_with(tmp_p
     data = interpolate(cut_time(load(ref, sam)), max_frequency=12e12)
     assert data.interpolated.max_frequency == 12e12
     assert interpolate(cut_time(load(ref, sam)), resample=False).interpolated.max_frequency is None
-    text = extract(ref, sam, thickness=1.5177e-3).to_csv(tmp_path / "out.csv", material="COC"
+    text = extract(ref, sam, thickness=1.5177e-3)._to_csv(tmp_path / "out.csv", material="COC"
                                                          ).read_text(encoding="utf-8")
     assert "# max_frequency = 30.0 THz\n" in text

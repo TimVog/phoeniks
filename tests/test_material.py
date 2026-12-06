@@ -115,7 +115,7 @@ def test_a_result_file_loads_as_a_material(tmp_path):
     """The windows measured in the same run are a result file with an alpha column: a layer takes
     them the same way, without the rows outside the band."""
     data = _result([1.527, 1.529, 1.528], [0.30, 0.35, 0.45], (0.5e12, 1.0e12))
-    rows = load_material(data.to_csv(tmp_path / "quartz.csv", material="quartz")).rows()
+    rows = load_material(data._to_csv(tmp_path / "quartz.csv", material="quartz")).rows()
     assert rows.shape == (2, 3)
     np.testing.assert_allclose(rows[0], [0.5e12, 1.527, 0.30 * 100 * c / (4 * np.pi * 0.5e12)])
 
@@ -127,7 +127,7 @@ def test_a_material_without_a_value_inside_its_range_is_refused(tmp_path):
     from phoeniks.types import Layer, LayerStack
     data = _result([1.527, np.nan, 1.528], [0.30, np.nan, 0.45], (0.5e12, 1.5e12))
     with pytest.raises(ValueError, match=r"no n and k at 1\.0 THz"):
-        load_material(data.to_csv(tmp_path / "quartz.csv", material="quartz"))
+        load_material(data._to_csv(tmp_path / "quartz.csv", material="quartz"))
     stack = LayerStack(layers=[Layer("sample", thickness=1e-4),
                                Layer("quartz", thickness=1e-3, material=data)])
     with pytest.raises(ValueError, match=r"Layer 'quartz': no n and k at 1\.0 THz"):

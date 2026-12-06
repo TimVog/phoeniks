@@ -204,7 +204,7 @@ def test_the_result_file_holds_only_computed_frequencies(tmp_path, full_grid):
     cfg = _cfg()
     cfg.optimize = OptimizeConfig(n_bounds=(1.4, 1.8), k_bounds=(-0.05, 1.0), freq_step=3)
     result = phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=cfg)
-    path = result.to_csv(tmp_path / "out.csv", material="COC", full_grid=full_grid)
+    path = result._to_csv(tmp_path / "out.csv", material="COC", full_grid=full_grid)
     n = read_text(path).columns[1].values
     assert np.count_nonzero(np.isnan(n)) <= 2, "only frequencies that did not converge are NaN"
     step = int(read_text(path).header["frequency_grid_step"])
@@ -235,5 +235,5 @@ def test_the_result_file_names_the_echoes_in_the_model(tmp_path):
     from phoeniks.io.text import read as read_text
     ref, sam = _load()
     result = phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=_cfg())
-    header = read_text(result.to_csv(tmp_path / "out.csv", material="COC")).header
+    header = read_text(result._to_csv(tmp_path / "out.csv", material="COC")).header
     assert header["model_echoes"] == "2"

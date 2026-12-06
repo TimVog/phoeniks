@@ -473,7 +473,7 @@ class Material:
         How a material from the user's own file was read, the source_ keys of its translation.
     file, sha256 : str | None
         The phoeniks file the material was loaded from and the checksum of its bytes, set by
-        load_material. A result file names a known material by them, so a material without
+        load_material. data holds those bytes, which a saved result copies into raw/. A result file names a known material by them, so a material without
         them, computed or read from the user's own file, cannot stand in one.
     """
     frequency: np.ndarray
@@ -482,6 +482,7 @@ class Material:
     source: dict[str, str] = field(default_factory=dict)
     file: str | None = None
     sha256: str | None = None
+    data: bytes = field(default=b"", repr=False)
 
     def rows(self) -> np.ndarray:
         """Rows of (frequency in Hz, n, k)."""
@@ -744,12 +745,13 @@ class THzData:
             settings["freq_step"] = str(int(used.freq_step))
         return settings
 
-    def to_csv(self, path, *, material: str = "material", columns: tuple[str, ...] = ("alpha",),
+    def _to_csv(self, path, *, material: str = "material", columns: tuple[str, ...] = ("alpha",),
                full_grid: bool = False, header_extra: dict | None = None,
                known_files: dict[str, str] | None = None,
                notes: dict[str, str] | None = None) -> Path | bytes:
         """Write the result in the valid band as text, how it was computed in a key = value
-        header that follows the result file format (see phoeniks.io.result_header).
+        header that follows the result file format (see phoeniks.io.result_header). Internal:
+        phoeniks.save_result writes results, together with their inputs.
 
         material names what the columns describe, the material of the sample's layer.
         Frequency and n are always written. columns adds "alpha" (power absorption
@@ -886,7 +888,7 @@ class THzData:
             elif key.startswith(("reference_", "sample_")):
                 inputs[key.split("_", 1)[0]][key] = value
             elif key in head or key in known_keys or is_core(key):
-                raise ValueError(f"{key} is written by to_csv itself")
+                raise ValueError(f"{key} is written by _to_csv itself")
             else:
                 settings[key] = value
         # How far each input's time axis was shifted: as given to load(), else 0 s
