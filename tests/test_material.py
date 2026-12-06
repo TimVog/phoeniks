@@ -121,9 +121,9 @@ def test_a_material_without_a_value_inside_its_range_is_refused(tmp_path):
     from phoeniks.extraction.path_builder import PathBuilder, PathBuilderConfig
     from phoeniks.types import Layer, LayerStack
     data = _result([1.527, np.nan, 1.528], [0.30, np.nan, 0.45], (0.5e12, 1.5e12))
-    with pytest.raises(ValueError, match="no n and k at 1.0 THz"):
+    with pytest.raises(ValueError, match=r"no n and k at 1\.0 THz"):
         load_material(data.to_csv(tmp_path / "quartz.csv", material="quartz"))
     stack = LayerStack(layers=[Layer("sample", thickness=1e-4),
                                Layer("quartz", thickness=1e-3, material=data)])
-    with pytest.raises(ValueError, match="Layer 'quartz': no n and k at 1.0 THz"):
+    with pytest.raises(ValueError, match=r"Layer 'quartz': no n and k at 1\.0 THz"):
         PathBuilder(stack, PathBuilderConfig())
