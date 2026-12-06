@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import least_squares, minimize_scalar
 
+from .._warn import warn
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
 from ..preprocessing.windowing import echo_cutoff
 from ..types import N_AIR, Layer, LayerStack, THzData
@@ -130,7 +131,7 @@ def cuvette_gap(data: THzData, front: float, back: float, gap_range: tuple[float
     best = int(np.argmin(rms))
     if best in (0, len(grid) - 1):
         reason = f"ended at the edge of its range, {grid[best] * 1e6:.1f} um"
-        logger.warning(f"cuvette_gap found no gap: {reason}")
+        warn(logger, f"cuvette_gap found no gap: {reason}")
         return CuvetteGap(np.nan, np.nan, np.nan, float(rms[best]), sorted(trials), reason)
     refined = minimize_scalar(misfit, bounds=(grid[best - 1], grid[best + 1]), method="bounded",
                               options={"xatol": 0.1e-6})

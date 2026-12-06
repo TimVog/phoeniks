@@ -3,7 +3,9 @@ from dataclasses import replace
 
 import numpy as np
 
+from .._warn import warn
 from ..types import ThicknessResult, THzData
+from ..utils.stage_warnings import stage
 from .quasi_space import extract_thickness_quasi_space
 
 logger = logging.getLogger(__name__)
@@ -18,6 +20,7 @@ def _is_float(element) -> bool:
         return False
 
 
+@stage
 def extract_thickness(data: THzData,
                       method: str = "auto",
                       manual_thickness: float | None = None,
@@ -66,7 +69,7 @@ def extract_thickness(data: THzData,
         # is returned as nan, as by every other method, and the caller decides what follows.
         result = extract_thickness_quasi_space(data, **kwargs)
         if np.isnan(result.thickness.value):
-            logger.warning("'auto' found no thickness: quasi_space found no Fabry-Perot peak.")
+            warn(logger, "'auto' found no thickness: quasi_space found no Fabry-Perot peak.")
         return result
     else:
         raise ValueError("'method' must be 'auto', 'quasi_space', 'total_variation', or 'manual'.")

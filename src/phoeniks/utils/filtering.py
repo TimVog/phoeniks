@@ -4,6 +4,8 @@ import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.signal import butter, sosfiltfilt
 
+from .._warn import warn
+
 logger = logging.getLogger(__name__)
 
 
@@ -67,7 +69,7 @@ def _butter_coeff(
     """
     nyquist_frequency = 0.5 * sampling_frequency
     if highcut is not None and highcut > nyquist_frequency:
-        logger.warning(
+        warn(logger,
             f"{EngFormatter('Hz')(highcut)} > Nyquist-frequency ({EngFormatter('Hz')(nyquist_frequency)}), "
             "ignoring parameter."
         )

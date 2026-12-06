@@ -8,6 +8,8 @@ from scipy.constants import c
 from phoeniks.types import N_AIR
 from phoeniks.utils.signal import find_time_delay
 
+from .._warn import warn
+
 logger = logging.getLogger(__name__)
 
 def calculate_physical_constraints(time: np.ndarray,
@@ -94,7 +96,7 @@ def calculate_physical_constraints(time: np.ndarray,
     # (same logic as max_thickness, but from physical window limit)
     n_from_window = 1 + delta_time * c / max_thickness_from_window
     if n_from_window > n_min_final:
-        logger.warning(
+        warn(logger,
             f"Time window constraint (max_d={EngFormatter('m')(max_thickness_from_window)}) "
             f"tightens n_min: {n_min_final:.2f} -> {n_from_window:.2f}. "
             f"The thick end of the requested n range does not fit the recorded time window."
@@ -171,7 +173,7 @@ def index_range(echoes_n: float | None, search_range: float, n_min: float, n_max
         # n_low > n_high (both get pushed to the same rail from opposite sides).
         # The echo estimate then contradicts the user's bounds: the user's bounds hold.
         if n_low >= n_high:
-            logger.warning(
+            warn(logger,
                 f"echoes_n={echoes_n:.3f} inconsistent with n_bounds=[{n_min},{n_max}] "
                 f"(clamped n_low={n_low:.3f} >= n_high={n_high:.3f}), "
                 f"falling back to safety-rail bounds.")
@@ -263,7 +265,7 @@ def compute_search_bounds(
 
     # Clamp d_guess
     if not d_min <= d_guess <= d_max:
-        logger.warning(
+        warn(logger,
             f"d_guess={EngFormatter('m')(d_guess)} outside bounds "
             f"[{EngFormatter('m')(d_min)}, {EngFormatter('m')(d_max)}], clamping.")
         d_guess = float(np.clip(d_guess, d_min, d_max))

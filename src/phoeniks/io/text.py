@@ -44,6 +44,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .._warn import warn
 from .time_axis import ordered
 
 logger = logging.getLogger(__name__)
@@ -281,7 +282,7 @@ def _parse(text: str, name: str, raw: bytes) -> TraceFile:
             raise _best_refusal(body, failures, name)
         body, decimal_comma = converted, True
         # A thousands separator meets the same rule, "1,000" then reads as 1.0, so it is said
-        logger.warning(f"{name}: the numbers are read with their decimal commas as points")
+        warn(logger, f"{name}: the numbers are read with their decimal commas as points")
 
     # At most one reading survives: a token that is a number contains no separator, so a
     # line reads as numbers under one separator only. Tab-separated numbers are the one

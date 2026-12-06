@@ -3,13 +3,16 @@ import logging
 import numpy as np
 from matplotlib.ticker import EngFormatter
 
+from .._warn import warn
 from ..types import THzData, TimeDomainData
+from ..utils.stage_warnings import stage
 from .text import Trace
 from .time_axis import ordered
 
 logger = logging.getLogger(__name__)
 
 
+@stage
 def load(
     reference: tuple[np.ndarray, np.ndarray] | Trace,
     sample: tuple[np.ndarray, np.ndarray] | Trace,
@@ -95,7 +98,7 @@ def _check_duration(light_time: np.ndarray, name: str, max_duration: float = 2e-
     """
     total_duration = np.max(light_time) - np.min(light_time)
     if total_duration > max_duration:
-        logger.warning(
+        warn(logger,
             f"The total duration of your {name} is {EngFormatter('s')(total_duration)}, "
             f"which is untypical for THz-Time Domain Spectroscopy traces. Are you sure that you entered "
             f"the light-time (typically picosecond scale) and not spatial delay (in millimeter)?"

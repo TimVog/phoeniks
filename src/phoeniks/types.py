@@ -609,6 +609,7 @@ class THzData:
     initial: InitialResult | None = None
     optimized: OptimizedResult | None = None
     config: ExtractionConfig | None = None
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def n(self) -> np.ndarray:

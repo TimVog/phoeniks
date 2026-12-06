@@ -4,6 +4,7 @@ import numpy as np
 from matplotlib.ticker import EngFormatter
 
 from ..types import THzData, TimeDomainData
+from ..utils.stage_warnings import stage
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,7 @@ def _slice_array(
     return new_time[start_idx[0] : stop_idx[0]], new_signal[start_idx[0] : stop_idx[0]]
 
 
+@stage
 def cut_time(
     data: THzData,
     start: float | None = None,

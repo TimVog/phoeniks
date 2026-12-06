@@ -3,8 +3,10 @@ import logging
 import numpy as np
 from matplotlib.ticker import EngFormatter
 
+from .._warn import warn
 from ..config import FREQ_MIN
 from ..types import InterpolatedData, THzData
+from ..utils.stage_warnings import stage
 
 logger = logging.getLogger(__name__)
 
@@ -226,7 +228,7 @@ def _detect_frequency_band(
     # failed (e.g. extreme sample). Use SNR-only.
     if start_freq is None or (stop_freq - start_freq) < fwhm_hz:
         if snr_start is not None:
-            logger.warning("GD smoothness criterion too restrictive, "
+            warn(logger, "GD smoothness criterion too restrictive, "
                            "falling back to SNR-only bandwidth.")
             start_freq, stop_freq = snr_start, snr_stop
         else:
@@ -242,6 +244,7 @@ def _detect_frequency_band(
 
     return start_freq, stop_freq
 
+@stage
 def calculate_fft(data: THzData,
                   n: int | None = None,
                   noise_start: float | None = None,

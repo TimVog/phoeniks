@@ -8,6 +8,7 @@ from scipy.signal import correlate, find_peaks, hilbert
 
 from ..types import N_AIR, EchoAnalysisDebug, EchoAnalysisResult, THzData
 from ..utils.signal import find_time_delay, measure_pulse_width
+from ..utils.stage_warnings import stage
 
 logger = logging.getLogger(__name__)
 
@@ -633,6 +634,7 @@ def _estimate_signal_extent(time, signal, pulse_width, slope_fraction=0.001, pat
     return left_idx, right_idx, slope, slope_threshold, slope_noise_floor
 
 
+@stage
 def analyze_echoes(
     data: THzData,
     n_min: float = 1.3,

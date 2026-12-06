@@ -7,6 +7,7 @@ from scipy.interpolate import CubicSpline
 from ..io.result_header import writable
 from ..types import InterpolatedData, THzData
 from ..utils.filtering import butter_filter
+from ..utils.stage_warnings import stage
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,7 @@ logger = logging.getLogger(__name__)
 SAME_STEP = 1e-6
 
 
+@stage
 def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = True) -> THzData:
     """
     Interpolate data on general time axis with equidistant steps.

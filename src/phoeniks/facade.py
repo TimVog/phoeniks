@@ -15,6 +15,7 @@ from .thickness.extraction import extract_thickness
 from .thickness.refine import refine_thickness
 from .types import ThicknessResult, THzData
 from .utils.analytical import get_initial_refractive_index
+from .utils.stage_warnings import stage
 
 
 def _run_window(data: THzData, cfg: ExtractionConfig) -> THzData:
@@ -81,6 +82,7 @@ def _to_opt_config(cfg: ExtractionConfig) -> OptimizationConfig:
                              k_bounds=cfg.optimize.k_bounds,
                              freq_step=cfg.optimize.freq_step)
 
+@stage
 def extract(
     reference: tuple[np.ndarray, np.ndarray],
     sample: tuple[np.ndarray, np.ndarray],

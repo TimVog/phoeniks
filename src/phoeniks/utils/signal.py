@@ -4,6 +4,8 @@ import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.signal import correlate, hilbert
 
+from .._warn import warn
+
 logger = logging.getLogger(__name__)
 
 def measure_pulse_width(time: np.ndarray, signal: np.ndarray) -> float:
@@ -58,7 +60,7 @@ def measure_pulse_width(time: np.ndarray, signal: np.ndarray) -> float:
         right -= (threshold - autocorr[right_idx]) / (autocorr[right_idx - 1] - autocorr[right_idx])
     width = (right - left) * dt
     if width <= 0:
-        logger.warning(
+        warn(logger,
             "Pulse width detection failed. "
             f"Using minimum width (1 sample = {EngFormatter('s')(dt)})."
         )
@@ -140,14 +142,14 @@ def find_time_delay(time: np.ndarray,
     search_half = max(dt, measure_pulse_width(time, ref_signal))
     search = (t_xcorr >= dt_coarse - search_half) & (t_xcorr <= dt_coarse + search_half)
     if not np.any(search):
-        logger.warning("Xcorr search window empty, falling back to argmax delta_time.")
+        warn(logger, "Xcorr search window empty, falling back to argmax delta_time.")
         return dt_coarse, ref_peak_time, sam_peak_time
 
     search_start = np.argmax(search)
     search_end = search_start + np.count_nonzero(search) - 1
     idx_peak = np.argmax(np.abs(xcorr[search])) + search_start
     if idx_peak in (search_start, search_end):
-        logger.warning(
+        warn(logger,
             "The cross-correlation maximum lies on the edge of the search, one pulse width "
             f"around {EngFormatter('s')(dt_coarse)}. The delay may be wrong."
         )

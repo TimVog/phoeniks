@@ -5,11 +5,13 @@ import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.optimize import curve_fit, differential_evolution, minimize
 
+from .._warn import warn
 from ..extraction.optimization import OptimizationConfig, _optimize_nk_loop
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
 from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_delay
 from ..types import N_AIR, Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
+from ..utils.stage_warnings import stage
 from .bounds import compute_search_bounds, first_step
 from .trials import at_wall, computed, edge, failure, recorded
 
@@ -139,6 +141,7 @@ def _compute_oe_fitness(n: np.ndarray,
     fitter = OEFitter(fit_k=fit_k)
     return fitter(n, k, omega)
 
+@stage
 def oe_thickness(data: THzData,
                  d_guess: float,
                  tolerance: float = 1e-7,
@@ -300,7 +303,7 @@ def oe_thickness(data: THzData,
                                            trials=trials)
     else:
         reason = failure(result) if not computed(result) else edge(result.x[0])
-        logger.warning(f"Finding thickness with offset_exponential failed ({reason}). "
+        warn(logger, f"Finding thickness with offset_exponential failed ({reason}). "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="offset_exponential",
                                            trials=trials, reason=reason)

@@ -10,9 +10,11 @@ from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 from scipy.optimize import differential_evolution, minimize
 
+from .._warn import warn
 from ..io.result_header import writable
 from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_delay
 from ..types import N_AIR, Layer, LayerStack, OptimizedResult, THzData
+from ..utils.stage_warnings import stage
 from ..utils.validation import validate_layer_stack
 from .error_functions import duvillaret, duvillaret_grad, zhou
 from .path_builder import PathBuilder, PathBuilderConfig, _per_frequency, known_frequency_range
@@ -361,13 +363,13 @@ def _optimize_nk_loop(
         why = ", ".join(f"{count} stopped at {stop}" if stop in GN_STOPS
                         else f"{count} {stop}" if stop == NO_START
                         else f"{count} failed in {stop}" for stop, count in stops.most_common())
-        logger.warning(f"The optimizer did not converge at {unconverged} of {len(omega)} "
+        warn(logger, f"The optimizer did not converge at {unconverged} of {len(omega)} "
                        f"frequencies, which are left as NaN ({why}).")
     if n_on_bound:
-        logger.warning(f"n sits on a bound of [{config.n_bounds[0]:.2f}, {config.n_bounds[1]:.2f}] "
+        warn(logger, f"n sits on a bound of [{config.n_bounds[0]:.2f}, {config.n_bounds[1]:.2f}] "
                        f"at {n_on_bound} of {len(omega)} frequencies.")
     if k_on_bound:
-        logger.warning(f"k sits on its upper bound {config.k_bounds[1]:.2f} "
+        warn(logger, f"k sits on its upper bound {config.k_bounds[1]:.2f} "
                        f"at {k_on_bound} of {len(omega)} frequencies.")
 
     return n_optimal, k_optimal, freq_mask
@@ -404,14 +406,15 @@ def _check_delay(data: THzData, sample: LayerStack, reference: LayerStack | None
     moved = ("did the time zero move between the two measurements: a moved delay line (a time "
              "offset in load), a filter in the probe beam, a change in purging?")
     if delay < shortest - margin:
-        logger.warning(f"The sample's pulse arrives {fmt(delay)} behind the reference's, less than "
+        warn(logger, f"The sample's pulse arrives {fmt(delay)} behind the reference's, less than "
                        f"the {fmt(shortest)} the layers allow with n >= {n_low}. Is every layer in the "
                        f"beam as the stack says, a cuvette filled where the beam passes? Or {moved}")
     elif delay > longest + margin:
-        logger.warning(f"The sample's pulse arrives {fmt(delay)} behind the reference's, more than "
+        warn(logger, f"The sample's pulse arrives {fmt(delay)} behind the reference's, more than "
                        f"the {fmt(longest)} the layers allow with n <= {n_high}. Or {moved}")
 
 
+@stage
 def optimize_refractive_index(
     data: THzData,
     layer_stack: LayerStack | None = None,
@@ -514,7 +517,7 @@ def optimize_refractive_index(
             raise ValueError(f"The known materials are given from {EngFormatter('Hz')(known[0])} to "
                              f"{EngFormatter('Hz')(known[1])}, outside the band.")
         if narrowed != (low, high):
-            logger.warning(f"The known materials are given from {EngFormatter('Hz')(known[0])} to "
+            warn(logger, f"The known materials are given from {EngFormatter('Hz')(known[0])} to "
                            f"{EngFormatter('Hz')(known[1])}: the extraction runs from "
                            f"{EngFormatter('Hz')(narrowed[0])} to {EngFormatter('Hz')(narrowed[1])}.")
             band_data = replace(data, windowed=replace(data.windowed, freq_range=narrowed))

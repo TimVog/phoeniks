@@ -4,6 +4,8 @@ import logging
 
 import numpy as np
 
+from .._warn import warn
+
 logger = logging.getLogger(__name__)
 
 
@@ -49,12 +51,12 @@ def ordered(time: np.ndarray, signal: np.ndarray, name: str, position: str = "in
     repeated = steps == 0
     if np.any(repeated):
         at = int(np.argmax(repeated)) + 1 + first
-        logger.warning(f"{name} repeats {int(repeated.sum())} time values, the first at "
+        warn(logger, f"{name} repeats {int(repeated.sum())} time values, the first at "
                        f"{position} {at}. The first value of each is kept.")
         keep = np.r_[True, ~repeated]
         time, signal = time[keep], signal[keep]
     if np.any(decreasing):
-        logger.warning(f"{name} decreases throughout, as from a scan run backwards. It is read in "
+        warn(logger, f"{name} decreases throughout, as from a scan run backwards. It is read in "
                        f"reverse order.")
         time, signal = time[::-1], signal[::-1]
     return time, signal

@@ -4,13 +4,16 @@ import numpy as np
 from matplotlib.ticker import EngFormatter
 from scipy.signal import get_window
 
+from .._warn import warn
 from ..types import AppliedWindow, InterpolatedData, THzData
 from ..utils.signal import find_time_delay
+from ..utils.stage_warnings import stage
 from .echo_analysis import analyze_echoes
 
 logger = logging.getLogger(__name__)
 
 
+@stage
 def window(
     data: THzData,
     auto_detect: bool = True,
@@ -90,10 +93,10 @@ def window(
         n_points = len(time) - 1 + int(np.ceil((window_stop - time[-1]) / dt)) - start_idx
         missing = window_stop - time[-1]
         if window_end > time[-1]:
-            logger.warning(f"The window's flat part reaches {EngFormatter('s')(window_end - time[-1])} "
+            warn(logger, f"The window's flat part reaches {EngFormatter('s')(window_end - time[-1])} "
                            f"past the end of the trace and is cut there, with no roll-off.")
         else:
-            logger.warning(f"The window's roll-off reaches {EngFormatter('s')(missing)} past the "
+            warn(logger, f"The window's roll-off reaches {EngFormatter('s')(missing)} past the "
                            f"end of the trace and is cut there. Its flat part is kept.")
     else:
         n_points = np.searchsorted(time, window_stop) - start_idx

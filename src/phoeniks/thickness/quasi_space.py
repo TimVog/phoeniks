@@ -13,11 +13,13 @@ from scipy.constants import c
 from scipy.optimize import minimize
 from scipy.signal import butter, find_peaks, get_window, sosfiltfilt
 
+from .._warn import warn
 from ..extraction.optimization import OptimizationConfig, _optimize_nk_loop
 from ..extraction.path_builder import PathBuilder, PathBuilderConfig
 from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_delay
 from ..types import N_AIR, Layer, LayerStack, QuasiSpaceDebug, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
+from ..utils.stage_warnings import stage
 from .bounds import calculate_physical_constraints, first_step, frequency_step, index_range
 from .trials import FAILED_COST, at_wall, computed, edge, failure, recorded
 
@@ -73,7 +75,7 @@ def _remove_baseline(frequency: np.ndarray,
         return _polynomial()
     elif method == "bandpass":
         if min_quasi_time is None or max_quasi_time is None:
-            logger.warning("method='bandpass' needs min/max_quasi_time; falling back to polynomial.")
+            warn(logger, "method='bandpass' needs min/max_quasi_time; falling back to polynomial.")
             return _polynomial()
         df = frequency[1] - frequency[0]
         g = bandpass_edge_gain
@@ -82,7 +84,7 @@ def _remove_baseline(frequency: np.ndarray,
         nyquist = 0.5 / df
         high_cut = min(high_cut, 0.99 * nyquist)
         if not 0 < low_cut < high_cut < nyquist:
-            logger.warning(f"bandpass cutoffs out of range (low={low_cut:.3e}, high={high_cut:.3e}, "
+            warn(logger, f"bandpass cutoffs out of range (low={low_cut:.3e}, high={high_cut:.3e}, "
                            f"nyquist={nyquist:.3e} s); falling back to polynomial baseline.")
             return _polynomial()
         sos = butter(bandpass_order, [low_cut, high_cut], btype="bandpass", fs=1 / df, output="sos")
@@ -193,14 +195,14 @@ def _detect_fp_peak(quasi_time: np.ndarray,
     """
     valid_spectrum = windowed_spectrum[windowed_spectrum > 0]
     if len(valid_spectrum) == 0:
-        logger.warning("No valid spectrum data for peak detection.")
+        warn(logger, "No valid spectrum data for peak detection.")
         return None
 
     threshold = _PEAK_DETECTION_MULTIPLIER * np.median(valid_spectrum)
     peaks, _ = find_peaks(windowed_spectrum, height=threshold)
 
     if len(peaks) == 0:
-        logger.warning(f"No peaks found above detection threshold ({_PEAK_DETECTION_MULTIPLIER}x median).")
+        warn(logger, f"No peaks found above detection threshold ({_PEAK_DETECTION_MULTIPLIER}x median).")
         return None
 
     # Fundamental = strongest peak.
@@ -214,7 +216,7 @@ def _detect_fp_peak(quasi_time: np.ndarray,
     if hi > lo:
         frac = (tau0 - lo) / (hi - lo)
         if frac < boundary_margin or frac > 1 - boundary_margin:
-            logger.warning("Fundamental peak sits at the physical quasi-time gate edge: rejecting "
+            warn(logger, "Fundamental peak sits at the physical quasi-time gate edge: rejecting "
                            "(implied n_g out of bounds. Likely a thick/no-fringe sample).")
             return None
 
@@ -238,7 +240,7 @@ def _detect_fp_peak(quasi_time: np.ndarray,
     if largest_amplitude > snr_threshold * second_amplitude:
         return tau0
     else:
-        logger.warning("Insufficient SNR: a competing peak outside the fundamental's sidelobes is comparable")
+        warn(logger, "Insufficient SNR: a competing peak outside the fundamental's sidelobes is comparable")
         return None
 
 def _direct_thickness(peak_quasi_time: float,
@@ -298,6 +300,7 @@ def _direct_thickness(peak_quasi_time: float,
     return d, n_g_mean
 
 
+@stage
 def extract_thickness_quasi_space(
         data: THzData,
         poly_order: int = 4,
@@ -381,7 +384,7 @@ def extract_thickness_quasi_space(
             min_thickness=min_thickness, max_thickness=max_thickness, n_ambient=n_ambient
         )
     except ValueError as exc:
-        logger.warning(f"Physical constraints inconsistent, the sample is likely too thick for the "
+        warn(logger, f"Physical constraints inconsistent, the sample is likely too thick for the "
                        f"recorded time window ({exc}). Returning NaN thickness.")
         return replace(data, thickness=ThicknessResult(value=np.nan, method="quasi_space"))
 
@@ -410,7 +413,7 @@ def extract_thickness_quasi_space(
                             search=(float(min_quasi_time), float(max_quasi_time)),
                             peak=None if peak_quasi is None else float(peak_quasi))
     if peak_quasi is None:
-        logger.warning("Fabry-Pérot peak detection failed")
+        warn(logger, "Fabry-Pérot peak detection failed")
         return replace(data, thickness=ThicknessResult(value=np.nan, method="quasi_space",
                                                        debug=debug))
 
@@ -485,6 +488,7 @@ def _qs_fp_peak(y: np.ndarray,
     return np.max(qs_amp[search])
 
 
+@stage
 def qs_scheller(data: THzData,
                 d_guess: float,
                 n_guess: float,
@@ -659,7 +663,7 @@ def qs_scheller(data: THzData,
         reason = edge(d_final) if at_boundary else failure(result)
         if errors and not computed(result):
             reason += f", the last error: {errors[-1]}"
-        logger.warning(f"Finding thickness with qs_scheller failed ({reason}). "
+        warn(logger, f"Finding thickness with qs_scheller failed ({reason}). "
                        f"Initial guess was: {EngFormatter('m')(d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="qs_scheller", trials=trials,
                                            reason=reason)

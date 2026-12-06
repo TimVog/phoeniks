@@ -7,6 +7,8 @@ from scipy.optimize import minimize
 from phoeniks.io.result_header import writable
 from phoeniks.types import N_AIR, InitialResult, THzData
 
+from .stage_warnings import stage
+
 logger = logging.getLogger(__name__)
 
 def _calc_phase_std(x: float,
@@ -118,6 +120,7 @@ def compute_initial_nk(ω: np.ndarray,
         phase_offset = None
     return n, k, phase_offset
 
+@stage
 def get_initial_refractive_index(data: THzData,
                                  correct_phase: bool = True,
                                  correct_phase_range: tuple[float, float] | None = None,

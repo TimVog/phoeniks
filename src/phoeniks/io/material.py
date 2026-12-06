@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 from scipy.constants import c
 
+from .._warn import warn
 from ..types import Material
 from ..utils.provenance import provenance
 from ..utils.validation import valued_span
@@ -78,7 +79,7 @@ def read_material(path: str | Path, *, frequency_column: int, frequency_unit: st
     if np.any(n <= 0):
         raise ValueError(f"{table.name}: n has to be above 0")
     if np.any(absorbed < 0):
-        logger.warning(f"{table.name}: the absorption is negative in {np.count_nonzero(absorbed < 0)} "
+        warn(logger, f"{table.name}: the absorption is negative in {np.count_nonzero(absorbed < 0)} "
                        f"of {len(absorbed)} rows, down to {absorbed.min()!r}")
     frequency = value * FREQUENCY_UNITS[frequency_unit]
     per_m = ABSORPTION[absorption]

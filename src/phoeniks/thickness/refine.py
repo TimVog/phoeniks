@@ -10,8 +10,10 @@ from dataclasses import replace
 import numpy as np
 from scipy.constants import c
 
+from .._warn import warn
 from ..preprocessing.windowing import windowed_delay
 from ..types import N_AIR, ThicknessResult, THzData
+from ..utils.stage_warnings import stage
 from .offset_exponential import oe_thickness
 from .quasi_space import extract_thickness_quasi_space, qs_scheller
 from .total_variation import tv_dorney, tv_goumarre, tv_pathbuilder
@@ -128,7 +130,7 @@ def refine_single(data: THzData,
     elif not reason and abs(d / seed - 1) >= EDGE * REACH[name]:
         reason = edge(d)
     if reason:
-        logger.warning(f"{name} returned no thickness: {reason}")
+        warn(logger, f"{name} returned no thickness: {reason}")
         d = np.nan
     return ThicknessResult(value=d, method=name, trials=trials, reason=reason)
 
@@ -163,6 +165,7 @@ def median_thickness(members: dict[str, ThicknessResult],
     return ThicknessResult(value=value, method=chain + seeded, members=dict(members))
 
 
+@stage
 def refine_thickness(data: THzData,
                      seed: float | str = "quasi_space",
                      algorithms: tuple[str, ...] | list[str] = LOCAL_ALGORITHMS,
