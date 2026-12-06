@@ -322,6 +322,12 @@ class OptimizedResult:
         None for a result not computed by optimize_refractive_index.
     reference_stack : LayerStack | None
         The known layers the reference was measured through. None for the ambient medium.
+    n_bounds, k_bounds : tuple[float, float] | None
+        The bounds n and k were searched in. None for a result not computed by
+        optimize_refractive_index.
+    freq_step : int | None
+        Every freq_step-th frequency of the band was computed, the others are NaN. None for a
+        result not computed by optimize_refractive_index.
     """
     n: np.ndarray
     k: np.ndarray
@@ -331,6 +337,9 @@ class OptimizedResult:
     optimization_algorithm: str
     layer_stack: "LayerStack | None" = None
     reference_stack: "LayerStack | None" = None
+    n_bounds: tuple[float, float] | None = None
+    k_bounds: tuple[float, float] | None = None
+    freq_step: int | None = None
 
 
 @dataclass
@@ -625,17 +634,38 @@ class THzData:
                           "known_material1_k": repr(0.0),
                           "ambient": ambient}
 
+        # What the extraction ran with, as the result recorded it, so a file written from a
+        # script says it as well as one from the GUI. A result built by hand falls back on
+        # the config.
         settings = {}
-        if self.config is not None:
-            o = self.config.optimize
-            # float(), because the repr of a NumPy scalar is np.float64(...), not a number
-            low_n, high_n, low_k, high_k = (float(v) for v in (*o.n_bounds, *o.k_bounds))
-            settings |= {"error_function": o.error_function, "optimizer": o.optimizer,
-                         "n_bounds": f"{low_n!r} to {high_n!r}",
-                         "k_bounds": f"{low_k!r} to {high_k!r}"}
-        if self.optimized is not None and self.optimized.n_echoes is not None:
+        o, used = (self.config.optimize if self.config is not None else None), self.optimized
+        error_function = used.error_function if used is not None else getattr(o, "error_function", None)
+        optimizer = used.optimization_algorithm if used is not None else getattr(o, "optimizer", None)
+        bounds = [used.n_bounds if used is not None and used.n_bounds is not None
+                  else getattr(o, "n_bounds", None),
+                  used.k_bounds if used is not None and used.k_bounds is not None
+                  else getattr(o, "k_bounds", None)]
+        if error_function is not None:
+            settings["error_function"] = error_function
+        if optimizer is not None:
+            settings["optimizer"] = optimizer
+        for key, pair in zip(("n_bounds", "k_bounds"), bounds, strict=True):
+            if pair is not None:
+                # float(), because the repr of a NumPy scalar is np.float64(...), not a number
+                settings[key] = f"{float(pair[0])!r} to {float(pair[1])!r}"
+        if used is not None and used.n_echoes is not None:
             # The echoes the transfer function holds: those inside the window
-            settings["model_echoes"] = str(int(self.optimized.n_echoes))
+            settings["model_echoes"] = str(int(used.n_echoes))
+        window_applied = self.windowed.applied_window if self.windowed is not None else None
+        if window_applied is not None:
+            # The flat part on the sample. The reference's window is the same one shifted by
+            # the delay between the two pulses.
+            settings |= {"window_start": f"{float(window_applied.start)!r} s",
+                         "window_end": f"{float(window_applied.end)!r} s",
+                         "window_rolloff": f"{float(window_applied.t_rolloff)!r} s"}
+        if self.windowed is not None and self.windowed.freq_range is not None:
+            low, high = (float(f) / 1e12 for f in self.windowed.freq_range)
+            settings["band"] = f"{low!r} to {high!r} THz"
 
         inputs = {"reference": {}, "sample": {}}
         for key, value in (header_extra or {}).items():
@@ -671,7 +701,8 @@ class THzData:
 
         # With freq_step the extraction computed every freq_step-th frequency only. The rows are
         # taken from those, the adapted grid counted in them, so no row is a skipped NaN.
-        freq_step = self.config.optimize.freq_step if self.config is not None else 1
+        freq_step = (used.freq_step if used is not None and used.freq_step is not None
+                     else self.config.optimize.freq_step if self.config is not None else 1)
         adapted, _ = self.adapted_grid
         per_row = 1 if full_grid else max(1, adapted // freq_step)
         step = freq_step * per_row

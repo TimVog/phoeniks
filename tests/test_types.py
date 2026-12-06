@@ -100,7 +100,9 @@ def test_to_csv_reads_back_with_the_text_reader(tmp_path):
     assert tf.header["sample_file"] == "raw/probe_ä.csv"
 
 
-def test_to_csv_omits_config_line_when_none(tmp_path):
+def test_to_csv_without_a_config_writes_what_the_result_recorded(tmp_path):
+    """A script that calls optimize_refractive_index directly leaves the data without a config.
+    The result itself says how it was computed, so the file says it too."""
     data = _make_full()
     data.config = None
     p = data.to_csv(tmp_path / "out.csv")
@@ -108,7 +110,9 @@ def test_to_csv_omits_config_line_when_none(tmp_path):
 
     text = p.read_text(encoding="utf-8")
     assert "# engine = " in text
-    assert "# error_function" not in text
+    assert "# error_function = duvillaret\n# optimizer = TNC\n" in text
+    assert "# band = 0.5 to 1.0 THz\n" in text
+    assert "n_bounds" not in text  # a hand-built result without bounds, and no config
     assert "# sample_layer1_thickness = " in text
     assert "# columns = " in text
     assert "nan" in text

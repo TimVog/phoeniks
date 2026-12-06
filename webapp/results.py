@@ -152,9 +152,6 @@ def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("a
                 full_grid: bool = False) -> str:
     """The result as phoeniks.THzData.to_csv writes it, with what the screen knows added."""
     override = window_override(params)
-    # float(), because the repr of a NumPy scalar is np.float64(...), not a number
-    start, end = (float(t) for t in override or (data.echoes.window_start_suggestion,
-                                                  data.echoes.window_end_suggestion))
     # The library says user for a provided thickness and algorithm for one it found. Only a
     # value read from the sample file's header needs saying here.
     extra = ({"sample_layer1_thickness_source": "file"}
@@ -168,12 +165,8 @@ def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("a
                               else "user"),
         "echo_n_range": f"{params.get('echo_n_min', 1.3)!r} to {params.get('echo_n_max', 8.0)!r}",
         "max_echoes": str(params.get("max_echoes", 5)),
-        # The flat region on the sample. The reference's window is the same one shifted by
-        # the delay between the two pulses.
-        "window_start": f"{start!r} s",
-        "window_end": f"{end!r} s",
+        # The window itself is the one the data records, to_csv writes it
         "window_source": "user" if override else "algorithm",
-        "window_rolloff": f"{float(data.config.window.t_rolloff)!r} s",
     }
     if params.get("freq_min_thz") is not None:
         extra["freq_min"] = f"{params['freq_min_thz']!r} THz"

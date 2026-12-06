@@ -532,6 +532,9 @@ def optimize_refractive_index(
         optimization_algorithm=config.optimizer,
         layer_stack=layer_stack,
         reference_stack=reference_stack,
+        n_bounds=tuple(config.n_bounds),
+        k_bounds=tuple(config.k_bounds),
+        freq_step=config.freq_step,
     )
 
     return replace(band_data, optimized=data_optimized)
