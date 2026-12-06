@@ -1541,6 +1541,17 @@ def test_text_that_is_not_utf8_is_refused_rather_than_misread():
     assert "binary" in raised.value.detail
 
 
+def test_a_file_name_the_result_cannot_hold_is_refused_at_load():
+    """The name stands in the result file's header. Found only when the result is written, it
+    would cost the finished run."""
+    import base64
+    for name in (" sample.csv", "sample\u202ecsv.exe"):
+        with pytest.raises(Exception) as raised:
+            main.parse(main.ParseRequest(slot="sample", name=name,
+                                         data=base64.b64encode(b"0.0,1.0\n1.0,2.0\n").decode("ascii")))
+        assert raised.value.status_code == 422 and "Rename the file" in raised.value.detail
+
+
 @pytest.mark.parametrize("magic", [b"PK\x03\x04", b"\xd0\xcf\x11\xe0"])
 def test_a_binary_file_is_said_to_be_one_rather_than_bad_text(magic):
     """An xlsx is not text in the wrong encoding, so the message says binary and names it."""

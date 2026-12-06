@@ -27,6 +27,7 @@ import dataclasses
 
 import numpy as np
 
+from phoeniks.io.result_header import check_entry
 from phoeniks.io.text import TIME_UNITS, TraceFile, length, loads
 
 SLOTS = ("reference", "sample")
@@ -66,6 +67,11 @@ def parse(slot: str, name: str, *, data: str | None = None, text: str | None = N
     if sum(given) != 1:
         raise ValueError("give a file, pasted columns, or a time and an amplitude column")
     if data is not None:
+        # The name stands in the result file's header. Refused there, it would cost the run
+        problems = check_entry(f"{slot}_file", name)
+        if problems:
+            raise ValueError(f"{name!r} cannot stand in the result file: {problems[0]}. Rename "
+                             "the file and load it again")
         raw = base64.b64decode(data)
         text = _decode(raw, name)
     else:
