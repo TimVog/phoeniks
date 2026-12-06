@@ -20,8 +20,9 @@ Rules:
 - The decimal is a point. Numbers written with a decimal comma, as a German spreadsheet saves
   them, are read with the comma as a point, but only when no comma can be a separator: the
   data does not read as it stands, and every comma in it sits between two digits. The
-  checksum stays that of the text as it was, and decimal_comma says so. Commas that could
-  be either are refused.
+  checksum stays that of the text as it was, decimal_comma says so, and a warning is logged:
+  a thousands separator, as in "1,000", meets the same rule. Commas that could be either are
+  refused.
 - nan, in any case, is read as a missing value. A time column cannot hold one.
 - The time column runs one way. One that decreases throughout, as from a scan run backwards,
   is read in reverse order, and repeated times keep their first row, both with a warning.
@@ -36,6 +37,7 @@ Rules:
 """
 
 import hashlib
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,6 +45,8 @@ from pathlib import Path
 import numpy as np
 
 from .time_axis import ordered
+
+logger = logging.getLogger(__name__)
 
 # Seconds per unit. THz traces are recorded in fs to ns; anything else is a mistake.
 TIME_UNITS = {"fs": 1e-15, "ps": 1e-12, "ns": 1e-9, "s": 1.0}
@@ -218,6 +222,8 @@ def _parse(text: str, name: str, sha256: str) -> TraceFile:
         if not readings:
             raise _best_refusal(body, failures, name)
         body, decimal_comma = converted, True
+        # A thousands separator meets the same rule, "1,000" then reads as 1.0, so it is said
+        logger.warning(f"{name}: the numbers are read with their decimal commas as points")
 
     # At most one reading survives: a token that is a number contains no separator, so a
     # line reads as numbers under one separator only. Tab-separated numbers are the one

@@ -35,8 +35,11 @@ def test_decimal_commas_under_semicolons_are_read_as_points():
     assert tf.sha256 == hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def test_decimal_commas_under_tabs_and_a_name_row_are_read_as_points():
-    tf = loads("Zeit\tSignal\n0,5\t1,25\n1,5\t2,25\n")
+def test_decimal_commas_under_tabs_and_a_name_row_are_read_as_points(caplog):
+    """A thousands separator would meet the same rule, so the conversion is said."""
+    with caplog.at_level("WARNING", logger="phoeniks.io.text"):
+        tf = loads("Zeit\tSignal\n0,5\t1,25\n1,5\t2,25\n")
+    assert "read with their decimal commas as points" in caplog.text
     assert tf.decimal_comma and tf.separator == "tab"
     assert tf.columns[0].values.tolist() == [0.5, 1.5]
     assert tf.skipped == ("Zeit\tSignal",)
