@@ -260,3 +260,33 @@ def compute_search_bounds(
         n_high=n_high,
     )
 
+
+
+def first_step(d_guess: float, delta_time: float, f_top: float, fraction: float = 0.02) -> float:
+    """COBYLA's first step in a thickness search, in (m).
+
+    A fraction of the seed, at most a quarter of the spacing between neighboring minima of the
+    cost. A thickness change of d / (f * delta_time) turns the model phase at frequency f by
+    2 pi, and the cost minima of a thick sample lie about that far apart for f in the band.
+    Taken at the top of the band, where the spacing is smallest, a quarter of it keeps the first
+    step inside the basin of the seed. Thin samples are bounded by the fraction, thick samples
+    by the spacing. COBYLA grows its step from there while the cost keeps falling.
+
+    Parameters
+    ----------
+    d_guess : float
+        Seed thickness in (m).
+    delta_time : float
+        Group delay of the sample pulse behind the reference pulse in (s).
+    f_top : float
+        Upper edge of the band the cost is evaluated in, in (Hz).
+    fraction : float
+        First step as a fraction of d_guess where the spacing allows it. Default 0.02.
+
+    Returns
+    -------
+    float
+        The first step in (m).
+    """
+    spacing = d_guess / (f_top * delta_time)
+    return min(fraction * d_guess, spacing / 4)

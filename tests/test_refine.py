@@ -185,3 +185,14 @@ def test_the_search_bounds_use_the_group_delay(coc, monkeypatch, name, module):
     refine_module.refine_single(coc, name, coc.echoes.d)
     w = coc.windowed
     assert delays == [find_time_delay(w.time, w.ref_time_signal, w.sam_time_signal)[0]]
+
+
+@pytest.mark.parametrize("d, delta_time, f_top, expected", [
+    (50e-6, 0.09e-12, 2.5e12, 0.02 * 50e-6),         # thin foil: 2 % of the seed
+    (20e-3, 35e-12, 2.5e12, 20e-3 / (4 * 2.5e12 * 35e-12)),  # 20 mm, n about 1.53: capped, 57 um
+])
+def test_the_first_step_stays_inside_the_basin_of_the_seed(d, delta_time, f_top, expected):
+    """Thick samples have neighboring cost minima about d / (f * delta_time) apart, a 2 pi turn
+    of the phase at f. 2 % of a 20 mm seed, 400 um, landed one minimum over or on the wall."""
+    from phoeniks.thickness.bounds import first_step
+    assert first_step(d, delta_time, f_top) == pytest.approx(expected)

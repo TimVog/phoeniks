@@ -12,7 +12,7 @@ from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_de
 from ..types import N_AIR, Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from ..utils.signal import find_time_delay
-from .bounds import compute_search_bounds
+from .bounds import compute_search_bounds, first_step
 from .trials import at_wall, computed, edge, failure, recorded
 
 logger = logging.getLogger(__name__)
@@ -88,8 +88,9 @@ def tv_pathbuilder(
         Fractional search range around d_guess. COBYLA searches d_guess * (1 +- search_range).
         Default 0.20 (+-20%).
     rhobeg_frac : float
-        COBYLA's first step as a fraction of d_guess. Default 0.02. It sets only the first step:
-        COBYLA grows its step while the cost keeps falling, out to the walls of the search range.
+        COBYLA's first step as a fraction of d_guess, capped for thick samples at a quarter of
+        the spacing between neighboring cost minima (see thickness.bounds.first_step). Default
+        0.02. It sets only the first step: COBYLA grows its step while the cost keeps falling.
     freq_start : float | None
         Start frequency for TV evaluation in (Hz). Default None uses data.windowed.freq_range.
     freq_end : float | None
@@ -130,6 +131,8 @@ def tv_pathbuilder(
         n_min=n_min, n_max=n_max, n_ambient=n_ambient,
     )
     d_min, d_max, d_guess = bounds.d_min, bounds.d_max, bounds.d_guess
+    rhobeg = first_step(d_guess, delta_time, freq_end, rhobeg_frac)
+    logger.info(f"First step: {EngFormatter('m')(rhobeg)}.")
     if config is None:
         opt_config = OptimizationConfig(
             freq_step=bounds.freq_step,
@@ -186,7 +189,7 @@ def tv_pathbuilder(
     trials = []
     result = minimize(recorded(objective, trials), x0=np.array([d_guess]),
                       method="COBYLA", constraints=constraints,
-                      options={"rhobeg": rhobeg_frac * d_guess, "maxiter": 100, "tol": tolerance})
+                      options={"rhobeg": rhobeg, "maxiter": 100, "tol": tolerance})
 
     # The range is narrowed by the echo index when there is one, so its walls can lie closer
     # to the seed than the caller's search range. A search resting on one found no minimum.
