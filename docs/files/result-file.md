@@ -48,6 +48,9 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 # echo_n_range = 1.3 to 8.0
 # max_echoes = 5
 # model_echoes = 2
+# model_paths = 3
+# path_amplitude_cutoff = 0.0001
+# path_time_cutoff = 3.647089641449717e-11 s
 # window_start = -2.3261162088403795e-11 s
 # window_end = 1.2843069101725128e-11 s
 # window_source = algorithm
@@ -196,9 +199,9 @@ fewer than two rows, a value that is not a number, and \(n\) not above 0.
 ## Settings { #settings }
 
 These keys record the settings of the computation. `THzData.to_csv` writes those the data
-records itself: `error_function`, `optimizer`, `n_bounds`, `k_bounds`, `model_echoes`, the
-window, `band` and the grid. The GUI adds the settings it asked for on screen:
-`max_frequency`, `noise_from`, `echo_n_range`, `max_echoes`, `window_source` and `freq_min`.
+records itself: `error_function`, `optimizer`, `n_bounds`, `k_bounds`, `max_frequency`, the
+model's echoes and paths, the window, `band` and the grid. The GUI adds the settings it asked
+for on screen: `noise_from`, `echo_n_range`, `max_echoes`, `window_source` and `freq_min`.
 
 | Key | Meaning |
 |-----|---------|
@@ -208,6 +211,8 @@ window, `band` and the grid. The GUI adds the settings it asked for on screen:
 | `noise_from`, `noise_from_source` | Where the noise level was read from, up to the top of the spectrum. |
 | `echo_n_range`, `max_echoes` | The index range the echo search covered, and the most echoes it looked for. |
 | `model_echoes` | The highest echo order among the paths the model of the transfer function holds. For a single slab these are the detected echoes inside the window, see the [window step](../app/steps.md#window). |
+| `model_paths`, `model_reference_paths` | How many paths through the layers the model sums for the sample, and for the reference stack when there is one. A program that enumerates the paths itself can check its count against them. |
+| `path_amplitude_cutoff`, `path_time_cutoff` | What left a path out of the model: an amplitude below this fraction of the direct path's, or an arrival more than this time after it, at the window's end. |
 | `window_start`, `window_end`, `window_source`, `window_rolloff` | The time window on the sample, on its time axis after the offset, and its roll-off. The reference's window is the same one, shifted by the delay between the two pulses. |
 | `freq_min` | The lowest frequency the band may start at. |
 | `band` | The band the extraction ran in. The rows lie within it. |
