@@ -157,18 +157,13 @@ def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("a
     extra = ({"sample_layer1_thickness_source": "file"}
              if params.get("thickness_origin") == "sample file header" else {}) | header
     noise = params.get("noise_from_thz")
+    # The settings themselves are the ones the data records, to_csv writes them. The screen adds
+    # where two of them came from.
     extra |= {
-        # The library's default reads the noise from the upper half of the spectrum
-        "noise_from": f"{float(data.frequency[-1]) / 2e12 if noise is None else noise!r} THz",
         "noise_from_source": ("default" if noise is None or params.get("noise_from_default")
                               else "user"),
-        "echo_n_range": f"{params.get('echo_n_min', 1.3)!r} to {params.get('echo_n_max', 8.0)!r}",
-        "max_echoes": str(params.get("max_echoes", 5)),
-        # The window itself is the one the data records, to_csv writes it
         "window_source": "user" if override else "algorithm",
     }
-    if params.get("freq_min_thz") is not None:
-        extra["freq_min"] = f"{params['freq_min_thz']!r} THz"
     with tempfile.TemporaryDirectory() as folder:
         path = data.to_csv(Path(folder) / "results.csv", material=params.get("material")
                            or "material", columns=columns, full_grid=full_grid,

@@ -778,6 +778,9 @@ def analyze_echoes(
             d=None,
             alpha=None,
             debug=debug,
+            n_range=(float(n_min), float(n_max)),
+            max_echoes=int(max_echoes),
+            main_pulse_half_width=float(main_pulse_half_width),
         )
         return THzData(
             raw=data.raw,
@@ -994,7 +997,10 @@ def analyze_echoes(
                                      d=echo_result.get("d"),
                                      alpha=echo_result.get("alpha"),
                                      alpha_frequency=alpha_frequency,
-                                     debug=debug)
+                                     debug=debug,
+                                     n_range=(float(n_min), float(n_max)),
+                                     max_echoes=int(max_echoes),
+                                     main_pulse_half_width=float(main_pulse_half_width))
     data = THzData(raw=data.raw,
                    cut=data.cut,
                    interpolated=data.interpolated,

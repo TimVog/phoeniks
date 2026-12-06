@@ -75,14 +75,19 @@ _BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\
 # U+200C and U+200D stay allowed: Persian and Indic text and emoji need them.
 _INVISIBLE = frozenset("\u200b\u2060\ufeff")
 
-# The record keys phoeniks writes today: the settings of the computation.
+# The record keys phoeniks writes today: the settings of the computation, in the order of the
+# pipeline. A result file holds every one that applies, also at its default, so that the header
+# and the raw files re-derive the result.
 RECORD = (
-    "error_function", "optimizer", "n_bounds", "k_bounds",
-    "max_frequency", "noise_from", "noise_from_source",
-    "echo_n_range", "max_echoes", "model_echoes",
-    "model_paths", "model_reference_paths", "path_amplitude_cutoff", "path_time_cutoff",
+    "time_cut_reference", "time_cut_sample",
+    "max_frequency",
+    "echo_n_range", "max_echoes", "echo_main_pulse_half_width",
     "window_start", "window_end", "window_source", "window_rolloff",
-    "freq_min", "band",
+    "fft_length", "noise_from", "noise_from_source", "freq_min", "band",
+    "start_thickness", "start_phase_range", "start_filter_n",
+    "error_function", "optimizer", "n_bounds", "k_bounds", "freq_step",
+    "model_echoes", "model_paths", "model_reference_paths", "path_amplitude_cutoff",
+    "path_time_cutoff",
     "frequency_grid", "frequency_grid_spacing", "frequency_grid_step",
     "alpha",
 )

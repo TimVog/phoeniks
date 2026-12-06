@@ -164,10 +164,12 @@ def get_initial_refractive_index(data: THzData,
         correct_phase_range = (f_1, min(f_high, 3 * f_1))
     n, k, phase_offset = compute_initial_nk(ω, d, H, n_ambient, correct_phase, correct_phase_range)
     initial_data = InitialResult(
-    n=n,
-    k=k,
-    alpha=0.01 * 2 * ω * k / c,
-    phase_offset=phase_offset
+        n=n,
+        k=k,
+        alpha=0.01 * 2 * ω * k / c,
+        phase_offset=phase_offset,
+        thickness=float(d),
+        phase_range=tuple(float(f) for f in correct_phase_range) if correct_phase else None,
     )
     return THzData(raw=data.raw,
                    cut=data.cut,

@@ -97,6 +97,15 @@ class InterpolatedData:
     max_frequency : float | None
         The max_frequency interpolate() was called with, in (Hz): traces sampled finer were
         resampled to it. None when interpolate() did not resample.
+    fft_length : int | None
+        The length calculate_fft() transformed the traces at, zero-padded. Set on the windowed
+        data only, as the three below.
+    noise_from : float | None
+        The frequency in (Hz) the noise floor of the band detection was read from up.
+    noise_from_default : bool
+        Whether noise_from was calculate_fft()'s default, the upper half of the spectrum.
+    freq_min : float | None
+        The lowest frequency the band could start at, in (Hz). None for no such limit.
     """
     time: np.ndarray
     ref_time_signal: np.ndarray
@@ -109,6 +118,10 @@ class InterpolatedData:
     freq_range: tuple[float, float] | None = None
     applied_window: AppliedWindow | None = None
     max_frequency: float | None = None
+    fft_length: int | None = None
+    noise_from: float | None = None
+    noise_from_default: bool = False
+    freq_min: float | None = None
 
 
 @dataclass
@@ -289,6 +302,12 @@ class EchoAnalysisResult:
     debug : EchoAnalysisDebug | None
         Intermediate data for diagnostic plotting. None for thin samples where
         echoes overlap with the main pulse and no search is performed.
+    n_range : tuple[float, float] | None
+        The index range analyze_echoes() searched echoes for, n_min to n_max.
+    max_echoes : int | None
+        The most echoes it looked for.
+    main_pulse_half_width : float | None
+        The half width of the main pulse's mask, in FWHM of the reference pulse.
     """
     has_echo: bool
     n_echoes: int
@@ -301,6 +320,9 @@ class EchoAnalysisResult:
     alpha: float | None
     alpha_frequency: float | None = None
     debug: EchoAnalysisDebug | None = None
+    n_range: tuple[float, float] | None = None
+    max_echoes: int | None = None
+    main_pulse_half_width: float | None = None
 
 
 @dataclass
@@ -338,6 +360,9 @@ class OptimizedResult:
     amplitude_cutoff, time_cutoff : float | None
         What pruned the paths: a path weaker than amplitude_cutoff times the direct one, or
         arriving more than time_cutoff (s) after it, is left out. time_cutoff None for no limit.
+    start_filter_n : float | None
+        The index whose fringe period low-pass filtered the start values. None when they were
+        not filtered.
     """
     n: np.ndarray
     k: np.ndarray
@@ -354,6 +379,7 @@ class OptimizedResult:
     model_reference_paths: int | None = None
     amplitude_cutoff: float | None = None
     time_cutoff: float | None = None
+    start_filter_n: float | None = None
 
 
 @dataclass
@@ -370,11 +396,17 @@ class InitialResult:
         Absorption coefficient in (1/cm)
     phase_offset : int | None
         Number of 2pi offsets applied during phase correction if activated
+    thickness : float | None
+        The thickness in (m) the start values were computed for.
+    phase_range : tuple[float, float] | None
+        The frequencies in (Hz) the phase offset was chosen in. None without phase correction.
     """
     n: np.ndarray
     k: np.ndarray
     alpha: np.ndarray
     phase_offset: int | None = None
+    thickness: float | None = None
+    phase_range: tuple[float, float] | None = None
 
 
 @dataclass
@@ -577,6 +609,45 @@ class THzData:
         step = max(1, int((1.0 / (time[-1] - time[0])) // computed))
         return step, float(step * computed)
 
+    def _stage_settings(self, used: "OptimizedResult | None") -> dict[str, str]:
+        """What each stage of the pipeline was called with, as the data recorded it, written
+        also at its default: with these and the raw files the result can be derived again."""
+        settings: dict[str, str] = {}
+        thz = lambda f: f"{float(f) / 1e12!r} THz"  # noqa: E731
+        span = lambda low, high, unit: f"{float(low)!r} to {float(high)!r}{unit}"  # noqa: E731
+        if self.cut is not None:
+            # The span each trace kept. cut_time() with these bounds keeps exactly these points.
+            for role, short in (("reference", "ref"), ("sample", "sam")):
+                time = getattr(self.cut, f"{short}_time")
+                settings[f"time_cut_{role}"] = span(np.min(time), np.max(time), " s")
+        if self.interpolated is not None:
+            maximum = self.interpolated.max_frequency
+            settings["max_frequency"] = "none" if maximum is None else thz(maximum)
+        echoes = self.echoes
+        if echoes is None:
+            settings |= {"echo_n_range": "none", "max_echoes": "none",
+                         "echo_main_pulse_half_width": "none"}
+        elif echoes.n_range is not None:
+            settings |= {"echo_n_range": span(*echoes.n_range, ""),
+                         "max_echoes": str(int(echoes.max_echoes)),
+                         "echo_main_pulse_half_width": repr(float(echoes.main_pulse_half_width))}
+        windowed = self.windowed
+        if windowed is not None and windowed.fft_length is not None:
+            settings |= {"fft_length": str(int(windowed.fft_length)),
+                         "noise_from": thz(windowed.noise_from),
+                         "noise_from_source": "default" if windowed.noise_from_default else "user",
+                         "freq_min": "none" if windowed.freq_min is None else thz(windowed.freq_min)}
+        initial = self.initial
+        if initial is not None and initial.thickness is not None:
+            settings["start_thickness"] = f"{float(initial.thickness) * 1e3!r} mm"
+            settings["start_phase_range"] = ("none" if initial.phase_range is None
+                                             else span(*(f / 1e12 for f in initial.phase_range), " THz"))
+        if used is not None and used.n_bounds is not None:
+            settings["start_filter_n"] = ("none" if used.start_filter_n is None
+                                          else repr(float(used.start_filter_n)))
+            settings["freq_step"] = str(int(used.freq_step))
+        return settings
+
     def to_csv(self, path, *, material: str = "material", columns: tuple[str, ...] = ("alpha",),
                full_grid: bool = False, header_extra: dict | None = None,
                known_files: dict[str, tuple[str, str]] | None = None,
@@ -696,8 +767,7 @@ class THzData:
         if self.windowed is not None and self.windowed.freq_range is not None:
             low, high = (float(f) / 1e12 for f in self.windowed.freq_range)
             settings["band"] = f"{low!r} to {high!r} THz"
-        if self.interpolated is not None and self.interpolated.max_frequency is not None:
-            settings["max_frequency"] = f"{float(self.interpolated.max_frequency) / 1e12!r} THz"
+        settings |= self._stage_settings(used)
 
         inputs = {"reference": {}, "sample": {}}
         for key, value in (header_extra or {}).items():
