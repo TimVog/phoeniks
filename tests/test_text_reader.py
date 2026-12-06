@@ -1,5 +1,6 @@
 """Tests for the strict text reader, phoeniks.io.text."""
 
+import hashlib
 from pathlib import Path
 
 import numpy as np
@@ -24,19 +25,33 @@ def test_spaces_after_comma_are_fine():
     assert tf.separator == "comma"
 
 
-def test_comma_decimal_under_semicolon_is_refused_by_name():
-    with pytest.raises(ValueError, match="decimal comma"):
-        loads("-12,0;0,998\n-11,5;0,997\n")
+def test_decimal_commas_under_semicolons_are_read_as_points():
+    text = "# columns = time (ps), amplitude\n-12,0;0,998\n-11,5;0,997e-3\n"
+    tf = loads(text)
+    assert tf.decimal_comma and tf.separator == "semicolon"
+    assert tf.columns[1].values.tolist() == [0.998, 0.997e-3]
+    assert [c.name for c in tf.columns] == ["time", "amplitude"]
+    # The checksum is that of the text as it was, so a saved copy matches it
+    assert tf.sha256 == hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def test_decimal_comma_under_whitespace_is_refused_by_name():
-    with pytest.raises(ValueError, match="decimal comma"):
-        loads("0,5\t1,25\n1,5\t2,25\n")
+def test_decimal_commas_under_tabs_and_a_name_row_are_read_as_points():
+    tf = loads("Zeit\tSignal\n0,5\t1,25\n1,5\t2,25\n")
+    assert tf.decimal_comma and tf.separator == "tab"
+    assert tf.columns[0].values.tolist() == [0.5, 1.5]
+    assert tf.skipped == ("Zeit\tSignal",)
+
+
+def test_commas_that_could_be_separators_are_refused():
+    """"1,5,2" is three numbers or one and a half and two: refused, not guessed."""
+    for text in ("1,5,2\n3,4\n", "time, amplitude\n0,5\t1,25\n1,5\t2,25\n"):
+        with pytest.raises(ValueError, match="decimal commas"):
+            loads(text)
 
 
 def test_plain_comma_data_is_not_mistaken_for_decimal_comma():
     tf = loads("0.0,1.0,1.0\n1.0,2.0,2.0\n")
-    assert tf.separator == "comma" and len(tf.columns) == 3
+    assert tf.separator == "comma" and len(tf.columns) == 3 and not tf.decimal_comma
 
 
 def test_ragged_row_is_refused_with_its_line():

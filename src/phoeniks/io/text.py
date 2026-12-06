@@ -2,8 +2,8 @@
 
 The reader behind every way into phoeniks that starts from a file, the GUI included, so a
 script reads a file exactly as the screen did. It is strict on purpose: anything it cannot
-read unambiguously is refused with the line that caused it, and being lenient (a decimal
-comma, a unit suggested from the numbers) is the job of whatever sits in front of it.
+read unambiguously is refused with the line that caused it, and being lenient (a unit
+suggested from the numbers) is the job of whatever sits in front of it.
 
 A file is optional "#" header lines, optional non-numeric lines such as a column-name row,
 then a block of numbers:
@@ -17,7 +17,11 @@ then a block of numbers:
 Rules:
 
 - Files are UTF-8. A byte-order mark at the start is ignored.
-- The decimal is a point. A decimal comma is refused by name.
+- The decimal is a point. Numbers written with a decimal comma, as a German spreadsheet saves
+  them, are read with the comma as a point, but only when no comma can be a separator: the
+  data does not read as it stands, and every comma in it sits between two digits. The
+  checksum stays that of the text as it was, and decimal_comma says so. Commas that could
+  be either are refused.
 - nan, in any case, is read as a missing value. A time column cannot hold one.
 - The time column runs one way. One that decreases throughout, as from a scan run backwards,
   is read in reverse order, and repeated times keep their first row, both with a warning.
@@ -55,6 +59,8 @@ _SEPARATORS = {",": "comma", ";": "semicolon", "\t": "tab", None: "whitespace"}
 # stays refused: it could as well be a missing column.
 _NUMBER = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?|(?i:nan)")
 _DECIMAL_COMMA = re.compile(r"[+-]?[0-9]+,[0-9]+([eE][+-]?[0-9]+)?")
+# A comma between two digits, the only place a decimal comma can be.
+_COMMA_BETWEEN_DIGITS = re.compile(r"(?<=[0-9]),(?=[0-9])")
 _KEY_VALUE = re.compile(r"#\s*([A-Za-z_][\w-]*)\s*=\s*(.*?)\s*$")
 # A name, then a unit in matching round or square brackets: "time (ps)", "z [mm]".
 _NAME_UNIT = re.compile(r"(?P<name>.*?)\s*(?:\(\s*(?P<round>[^()\[\]]*?)\s*\)"
@@ -89,6 +95,8 @@ class TraceFile:
     columns : tuple of Column
     sha256 : str
         Checksum of the file's bytes (read) or of the UTF-8 text (loads).
+    decimal_comma : bool
+        True when the numbers were written with a decimal comma and read with a point.
     """
     name: str
     header: dict[str, str]
@@ -97,6 +105,7 @@ class TraceFile:
     separator: str
     columns: tuple[Column, ...]
     sha256: str
+    decimal_comma: bool = False
 
     def column(self, key: int | str) -> Column:
         """A column by 0-based position or by declared name."""
@@ -196,17 +205,19 @@ def _parse(text: str, name: str, sha256: str) -> TraceFile:
     if not body:
         raise ValueError(f"{name}: no data lines")
 
-    readings, failures = {}, []
-    for sep in _SEPARATORS:
-        try:
-            block = _read_block(body, sep, name)
-        except ValueError as exc:
-            failures.append(exc)
-            continue
-        if block is not None:
-            readings[sep] = block
+    readings, failures = _readings(body, name)
+    decimal_comma = False
     if not readings:
-        raise _best_refusal(body, failures, name)
+        converted = _with_points(body)
+        if converted is not None:
+            readings, _ = _readings(converted, name)
+            # A converted line has to end up in the data. "1.0,2.0" turned into "1.0.2.0"
+            # would otherwise be skipped like a column-name row, and its numbers lost.
+            if readings and any("," in line for _, line in body[:next(iter(readings.values()))[0]]):
+                readings = {}
+        if not readings:
+            raise _best_refusal(body, failures, name)
+        body, decimal_comma = converted, True
 
     # At most one reading survives: a token that is a number contains no separator, so a
     # line reads as numbers under one separator only. Tab-separated numbers are the one
@@ -217,7 +228,36 @@ def _parse(text: str, name: str, sha256: str) -> TraceFile:
     skipped = tuple(text_ for _, text_ in body[:start])
     names = _column_names(header, skipped, sep, values.shape[1], name)
     columns = tuple(Column(i, n, u, values[:, i].copy()) for i, (n, u) in enumerate(names))
-    return TraceFile(name, header, tuple(comments), skipped, _SEPARATORS[sep], columns, sha256)
+    return TraceFile(name, header, tuple(comments), skipped, _SEPARATORS[sep], columns, sha256,
+                     decimal_comma)
+
+
+def _readings(body: list[tuple[int, str]], name: str) -> tuple[dict, list[ValueError]]:
+    """The data block under each separator that reads it, and why the others failed."""
+    readings, failures = {}, []
+    for sep in _SEPARATORS:
+        try:
+            block = _read_block(body, sep, name)
+        except ValueError as exc:
+            failures.append(exc)
+            continue
+        if block is not None:
+            readings[sep] = block
+    return readings, failures
+
+
+def _with_points(body: list[tuple[int, str]]) -> list[tuple[int, str]] | None:
+    """The lines with their decimal commas as points, or None where a comma could separate.
+
+    Only lines outside the header reach here, so "# columns = time (ps), amplitude" keeps
+    its comma. A single comma that is not between two digits, in a column-name row as
+    well, means the commas are separators after all, and nothing is converted.
+    """
+    commas = sum(line.count(",") for _, line in body)
+    between_digits = sum(len(_COMMA_BETWEEN_DIGITS.findall(line)) for _, line in body)
+    if commas == 0 or commas != between_digits:
+        return None
+    return [(number, _COMMA_BETWEEN_DIGITS.sub(".", line)) for number, line in body]
 
 
 def _split(line: str, sep: str | None) -> list[str]:
@@ -265,8 +305,9 @@ def _best_refusal(body, failures, name) -> ValueError:
         for sep in (";", "\t", None):
             comma = next((t for t in _split(line, sep) if _DECIMAL_COMMA.fullmatch(t)), None)
             if comma is not None:
-                return ValueError(f"{name}: the numbers use a decimal comma (e.g. {comma!r}). "
-                                  f"Only a decimal point is read")
+                return ValueError(f"{name}: the commas could be decimal commas (e.g. {comma!r}) "
+                                  f"or separators, and neither reading fits every line. Use one "
+                                  f"decimal sign and one separator throughout")
     # A separator that found the start of the data failed inside it, at a line worth naming.
     if failures:
         return failures[0]

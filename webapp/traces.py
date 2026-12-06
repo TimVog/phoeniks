@@ -7,9 +7,8 @@ strict reader, phoeniks.io.text. A script reading the same file gets the same nu
 What this module adds on top of the reader is only what a screen needs and a library must not
 do on its own:
 
-- Decimal commas from a German spreadsheet. The reader refuses them by name. Here they are
-  converted, but only where no comma can be a separator: the strict reading has to fail first,
-  and every comma in the numbers has to sit between two digits. The preview says so.
+- Saying that decimal commas were read as points. The reader converts them, only where no
+  comma can be a separator, and the preview says so.
 - One column at a time. Pasted time and amplitude columns are put side by side before they
   reach the reader, so a single pasted column needs no rule of its own.
 
@@ -25,15 +24,10 @@ from __future__ import annotations
 
 import base64
 import dataclasses
-import hashlib
-import re
 
 import numpy as np
 
 from phoeniks.io.text import TIME_UNITS, TraceFile, length, loads
-
-# A comma between two digits, the only place a decimal comma can be.
-_DECIMAL_COMMA = re.compile(r"(?<=\d),(?=\d)")
 
 SLOTS = ("reference", "sample")
 
@@ -53,7 +47,6 @@ class Loaded:
     file: TraceFile
     raw: bytes
     pasted: bool
-    converted: bool
 
 
 # The file in each slot. Loading another file into a slot replaces the one before it.
@@ -82,17 +75,9 @@ def parse(slot: str, name: str, *, data: str | None = None, text: str | None = N
 
     # Decoding and re-encoding valid UTF-8 is the identity, so loads() gives the checksum of
     # the file's own bytes, the same one phoeniks.io.text.read() would report.
-    converted = False
-    try:
-        tf = loads(text, name)
-    except ValueError as strict:
-        tf = _with_decimal_commas(text, name)
-        if tf is None:
-            raise strict from None
-        converted = True
-
-    _SLOTS[slot] = Loaded(tf, raw, pasted=data is None, converted=converted)
-    return preview(tf, converted) | {"material": _material_of(_SLOTS[slot])}
+    tf = loads(text, name)
+    _SLOTS[slot] = Loaded(tf, raw, pasted=data is None)
+    return preview(tf) | {"material": _material_of(_SLOTS[slot])}
 
 
 def trace(spec: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -160,7 +145,7 @@ def _loaded(spec: dict) -> Loaded:
     return loaded
 
 
-def preview(tf: TraceFile, converted: bool = False) -> dict:
+def preview(tf: TraceFile) -> dict:
     """What the Load step shows for one file, and what it suggests for the roles."""
     time_col, signal_col = _suggest_roles(tf)
     declared = tf.columns[time_col].unit
@@ -169,7 +154,7 @@ def preview(tf: TraceFile, converted: bool = False) -> dict:
         "name": tf.name,
         "sha256": tf.sha256,
         "separator": tf.separator,
-        "converted": converted,
+        "converted": tf.decimal_comma,
         "header": tf.header,
         "skipped": list(tf.skipped),
         "rows": len(tf.columns[time_col].values),
@@ -253,29 +238,6 @@ def _side_by_side(time_text: str, signal_text: str) -> str:
         raise ValueError(f"the time column has {len(times)} rows and the amplitude column "
                          f"{len(signals)}, they have to match")
     return "\n".join(f"{a}\t{b}" for a, b in zip(times, signals, strict=True))
-
-
-def _with_decimal_commas(text: str, name: str) -> TraceFile | None:
-    """The file read with its decimal commas as points, or None if that is not what it has.
-
-    Only the data lines change. The header keeps its commas, since "# columns = time (ps),
-    amplitude" separates names with one. A comma that is not between two digits means the
-    commas are separators after all, and nothing is converted.
-    """
-    lines = text.removeprefix("\ufeff").splitlines()
-    data = [line for line in lines if line.strip() and not line.lstrip().startswith("#")]
-    commas = sum(line.count(",") for line in data)
-    between_digits = sum(len(_DECIMAL_COMMA.findall(line)) for line in data)
-    if commas == 0 or commas != between_digits:
-        return None
-    fixed = "\n".join(line if not line.strip() or line.lstrip().startswith("#")
-                      else _DECIMAL_COMMA.sub(".", line) for line in lines)
-    try:
-        tf = loads(fixed, name)
-    except ValueError:
-        return None
-    # The checksum stays that of what was read, not of the converted text
-    return dataclasses.replace(tf, sha256=hashlib.sha256(text.encode("utf-8")).hexdigest())
 
 
 def _thickness_mm(stated: str | None) -> float | None:
