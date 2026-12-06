@@ -38,25 +38,33 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 # known_material1_n = 1.00027
 # known_material1_k = 0.0
 # ambient = air
-# error_function = duvillaret
-# optimizer = gauss-newton
-# n_bounds = 1.4 to 1.7
-# k_bounds = -0.1 to inf
+# time_cut_reference = -7.48945303298659e-11 to 7.493890430478858e-11 s
+# time_cut_sample = -7.48945303298659e-11 to 7.493890430478858e-11 s
 # max_frequency = 30.0 THz
-# noise_from = 7.499994929423069 THz
-# noise_from_source = default
 # echo_n_range = 1.3 to 8.0
 # max_echoes = 5
-# model_echoes = 2
-# model_paths = 3
-# path_amplitude_cutoff = 0.0001
-# path_time_cutoff = 3.647089641449717e-11 s
+# echo_main_pulse_half_width = 2.0
 # window_start = -2.3261162088403795e-11 s
 # window_end = 1.2843069101725128e-11 s
 # window_source = algorithm
 # window_rolloff = 5e-12 s
+# fft_length = 65536
+# noise_from = 7.499994929423069 THz
+# noise_from_source = default
 # freq_min = 0.2 THz
-# band = 0.2 to 4.264523484039631 THz
+# band = 200000000000.0 to 4264523484039.631 Hz
+# start_thickness = 1.5177 mm
+# start_phase_range = 0.42645234840396307 to 1.2793570452118892 THz
+# start_filter_n = none
+# error_function = duvillaret
+# optimizer = gauss-newton
+# n_bounds = 1.4 to 1.7
+# k_bounds = -0.1 to inf
+# freq_step = 1
+# model_echoes = 2
+# model_paths = 3
+# path_amplitude_cutoff = 0.0001
+# path_time_cutoff = 3.647089641449717e-11 s
 # frequency_grid = adapted
 # frequency_grid_spacing = 6.408687073481627 GHz
 # frequency_grid_step = 14
@@ -75,7 +83,10 @@ This is the COC example as the GUI saves it, with only its first two rows of num
   at either end, and at most 1000 characters. phoeniks refuses to write anything else.
 - A value with a unit is a number, one space and the unit: `1.5177 mm`, `5e-12 s`.
 - Numbers are written as Python writes them, with a decimal point on every computer whatever
-  its language settings, and with every digit, so that they read back to the same value.
+  its language settings, and with every digit, so that they read back to the same value: the
+  number times its unit's factor gives the computed value to the last bit. Where no number in
+  the usual unit does, the value stands in the SI unit, as in
+  `band = 200000000000.0 to 4264523484039.631 Hz`.
 - A range is written as `low to high`.
 - A list holds items of one kind written by phoeniks, separated by a comma and a space, as in
   `dependencies`. Text a person typed, such as a material name, never stands in a list.
@@ -119,6 +130,10 @@ by the spectrum of the reference measurement. The keys of each input start with 
 | `<role>_time_column`, `<role>_amplitude_column` | Which columns of the input hold the time and the amplitude, counted from 1 as a spreadsheet counts them. The columns' names can be read in the input itself. |
 | `<role>_time_unit`, `<role>_time_unit_source` | The unit of the time column, and whether the input's header stated it (`file`) or it was chosen in the GUI (`user`). |
 | `<role>_time_offset`, `<role>_time_offset_source` | The time added to the input's time values, with a unit, and where that came from: `default` for 0 s, `user` when a moved delay line was entered, `file` when the input's header stated it. A delay line passed twice by a retroreflector shifts the time by twice its travel over \(c\). Always written, so a file also says that nothing was moved. |
+
+From Python, `phoeniks.io.text.input_keys` gives these keys for an input read with
+`phoeniks.io.text.read`, to pass to `THzData.to_csv` in `header_extra`. Without them a file
+cannot say how its inputs were read.
 
 When two inputs share a file name, the session keeps them as `raw/reference_<name>` and
 `raw/sample_<name>`, and the header names them there.
@@ -198,24 +213,29 @@ fewer than two rows, a value that is not a number, and \(n\) not above 0.
 
 ## Settings { #settings }
 
-These keys record the settings of the computation. `THzData.to_csv` writes those the data
-records itself: `error_function`, `optimizer`, `n_bounds`, `k_bounds`, `max_frequency`, the
-model's echoes and paths, the window, `band` and the grid. The GUI adds the settings it asked
-for on screen: `noise_from`, `echo_n_range`, `max_echoes`, `window_source` and `freq_min`.
+These keys record every setting of the computation, also those left at their default, in the
+order the pipeline applies them. With them and the raw files the result can be derived again
+to the last bit: phoeniks's tests do so for files from the GUI and from Python.
+`THzData.to_csv` writes all of them from what the data records. The GUI adds only where
+`noise_from` and the window came from.
 
 | Key | Meaning |
 |-----|---------|
+| `time_cut_reference`, `time_cut_sample` | The span of each trace that was kept. `cut_time` with these bounds keeps exactly these points. |
+| `max_frequency` | The highest frequency preprocessing kept: traces sampled finer were resampled to it. `none` when they kept their step. |
+| `echo_n_range`, `max_echoes`, `echo_main_pulse_half_width` | The index range the echo search covered, the most echoes it looked for, and the half width of the main pulse's mask in FWHM of the reference pulse. `none` without an echo search. |
+| `window_start`, `window_end`, `window_source`, `window_rolloff` | The time window on the sample, on its time axis after the offset, and its roll-off. The reference's window is the same one, shifted by the delay between the two pulses. |
+| `fft_length` | How many points the windowed traces were transformed at, zero-padded. |
+| `noise_from`, `noise_from_source` | Where the noise level was read from, up to the top of the spectrum. |
+| `freq_min` | The lowest frequency the band may start at, `none` for no such limit. |
+| `band` | The band the extraction ran in. The rows lie within it. |
+| `start_thickness`, `start_phase_range`, `start_filter_n` | The start values of the solver: the thickness they were computed for, the frequencies their phase offset was chosen in (`none` without), and the index whose fringe period filtered them (`none` when unfiltered). |
 | `error_function`, `optimizer` | How the [extraction](../app/steps.md#extract) compared model and measurement, and how it searched. |
 | `n_bounds`, `k_bounds` | The range the solver searched for \(n\) and \(k\). |
-| `max_frequency` | The highest frequency preprocessing kept. |
-| `noise_from`, `noise_from_source` | Where the noise level was read from, up to the top of the spectrum. |
-| `echo_n_range`, `max_echoes` | The index range the echo search covered, and the most echoes it looked for. |
+| `freq_step` | The solver computed every `freq_step`-th frequency of the band. |
 | `model_echoes` | The highest echo order among the paths the model of the transfer function holds. For a single slab these are the detected echoes inside the window, see the [window step](../app/steps.md#window). |
 | `model_paths`, `model_reference_paths` | How many paths through the layers the model sums for the sample, and for the reference stack when there is one. A program that enumerates the paths itself can check its count against them. |
 | `path_amplitude_cutoff`, `path_time_cutoff` | What left a path out of the model: an amplitude below this fraction of the direct path's, or an arrival more than this time after it, at the window's end. |
-| `window_start`, `window_end`, `window_source`, `window_rolloff` | The time window on the sample, on its time axis after the offset, and its roll-off. The reference's window is the same one, shifted by the delay between the two pulses. |
-| `freq_min` | The lowest frequency the band may start at. |
-| `band` | The band the extraction ran in. The rows lie within it. |
 | `frequency_grid`, `frequency_grid_spacing`, `frequency_grid_step` | `adapted` writes every step-th computed frequency, spaced within the trace's resolution, `full` writes every one. |
 | `alpha` | How the absorption coefficient follows from \(k\). |
 
