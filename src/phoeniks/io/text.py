@@ -176,7 +176,7 @@ def input_keys(role: str, trace_file: TraceFile, time: int | str = 0, signal: in
     """What a result file says about one input, for THzData.to_csv(header_extra=...).
 
     role is "reference" or "sample", time, signal and time_unit as for TraceFile.trace(). file is
-    where the input is kept, from the session's root, by default its own name. Without these keys
+    where the input is kept, from the session folder, by default its own name. Without these keys
     a header cannot say how the input was read, and the result cannot be derived again from it.
     """
     t_col, s_col = trace_file.column(time), trace_file.column(signal)

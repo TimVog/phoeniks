@@ -426,11 +426,11 @@ def _check_known(keys: dict[str, str], problems: list[str]) -> dict[int, str]:
 
 
 def _path(key: str, value: str) -> list[str]:
-    """A path inside the session, from its root, written with forward slashes."""
+    """A path inside the session, from the session folder, written with forward slashes."""
     if not value:
         return [f"{key} is empty"]
     if value.startswith("/") or "\\" in value or ".." in value.split("/"):
-        return [f"{key} is {value!r}, a path from the session's root with forward slashes"]
+        return [f"{key} is {value!r}, a path from the session folder with forward slashes"]
     return []
 
 

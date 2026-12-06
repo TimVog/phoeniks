@@ -31,16 +31,16 @@ def _span(value: str) -> tuple[float, float]:
     return float(low) * scale, float(high.split(" ")[0]) * scale
 
 
-def replay(result: Path, session: Path, files: dict[str, Path] | None = None) -> THzData:
+def replay(result: Path, session_folder: Path, files: dict[str, Path] | None = None) -> THzData:
     """The result of the file at result, computed again.
 
-    session is the folder the header's paths start from. files maps a role to its input where the
+    session_folder is where the header's paths start, see the result file doc. files maps a role to its input where the
     input is kept elsewhere."""
     h = read(result).header
     files = files or {}
 
     def trace(role):
-        table = read(files.get(role, session / h[f"{role}_file"]))
+        table = read(files.get(role, session_folder / h[f"{role}_file"]))
         assert table.sha256 == h[f"{role}_sha256"], f"{role}: not the file the header names"
         return table.trace(int(h[f"{role}_time_column"]) - 1,
                            int(h[f"{role}_amplitude_column"]) - 1, h[f"{role}_time_unit"])
@@ -50,7 +50,7 @@ def replay(result: Path, session: Path, files: dict[str, Path] | None = None) ->
     while f"known_material{number}" in h:
         name = h[f"known_material{number}"]
         if f"known_material{number}_file" in h:
-            path = session / h[f"known_material{number}_file"]
+            path = session_folder / h[f"known_material{number}_file"]
             assert hashlib.sha256(path.read_bytes()).hexdigest() == h[f"known_material{number}_sha256"]
             known[name] = load_material(path)
         else:
@@ -108,9 +108,9 @@ def replay(result: Path, session: Path, files: dict[str, Path] | None = None) ->
                                      max_echoes=int(h["model_echoes"]))
 
 
-def assert_rederived(result: Path, session: Path, files: dict[str, Path] | None = None) -> THzData:
+def assert_rederived(result: Path, session_folder: Path, files: dict[str, Path] | None = None) -> THzData:
     """Replay the file and check every number of it, bit for bit, and the model it names."""
-    data = replay(result, session, files)
+    data = replay(result, session_folder, files)
     table: TraceFile = read(result)
     h = table.header
     used = data.optimized

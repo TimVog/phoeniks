@@ -238,7 +238,7 @@ def test_the_ambient_index_comes_from_the_stack_and_its_name_has_to_match(tmp_pa
     (("# ambient = air\n", "# ambient = water\n"), "not a known material"),
     (("# sample_layer1_material = COC\n", "# sample_layer1_material = PEEK\n"),
      "neither the file's material nor a known material"),
-    (("raw/sample.csv", "/raw/sample.csv"), "from the session's root"),
+    (("raw/sample.csv", "/raw/sample.csv"), "from the session folder"),
     (("raw/sample.csv", "..\\raw\\sample.csv"), "forward slashes"),
     (("# sample_time_column = 1\n", "# sample_time_column = 0\n"), "counted from 1"),
     (("# sample_time_unit = ps\n", "# sample_time_unit = minutes\n"), "not one of"),

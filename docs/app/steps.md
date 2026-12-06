@@ -463,6 +463,7 @@ The zip holds:
   <name>/runs/run-001/     <material>.csv and log.txt
 ```
 
+Unpacked, the zip is the session folder `<name>/`, where every path in a result header starts.
 `raw/` keeps both files byte for byte. The result file is named after the material from
 step 1, `<material>.csv`. Its header carries every
 setting, including the thickness, how it was found, and where in `raw/` the two input files

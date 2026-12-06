@@ -3,8 +3,13 @@
 A result file holds the refractive index \(n\) and the absorption coefficient \(\alpha\), or the
 extinction coefficient \(k\), of one material, frequency by frequency. Above the numbers, a
 header records how they were computed: from which files, through which layers, with which
-settings. The [save step](../app/steps.md#save) writes it into the session's zip, and
+settings. The [save step](../app/steps.md#save) writes it into the session zip, and
 `THzData.to_csv` writes it from Python.
+
+A **session** is a folder: the inputs as they arrived, in `raw/`, and the results computed from
+them, in `runs/`. Every path in a header starts at this folder, the **session folder**. The GUI
+saves it packed as one zip file, the **session zip**. Unpacked, or built by a script, it is a
+plain folder.
 
 This is the COC example as the GUI saves it, with only its first two rows of numbers, and with
 `engine` and `created` as a release writes them:
@@ -132,7 +137,7 @@ by the spectrum of the reference measurement. The keys of each input start with 
 
 | Key | Meaning |
 |-----|---------|
-| `<role>_file` | Where the session keeps the input, as a path from the session's root folder with forward slashes, such as `raw/reference.csv`. |
+| `<role>_file` | Where the session keeps the input, as a path from the session folder with forward slashes, such as `raw/reference.csv`. |
 | `<role>_sha256` | The sha256 checksum of the input's bytes as they arrived. It identifies the file: a single changed byte changes it. |
 | `<role>_time_column`, `<role>_amplitude_column` | Which columns of the input hold the time and the amplitude, counted from 1 as a spreadsheet counts them. The columns' names can be read in the input itself. |
 | `<role>_time_unit`, `<role>_time_unit_source` | The unit of the time column, and whether the input's header stated it (`file`) or it was chosen in the GUI (`user`). |
@@ -164,7 +169,7 @@ in its beam, as the usual reference measurement through air.
 | `<role>_layer<K>_thickness` | Its thickness, with a unit. |
 | `<role>_layer<K>_thickness_source` | `user` when typed, `file` when read from that input's header, `algorithm` when phoeniks found it. |
 | `<role>_layer<K>_thickness_method` | Only for a thickness phoeniks found: the algorithm, or how several were combined, such as "median of oe, tv_dorney, tv_goumarre, seeded by quasi_space". |
-| `<role>_layer<K>_thickness_file`, `<role>_layer<K>_thickness_sha256` | Only for a thickness phoeniks found in another measurement, such as a cell's gap from the empty cell against air: the result file of that measurement, whose header says how, with its path from the session's root and its checksum. |
+| `<role>_layer<K>_thickness_file`, `<role>_layer<K>_thickness_sha256` | Only for a thickness phoeniks found in another measurement, such as a cell's gap from the empty cell against air: the result file of that measurement, whose header says how, with its path from the session folder and its checksum. |
 
 Both measurements span the same distance between emitter and detector. Where one stack is
 thinner than the other, its beam crosses the ambient medium over the difference.
@@ -177,7 +182,7 @@ ambient medium, is known beforehand and listed with a number.
 | Key | Meaning |
 |-----|---------|
 | `known_material<J>` | The material's name. |
-| `known_material<J>_file`, `known_material<J>_sha256` | A file phoeniks wrote that holds its \(n\) and \(k\) or \(\alpha\): a result, or the [translation](#translated) of the user's own file. With its path from the session's root and its checksum. |
+| `known_material<J>_file`, `known_material<J>_sha256` | A file phoeniks wrote that holds its \(n\) and \(k\) or \(\alpha\): a result, or the [translation](#translated) of the user's own file. With its path from the session folder and its checksum. |
 | `known_material<J>_n`, `known_material<J>_k` | Or its \(n\) and \(k\) as two numbers, constant over frequency. |
 | `ambient` | The name of the ambient medium, a known material. |
 
