@@ -75,8 +75,10 @@ def find_time_delay(time: np.ndarray,
     cross-correlation of the two analytic signals. It is the group delay of the pulse,
     weighted over its spectrum. The peak of the field cross-correlation would sit on a carrier
     lobe instead, up to a quarter carrier period away on a dispersive sample. Zero-padding and
-    a parabola through the three highest points give sub-sample precision. Peak positions are
-    from argmax (sample-resolution) and only place the search.
+    a parabola through the three highest points give sub-sample precision. The peak is searched
+    within one pulse width of the delay between the two envelope peaks, with a warning when it
+    lies on the edge. The returned peak times are the strongest field lobes (argmax, sample
+    resolution), which callers use to place windows.
 
     Parameters
     ----------
@@ -102,7 +104,11 @@ def find_time_delay(time: np.ndarray,
     sam_peak_idx = np.argmax(np.abs(sam_signal))
     ref_peak_time = time[ref_peak_idx]
     sam_peak_time = time[sam_peak_idx]
-    dt_coarse = sam_peak_time - ref_peak_time
+    # The search is placed from the envelope peaks, a group delay like the result. The strongest
+    # field lobes sit up to a quarter carrier period from them, more than a picosecond for a slow
+    # pulse on a dispersive sample.
+    dt_coarse = (time[np.argmax(np.abs(hilbert(sam_signal)))]
+                 - time[np.argmax(np.abs(hilbert(ref_signal)))])
 
     # Cross-correlation with zero-padding for sub-sample delta_time
     dt = (time[-1] - time[0]) / (len(time) - 1)
@@ -129,15 +135,22 @@ def find_time_delay(time: np.ndarray,
     xcorr = np.roll(xcorr, half)
     t_xcorr = t_xcorr - t_xcorr[half]
 
-    # Search near the coarse estimate, within 0.5 ps or one sample, whichever is larger
-    search_half = max(dt, 0.5e-12)
+    # Search near the coarse estimate, within one pulse width (FWHM) or one sample, whichever
+    # is larger
+    search_half = max(dt, measure_pulse_width(time, ref_signal))
     search = (t_xcorr >= dt_coarse - search_half) & (t_xcorr <= dt_coarse + search_half)
     if not np.any(search):
         logger.warning("Xcorr search window empty, falling back to argmax delta_time.")
         return dt_coarse, ref_peak_time, sam_peak_time
 
     search_start = np.argmax(search)
+    search_end = search_start + np.count_nonzero(search) - 1
     idx_peak = np.argmax(np.abs(xcorr[search])) + search_start
+    if idx_peak in (search_start, search_end):
+        logger.warning(
+            "The cross-correlation maximum lies on the edge of the search, one pulse width "
+            f"around {EngFormatter('s')(dt_coarse)}. The delay may be wrong."
+        )
 
     # Parabolic refinement for sub-grid precision
     delta_time = t_xcorr[idx_peak]
