@@ -8,6 +8,7 @@ import numpy as np
 import sympy as sp
 
 from ..types import LayerStack, THzData
+from ..utils.validation import valued_span
 from .path_elements import PathElement, Propagation, Reflection, Transmission, _get_symbol, c_0
 
 logger = logging.getLogger(__name__)
@@ -100,12 +101,14 @@ def count_paths(n_layers: int, max_echoes: int) -> int:
 
 def _per_frequency(layer) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """A known material per frequency as (frequency in Hz, n, k): rows of (frequency, n, k), or
-    the finite part of an earlier extraction. Refuses what cannot be placed on a frequency."""
+    an earlier extraction from its first to its last frequency with n and k (see valued_span).
+    Refuses what cannot be placed on a frequency."""
     material = layer.material
     if isinstance(material, THzData):
         if material.optimized is None or material.windowed is None:
             raise ValueError(f"Layer '{layer.name}': an earlier extraction needs optimized n and k.")
-        keep = np.isfinite(material.optimized.n) & np.isfinite(material.optimized.k)
+        keep = valued_span(material.windowed.frequency, material.optimized.n, material.optimized.k,
+                           f"Layer '{layer.name}'")
         frequency = material.windowed.frequency[keep]
         n, k = material.optimized.n[keep], material.optimized.k[keep]
     elif material.ndim == 2 and material.shape[1] == 3:

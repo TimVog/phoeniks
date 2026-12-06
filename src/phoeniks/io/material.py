@@ -16,6 +16,7 @@ import numpy as np
 from scipy.constants import c
 
 from ..utils.provenance import provenance
+from ..utils.validation import valued_span
 from .result_header import FORMAT, check
 from .text import read
 
@@ -132,8 +133,11 @@ def write_material(path: str | Path, material_name: str, material: Material) -> 
 
 def load_material(path: str | Path) -> np.ndarray:
     """Rows of (frequency in Hz, n, k) from a phoeniks file: a material's translation, or a
-    result with an alpha or k column. Rows without a value, outside a result's band, are left
-    out."""
+    result with an alpha or k column.
+
+    Rows without a value at either end, outside a result's band, are left out, so the material
+    is known over a narrower range. A row without a value between rows with one is refused:
+    bridging it would make up values the file does not hold."""
     table = read(path)
     by_name = {column.name: column for column in table.columns}
     if "frequency" not in by_name or by_name["frequency"].unit != "THz" or "n" not in by_name:
@@ -146,5 +150,5 @@ def load_material(path: str | Path) -> np.ndarray:
         k = np.asarray(by_name["alpha"].values, dtype=float) * 100 * c / (4 * np.pi * frequency)
     else:
         raise ValueError(f"{table.name}: neither a k column nor an alpha (1/cm) column")
-    keep = np.isfinite(n) & np.isfinite(k)
+    keep = valued_span(frequency, n, k, table.name)
     return np.column_stack([frequency[keep], n[keep], k[keep]])

@@ -52,3 +52,18 @@ def validate_layer_stack(layer_stack: LayerStack) -> bool:
     else:
         logger.error(f"Given object is of type {type(layer_stack)} and not a LayerStack or does not contain layers.")
         return False
+
+
+def valued_span(frequency: np.ndarray, n: np.ndarray, k: np.ndarray, name: str) -> slice:
+    """The rows of a known material per frequency that are used: from the first row with n and
+    k to the last. Rows without a value at the ends narrow the range. One between rows with
+    values is refused, since bridging it would make up values the material does not have."""
+    valued = np.flatnonzero(np.isfinite(n) & np.isfinite(k))
+    if valued.size < 2:
+        raise ValueError(f"{name}: a material per frequency needs at least two rows with n and k")
+    first, last = valued[0], valued[-1]
+    if valued.size != last - first + 1:
+        gap = np.setdiff1d(np.arange(first, last + 1), valued)[0]
+        raise ValueError(f"{name}: no n and k at {float(frequency[gap]) / 1e12!r} THz, between frequencies "
+                         f"that have them. A known material is used where it has values throughout")
+    return slice(first, last + 1)

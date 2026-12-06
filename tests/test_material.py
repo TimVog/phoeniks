@@ -93,14 +93,37 @@ def test_the_translation_is_a_phoeniks_file_that_loads_back(tmp_path):
     np.testing.assert_allclose(rows_back[:, 2], material.k, rtol=1e-12)
 
 
-def test_a_result_file_loads_as_a_material(tmp_path):
-    """The windows measured in the same run are a result file with an alpha column: a layer takes
-    them the same way, without the rows outside the band or without a value."""
+def _result(n, alpha, freq_range):
+    """A hand-built result at 0.5, 1.0, 1.5 THz, as an earlier extraction of the windows."""
     import sys
+    from dataclasses import replace
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).parent))
     from test_types import _make_full
     data = _make_full()
+    k = np.asarray(alpha) * 100 * c / (4 * np.pi * data.windowed.frequency)
+    return replace(data, windowed=replace(data.windowed, freq_range=freq_range),
+                   optimized=replace(data.optimized, n=np.asarray(n), k=k, alpha=np.asarray(alpha)))
+
+
+def test_a_result_file_loads_as_a_material(tmp_path):
+    """The windows measured in the same run are a result file with an alpha column: a layer takes
+    them the same way, without the rows outside the band."""
+    data = _result([1.527, 1.529, 1.528], [0.30, 0.35, 0.45], (0.5e12, 1.0e12))
     rows = load_material(data.to_csv(tmp_path / "quartz.csv", material="quartz"))
-    assert rows.shape == (1, 3)
+    assert rows.shape == (2, 3)
     np.testing.assert_allclose(rows[0], [0.5e12, 1.527, 0.30 * 100 * c / (4 * np.pi * 0.5e12)])
+
+
+def test_a_material_without_a_value_inside_its_range_is_refused(tmp_path):
+    """A frequency where the extraction failed, between frequencies where it did not: bridging it
+    would make up a value, so the file is refused, as is the extraction itself in a layer."""
+    from phoeniks.extraction.path_builder import PathBuilder, PathBuilderConfig
+    from phoeniks.types import Layer, LayerStack
+    data = _result([1.527, np.nan, 1.528], [0.30, np.nan, 0.45], (0.5e12, 1.5e12))
+    with pytest.raises(ValueError, match="no n and k at 1.0 THz"):
+        load_material(data.to_csv(tmp_path / "quartz.csv", material="quartz"))
+    stack = LayerStack(layers=[Layer("sample", thickness=1e-4),
+                               Layer("quartz", thickness=1e-3, material=data)])
+    with pytest.raises(ValueError, match="Layer 'quartz': no n and k at 1.0 THz"):
+        PathBuilder(stack, PathBuilderConfig())
