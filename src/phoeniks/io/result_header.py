@@ -164,7 +164,8 @@ def selecting(value: float, grid: np.ndarray, unit: str, side: str) -> str:
 
     The number need not be the bound's float. It lies between the outermost point selected and
     its neighbor outside, so a reader taking every grid point from low to high takes the same
-    ones. A bound typed as a short number comes back as typed.
+    ones. A bound typed as a short number comes back as that number, or as a shorter one that
+    selects the same points: 2.0004 THz can come back as 2.0 THz.
     """
     value = float(value)
     if side == "low":
