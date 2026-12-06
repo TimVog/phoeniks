@@ -145,6 +145,7 @@ def oe_thickness(data: THzData,
                  n_min: float = 1.3,
                  n_max: float = 8.0,
                  search_range: float = 0.20,
+                 rhobeg_frac: float = 0.02,
                  fit_k: bool = True,
                  freq_start: float | None = None,
                  freq_end: float | None = None,
@@ -176,6 +177,9 @@ def oe_thickness(data: THzData,
     search_range: float
         Fractional search range around d_guess. COBYLA searches d_guess * (1 +- search_range).
         Default 0.20 (+-20%).
+    rhobeg_frac: float
+        COBYLA's first step as a fraction of d_guess. Default 0.02. It sets only the first step:
+        COBYLA grows its step while the cost keeps falling, out to the walls of the search range.
     fit_k: bool
         If the imaginary refractive index should also be evaluated for RMSE.
         Set to False if material contains absorption peak in evaluated frequency range. Default is True.
@@ -252,6 +256,10 @@ def oe_thickness(data: THzData,
     freq_all = data.windowed.frequency
     omega_all = data.windowed.circular_frequency
 
+    # One fitter for the whole search: a global fit in the first trial, every later trial starts
+    # from the previous trial's fit
+    fitter = OEFitter(fit_k=fit_k)
+
     def objective(d):
         d = float(np.ravel(d)[0])
         # Recompute analytical initial n,k at trial d (correct 2π phase branch)
@@ -271,7 +279,6 @@ def oe_thickness(data: THzData,
         valid = oe_mask & ~np.isnan(n_opt) & ~np.isnan(k_opt)
         if np.sum(valid) < 10:
             return np.inf
-        fitter = OEFitter(fit_k=fit_k)
         return fitter(n_opt[valid], k_opt[valid], omega_tnc[valid])
 
     constraints = [
@@ -281,7 +288,7 @@ def oe_thickness(data: THzData,
     trials = []
     result = minimize(recorded(objective, trials), x0=np.array([d_guess]),
                       method="COBYLA", constraints=constraints,
-                      options={"rhobeg": 50e-6, "maxiter": 100, "tol": tolerance})
+                      options={"rhobeg": rhobeg_frac * d_guess, "maxiter": 100, "tol": tolerance})
     # The range is narrowed by the echo index when there is one, so its walls can lie closer
     # to the seed than the caller's search range. A search resting on one found no minimum.
     if computed(result) and not at_wall(result.x[0], d_min, d_max):

@@ -60,6 +60,7 @@ def tv_pathbuilder(
     n_min: float = 1.3,
     n_max: float = 8.0,
     search_range: float = 0.20,
+    rhobeg_frac: float = 0.02,
     freq_start: float | None = None,
     freq_end: float | None = None,
     config: OptimizationConfig | None = None,
@@ -86,6 +87,9 @@ def tv_pathbuilder(
     search_range : float
         Fractional search range around d_guess. COBYLA searches d_guess * (1 +- search_range).
         Default 0.20 (+-20%).
+    rhobeg_frac : float
+        COBYLA's first step as a fraction of d_guess. Default 0.02. It sets only the first step:
+        COBYLA grows its step while the cost keeps falling, out to the walls of the search range.
     freq_start : float | None
         Start frequency for TV evaluation in (Hz). Default None uses data.windowed.freq_range.
     freq_end : float | None
@@ -184,7 +188,7 @@ def tv_pathbuilder(
     trials = []
     result = minimize(recorded(objective, trials), x0=np.array([d_guess]),
                       method="COBYLA", constraints=constraints,
-                      options={"rhobeg": 50e-6, "maxiter": 100, "tol": tolerance})
+                      options={"rhobeg": rhobeg_frac * d_guess, "maxiter": 100, "tol": tolerance})
 
     # The range is narrowed by the echo index when there is one, so its walls can lie closer
     # to the seed than the caller's search range. A search resting on one found no minimum.

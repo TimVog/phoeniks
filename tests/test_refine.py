@@ -125,3 +125,38 @@ def test_a_search_resting_on_its_lower_wall_returns_no_thickness(coc, monkeypatc
     member = refine_module.refine_single(coc, name, coc.echoes.d)
     assert np.isnan(member.value)
     assert member.reason.startswith("ended at the edge of its range")
+
+
+@pytest.mark.parametrize("name, module", [("oe", "offset_exponential"),
+                                          ("tv_pathbuilder", "total_variation")])
+def test_the_first_step_is_a_fraction_of_the_seed(coc, monkeypatch, name, module):
+    """The search range is relative to the seed, so is the first step. A fixed 50 um left the
+    +-20 % range for seeds under 250 um and made oe fail on a 465 um high-index plate."""
+    import importlib
+
+    from scipy.optimize import minimize as scipy_minimize
+    target = importlib.import_module(f"phoeniks.thickness.{module}")
+    steps = []
+
+    def recording(fun, x0, **kwargs):
+        steps.append(kwargs["options"]["rhobeg"])
+        return scipy_minimize(lambda x: (float(x[0]) - x0[0]) ** 2, x0, **kwargs)
+    monkeypatch.setattr(target, "minimize", recording)
+    refine_module.refine_single(coc, name, coc.echoes.d)
+    assert steps == [pytest.approx(0.02 * coc.echoes.d)]
+
+
+def test_oe_fits_globally_once_per_search(coc, monkeypatch):
+    """The offset-exponential fitter starts each trial from the previous trial's fit. Built anew
+    in every trial it ran two differential evolutions per trial, about four times the run time."""
+    from phoeniks.thickness import offset_exponential
+    calls = []
+    original = offset_exponential.differential_evolution
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(offset_exponential, "differential_evolution", counting)
+    member = refine_module.refine_single(coc, "oe", coc.echoes.d)
+    assert np.isfinite(member.value)
+    assert len(calls) == 2
