@@ -496,7 +496,8 @@ def optimize_refractive_index(
     _check_delay(data, layer_stack, reference_stack, config.n_bounds)
 
     # A known material given per frequency has no model outside the frequencies it is given at:
-    # the band is narrowed to them rather than failing at every frequency outside
+    # the band is narrowed to them rather than failing at every frequency outside. The result
+    # carries the narrowed band, so it is what a result file and its rows say.
     band_data = data
     known = known_frequency_range(layer_stack, reference_stack)
     if known is not None:
@@ -533,4 +534,4 @@ def optimize_refractive_index(
         reference_stack=reference_stack,
     )
 
-    return replace(data, optimized=data_optimized)
+    return replace(band_data, optimized=data_optimized)

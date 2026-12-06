@@ -197,7 +197,8 @@ def test_a_reference_stack_reaches_the_model_and_the_result(tmp_path):
 
 def test_the_band_is_narrowed_to_where_the_known_materials_are_given(caplog):
     """A known material given per frequency, from 0.5 to 1.5 THz: the extraction runs there and
-    says so, instead of failing at every frequency outside it."""
+    says so, instead of failing at every frequency outside it. The result carries the narrowed
+    band, so a result file has no rows beyond it."""
     import logging
 
     from phoeniks.types import Layer, LayerStack
@@ -212,6 +213,10 @@ def test_the_band_is_narrowed_to_where_the_known_materials_are_given(caplog):
     assert finite.min() >= 0.5e12 and finite.max() <= 1.5e12
     assert np.isfinite(result.optimized.n).sum() > 100
     assert "known materials are given from 500 GHz to 1.5 THz" in caplog.text
+    low, high = result.windowed.freq_range
+    assert low >= 0.5e12 and high <= 1.5e12
+    assert np.all(np.isfinite(result.optimized.n[(result.windowed.frequency >= low)
+                                                 & (result.windowed.frequency <= high)]))
 
 
 def _prepared_with_offset(sample_time_offset):
