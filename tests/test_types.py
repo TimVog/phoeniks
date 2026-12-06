@@ -68,13 +68,13 @@ def test_freq_range_none_when_not_ffted():
 
 def test_to_csv_roundtrip(tmp_path):
     data = _make_full()
-    p = data.to_csv(tmp_path / "out.csv", header_extra={"sample_id": 80})
+    p = data.to_csv(tmp_path / "out.csv", header_extra={"max_echoes": 3})
     assert isinstance(p, Path)
 
     text = p.read_text(encoding="utf-8")
     assert "# engine = phoeniks" in text
     assert re.search(r"^# created = \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", text, re.MULTILINE)
-    assert "# sample_id = 80" in text
+    assert "# max_echoes = 3" in text
     assert "# n_bounds = 1.4 to 1.7\n" in text  # fixture-controlled -> pin exactly
     assert "# columns = frequency (THz), n, alpha (1/cm)\n" in text
     assert "# alpha = power absorption coefficient, alpha = 4 * pi * f * k / c\n" in text
@@ -92,17 +92,18 @@ def test_to_csv_roundtrip(tmp_path):
 def test_to_csv_reads_back_with_the_text_reader(tmp_path):
     from phoeniks.io.text import read
     data = _make_full()
-    tf = read(data.to_csv(tmp_path / "out.csv", header_extra={"sample_file": "probe_ä.csv"}))
+    tf = read(data.to_csv(tmp_path / "out.csv", header_extra={"sample_file": "raw/probe_ä.csv",
+                                                               "sample_sha256": "03b00a424dcd3920ea5d27ba915ffcdb7173dce5d7a0cc676ef8ab168da32a4f"}))
     assert [(c.name, c.unit) for c in tf.columns] == [
         ("frequency", "THz"), ("n", None), ("alpha", "1/cm")]
     np.testing.assert_array_equal(tf.columns[1].values, [1.527, np.nan])
-    assert tf.header["sample_file"] == "probe_ä.csv"
+    assert tf.header["sample_file"] == "raw/probe_ä.csv"
 
 
 def test_to_csv_omits_config_line_when_none(tmp_path):
     data = _make_full()
     data.config = None
-    p = data.to_csv(tmp_path / "out.csv", header_extra={"sample_id": 80})
+    p = data.to_csv(tmp_path / "out.csv")
     assert isinstance(p, Path)
 
     text = p.read_text(encoding="utf-8")

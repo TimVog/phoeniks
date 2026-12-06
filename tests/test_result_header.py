@@ -344,3 +344,19 @@ def test_a_converted_decimal_comma_is_no_header_key():
     """Turning decimal commas into points is how the GUI reads, nothing a user chose."""
     from phoeniks.io.result_header import is_core
     assert not is_core("sample_decimal_comma")
+
+
+@pytest.mark.parametrize("extra, words", [
+    ({"sample_foo": "bar"}, "sample_foo"),
+    ({"my_note": "measured on a Friday"}, "my_note"),
+    ({"sample_time_unit": "minutes"}, "sample_time_unit"),
+    ({"sample_time_offset": "16.7 mm", "sample_time_offset_source": "user"}, "sample_time_offset"),
+], ids=["unknown input key", "unknown setting", "unknown unit", "offset not a time"])
+def test_to_csv_writes_only_what_the_format_knows(tmp_path, extra, words):
+    """header_extra passes what only the caller knows, and cannot add keys or values the format
+    does not have: to_csv checks its own header before writing."""
+    data = _make_full()
+    path = tmp_path / "out.csv"
+    with pytest.raises(ValueError, match=words):
+        data.to_csv(path, material="COC", header_extra=extra)
+    assert not path.exists()

@@ -8,7 +8,7 @@ from typing import Literal
 import numpy as np
 
 from .config import N_AIR, ExtractionConfig
-from .io.result_header import FORMAT, is_core
+from .io.result_header import FORMAT, check, is_core
 from .utils.provenance import provenance
 
 # The optional result columns, in the order they are written, with their column label
@@ -671,6 +671,11 @@ class THzData:
         lines = [f"{key} = {value}" for key, value in
                  (head | inputs["reference"] | layers["reference"] | inputs["sample"]
                   | layers["sample"] | surrounding | settings).items()]
+        # header_extra passes what only the caller knows. It cannot add a key or a value the
+        # format does not have: the header is checked as phoeniks's own tests check it.
+        problems = check("\n".join(f"# {line}" for line in lines), known_only=True)
+        if problems:
+            raise ValueError("the header does not follow the result file format: " + "; ".join(problems))
 
         # Trim to the valid band: keep in-band rows (incl. in-band NaN), drop out-of-band
         fr = self.windowed.freq_range
