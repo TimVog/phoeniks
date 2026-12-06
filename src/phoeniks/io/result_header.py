@@ -22,8 +22,8 @@ format, and a reader skips record keys it does not know. Notes, note_<name>, are
 the person who wrote the file: phoeniks writes them last and never reads them.
 
 Every value is one line of text that reads as it is: no line break of any kind, no control
-character, no mark that turns the direction text is shown in, no space at either end, at most
-MAX_VALUE characters.
+character, no mark that turns the direction text is shown in, no zero-width space, no space at
+either end, at most MAX_VALUE characters.
 """
 
 import re
@@ -71,6 +71,9 @@ MAX_VALUE = 1000
 _LINE_BREAKS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
 # Marks that turn the direction text is shown in, so a value would read other than it is
 _BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+# Characters that show as nothing, so two values could look alike and differ. The joiners
+# U+200C and U+200D stay allowed: Persian and Indic text and emoji need them.
+_INVISIBLE = frozenset("\u200b\u2060\ufeff")
 
 # The record keys phoeniks writes today: the settings of the computation.
 RECORD = (
@@ -110,6 +113,8 @@ def check_entry(key: str, value: str) -> list[str]:
         return [f"{key} holds a control character"]
     if any(ch in _BIDI for ch in value):
         return [f"{key} holds a mark that turns the direction text is shown in"]
+    if any(ch in _INVISIBLE for ch in value):
+        return [f"{key} holds a character that shows as nothing"]
     if value != value.strip():
         return [f"{key} starts or ends with a space, which a reader drops"]
     return []
@@ -120,8 +125,9 @@ def check(text: str, *, known_only: bool = False) -> list[str]:
     follows the format.
 
     text is the whole file or its header. known_only also refuses record keys that phoeniks
-    does not write, which is how phoeniks's own tests make every new key a decision about the
-    format. A reader leaves it off and skips unknown record keys.
+    does not write and _source values it does not write, which is how phoeniks's own tests make
+    every new key and value a decision about the format. A reader leaves it off: it skips
+    unknown record keys and takes any _source value.
     """
     problems: list[str] = []
     keys: dict[str, str] = {}
@@ -155,8 +161,8 @@ def check(text: str, *, known_only: bool = False) -> list[str]:
         elif not is_core(key) and known_only and key not in RECORD:
             problems.append(f"{key} is neither a core key nor a record key phoeniks writes")
 
-    problems += _check_inputs(keys)
-    layer_materials = _check_layers(keys, problems)
+    problems += _check_inputs(keys, known_only)
+    layer_materials = _check_layers(keys, problems, known_only)
     known = _check_known(keys, problems)
 
     material = keys.get("material", "")
@@ -205,7 +211,17 @@ def _check_translation(keys: dict[str, str], known_only: bool) -> list[str]:
     return problems
 
 
-def _check_inputs(keys: dict[str, str]) -> list[str]:
+def _source(key: str, value: str | None, values: tuple[str, ...], known_only: bool) -> list[str]:
+    """Where a value came from: present, and one phoeniks writes where known_only asks for it.
+    The values of a _source key may grow within format 1, so a reader takes any other."""
+    if not value:
+        return [f"{key} is missing or empty"]
+    if known_only and value not in values:
+        return [f"{key} is {value!r}, phoeniks writes {', '.join(values)}"]
+    return []
+
+
+def _check_inputs(keys: dict[str, str], known_only: bool) -> list[str]:
     problems = []
     for role in ROLES:
         if f"{role}_file" in keys:
@@ -219,9 +235,9 @@ def _check_inputs(keys: dict[str, str]) -> list[str]:
         unit = keys.get(f"{role}_time_unit")
         if unit is not None and unit not in TIME_UNITS:
             problems.append(f"{role}_time_unit {unit!r} is not one of {', '.join(TIME_UNITS)}")
-        source = keys.get(f"{role}_time_unit_source")
-        if source is not None and source not in ("user", "file"):
-            problems.append(f"{role}_time_unit_source is {source!r}, user or file")
+        if f"{role}_time_unit_source" in keys:
+            problems += _source(f"{role}_time_unit_source", keys[f"{role}_time_unit_source"],
+                                ("user", "file"), known_only)
         # How far the input's time axis was shifted, 0 s unless a delay line moved between the
         # measurements. Always written, so a file says that nothing was moved.
         offset = keys.get(f"{role}_time_offset")
@@ -232,12 +248,13 @@ def _check_inputs(keys: dict[str, str]) -> list[str]:
             if not _NUMBER.fullmatch(number) or unit not in TIME_UNITS:
                 problems.append(f"{role}_time_offset is {offset!r}, a number and one of "
                                 f"{', '.join(TIME_UNITS)}")
-            if keys.get(f"{role}_time_offset_source") not in ("user", "file", "default"):
-                problems.append(f"{role}_time_offset_source has to say user, file or default")
+            problems += _source(f"{role}_time_offset_source", keys.get(f"{role}_time_offset_source"),
+                                ("user", "file", "default"), known_only)
     return problems
 
 
-def _check_layers(keys: dict[str, str], problems: list[str]) -> dict[str, set[str]]:
+def _check_layers(keys: dict[str, str], problems: list[str],
+                  known_only: bool) -> dict[str, set[str]]:
     """The material names of each role's layers, after checking the layer keys."""
     layers: dict[str, dict[int, dict[str, str]]] = {role: {} for role in ROLES}
     for key, value in keys.items():
@@ -262,8 +279,8 @@ def _check_layers(keys: dict[str, str], problems: list[str]) -> dict[str, set[st
             else:
                 problems += _length(f"{name}_thickness", fields["thickness"])
             source = fields.get("thickness_source")
-            if source not in ("user", "file", "algorithm"):
-                problems.append(f"{name}_thickness_source is {source!r}, user, file or algorithm")
+            problems += _source(f"{name}_thickness_source", source, ("user", "file", "algorithm"),
+                                known_only)
             if (source == "algorithm") != ("thickness_method" in fields):
                 problems.append(f"{name}_thickness_method belongs to a thickness the algorithm "
                                 "found, and only there")

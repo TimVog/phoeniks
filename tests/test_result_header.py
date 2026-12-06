@@ -230,7 +230,7 @@ def test_the_ambient_index_comes_from_the_stack_and_its_name_has_to_match(tmp_pa
     (("1.5177 mm", "1.5177 inch"), "the unit 'inch'"),
     (("# sample_layer1_thickness_method = quasi_space\n", ""), "thickness_method"),
     (("# sample_layer1_thickness_source = algorithm\n",
-      "# sample_layer1_thickness_source = guessed\n"), "user, file or algorithm"),
+      "# sample_layer1_thickness_source = \n"), "thickness_source is missing or empty"),
     (("# known_material1_n = 1.00027\n# known_material1_k = 0.0\n",
       f"# known_material1_file = raw/air.csv\n# known_material1_sha256 = {SHA}\n"
       "# known_material1_n = 1.00027\n"), "either _file and _sha256"),
@@ -248,6 +248,17 @@ def test_the_check_names_each_breach(change, problem):
     assert old in SLAB
     problems = check(SLAB.replace(old, new, 1))
     assert any(problem in p for p in problems), problems
+
+
+def test_a_new_source_is_a_decision_for_phoeniks_and_read_by_readers():
+    """The values of the _source keys may grow within format 1: a reader takes one it does not
+    know, phoeniks's own tests make each new one a decision."""
+    text = SLAB.replace("# sample_time_offset_source = default\n",
+                        "# sample_time_offset_source = instrument\n")
+    assert "instrument" in text
+    assert check(text) == []
+    assert check(text, known_only=True) == [
+        "sample_time_offset_source is 'instrument', phoeniks writes user, file, default"]
 
 
 def test_an_unknown_record_key_is_a_decision_for_phoeniks_and_skipped_by_readers():
@@ -409,9 +420,11 @@ def test_notes_are_written_last_and_never_read(tmp_path):
     ("water\x1b[2J", "control character"),
     ("wa\tter", "control character"),
     ("\u202eretaw", "direction"),
+    ("wa\u200bter", "shows as nothing"),
     (" water", "space"),
     ("w" * 1001, "at most 1000"),
 ], ids=["carriage return", "line separator", "next line", "nul", "escape", "tab", "bidi override",
+        "zero-width space",
         "leading space", "too long"])
 def test_a_value_that_would_not_read_as_it_is_is_refused(tmp_path, value, words):
     """A value could otherwise put a line of its own choosing into the header, or show other

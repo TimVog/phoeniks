@@ -68,8 +68,8 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 - Every header line has the form `# key = value`, and each key holds one quantity. A key is
   lowercase letters, digits and `_`.
 - A value is one line of text that reads as it is: no line break of any kind, no control
-  character, no mark that turns the direction text is shown in, no space at either end, and at
-  most 1000 characters. phoeniks refuses to write anything else.
+  character, no mark that turns the direction text is shown in, no zero-width space, no space
+  at either end, and at most 1000 characters. phoeniks refuses to write anything else.
 - A value with a unit is a number, one space and the unit: `1.5177 mm`, `5e-12 s`.
 - Numbers are written as Python writes them, with a decimal point on every computer whatever
   its language settings, and with every digit, so that they read back to the same value.
@@ -242,7 +242,7 @@ format.
 
 From Python, phoeniks computes stacks of several layers. The GUI computes single slabs. Two
 examples show how a stack is written. A cuvette's empty cell, measured against air, gives the
-window material:
+window material. The gap comes from the same measurement, from the fringes of the empty cell:
 
 ```
 # format = 1
@@ -257,7 +257,8 @@ window material:
 # sample_layer1_thickness_source = user
 # sample_layer2_material = air
 # sample_layer2_thickness = 1.0 mm
-# sample_layer2_thickness_source = user
+# sample_layer2_thickness_source = algorithm
+# sample_layer2_thickness_method = gap fringe in |H| of the empty cell against air
 # sample_layer3_material = quartz
 # sample_layer3_thickness = 1.25 mm
 # sample_layer3_thickness_source = user
@@ -269,8 +270,8 @@ window material:
 ```
 
 The filled cell, measured against the empty one, then gives the liquid, with the window known
-from the file before. Here the gap came from the empty cell's fringes, so its layer names the
-file of that measurement:
+from the file before. The gap was found in that measurement, so its layer names the file
+of it:
 
 ```
 # format = 1
