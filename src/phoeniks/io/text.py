@@ -171,6 +171,29 @@ def loads(text: str, name: str = "text") -> TraceFile:
     return _parse(text, name, hashlib.sha256(text.encode("utf-8")).hexdigest())
 
 
+def input_keys(role: str, trace_file: TraceFile, time: int | str = 0, signal: int | str = 1,
+               time_unit: str | None = None, file: str | None = None) -> dict[str, str]:
+    """What a result file says about one input, for THzData.to_csv(header_extra=...).
+
+    role is "reference" or "sample", time, signal and time_unit as for TraceFile.trace(). file is
+    where the input is kept, from the session's root, by default its own name. Without these keys
+    a header cannot say how the input was read, and the result cannot be derived again from it.
+    """
+    t_col, s_col = trace_file.column(time), trace_file.column(signal)
+    unit = time_unit if time_unit is not None else t_col.unit
+    if unit not in TIME_UNITS:
+        raise ValueError(f"{trace_file.name}: time unit {unit!r} is not one of {', '.join(TIME_UNITS)}")
+    return {
+        f"{role}_file": trace_file.name if file is None else file,
+        f"{role}_sha256": trace_file.sha256,
+        # Counted from 1, as people count columns. The names stand in the file itself.
+        f"{role}_time_column": str(t_col.index + 1),
+        f"{role}_amplitude_column": str(s_col.index + 1),
+        f"{role}_time_unit": unit,
+        f"{role}_time_unit_source": "file" if t_col.unit == unit else "user",
+    }
+
+
 def length(text: str) -> float:
     """A length written as a number and a unit, such as "1.518 mm", in meters.
 

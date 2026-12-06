@@ -28,7 +28,7 @@ import dataclasses
 import numpy as np
 
 from phoeniks.io.result_header import check_entry
-from phoeniks.io.text import TIME_UNITS, TraceFile, length, loads
+from phoeniks.io.text import TIME_UNITS, TraceFile, input_keys, length, loads
 
 SLOTS = ("reference", "sample")
 
@@ -109,19 +109,8 @@ def raw_copy(role: str, spec: dict) -> tuple[str, bytes]:
 def header_lines(role: str, spec: dict) -> dict[str, str]:
     """What a result file says about one input: which file, which columns, which unit."""
     loaded = _loaded(spec)
-    tf = loaded.file
-    time, signal = tf.columns[spec["time"]], tf.columns[spec["signal"]]
-    stated = time.unit in TIME_UNITS and time.unit == spec["time_unit"]
-    lines = {
-        f"{role}_file": f"{role}.txt (pasted)" if loaded.pasted else tf.name,
-        f"{role}_sha256": tf.sha256,
-        # Counted from 1, as people count columns. The names stand in the file itself.
-        f"{role}_time_column": str(time.index + 1),
-        f"{role}_amplitude_column": str(signal.index + 1),
-        f"{role}_time_unit": spec["time_unit"],
-        f"{role}_time_unit_source": "file" if stated else "user",
-    }
-    return lines
+    return input_keys(role, loaded.file, spec["time"], spec["signal"], spec["time_unit"],
+                      file=f"{role}.txt (pasted)" if loaded.pasted else None)
 
 
 def material_name(spec: dict) -> str:
