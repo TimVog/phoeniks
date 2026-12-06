@@ -97,11 +97,22 @@ def count_paths(n_layers: int, max_echoes: int) -> int:
 
 
 class PathBuilder:
-    """Builds transfer function from LayerStack by enumerating ray paths."""
+    """Builds transfer function from LayerStack by enumerating ray paths.
 
-    def __init__(self, layer_stack: LayerStack, config: PathBuilderConfig | None = None):
+    The transfer function is the sample stack's against the reference stack's, H = TF_sample /
+    TF_reference, each a sum over its own paths. Without a reference stack the reference is
+    the ambient medium over the sample's thickness. A reference stack, for example the empty
+    cell for a liquid in a cell, holds known layers only. Where the two stacks differ in
+    thickness, the thinner one is made up with ambient medium.
+    """
+
+    def __init__(self, layer_stack: LayerStack, config: PathBuilderConfig | None = None,
+                 reference_stack: LayerStack | None = None):
         self.layer_stack = layer_stack
         self.config = config or PathBuilderConfig()
+        self.reference_stack = reference_stack
+        if reference_stack is not None:
+            self._check_reference(reference_stack)
 
         # Internal representation: list where index 0 = entry ambient, 1..N = layers, N+1 = exit ambient
         self._layers: list[_LayerInfo] = []
@@ -111,6 +122,18 @@ class PathBuilder:
         self.paths: list[_TrackedPath] = []
         # Set by build_paths, the time cutoff counts from the end of the direct path
         self._direct_duration = 0.0
+
+    def _check_reference(self, reference: LayerStack) -> None:
+        """The reference is measured on known layers in the same surrounding medium."""
+        for layer in reference.layers:
+            if isinstance(layer.material, str):
+                raise ValueError(f"The reference stack's layer '{layer.name}' is unknown: a "
+                                 "reference holds known layers only.")
+            if layer.thickness is None or layer.thickness <= 0:
+                raise ValueError(f"The reference stack's layer '{layer.name}' needs a thickness.")
+        if reference.n_ambient != self.layer_stack.n_ambient:
+            raise ValueError(f"The reference stack's surrounding medium (n = {reference.n_ambient}) "
+                             f"differs from the sample's (n = {self.layer_stack.n_ambient}).")
 
     def _T(self, from_layer: int, to_layer: int) -> Transmission:
         """Factory for Transmission elements."""
@@ -367,10 +390,9 @@ class PathBuilder:
             f(omega, n_solve, k_solve) -> H(omega)
         where n_solve and k_solve are the real/imag parts of the unknown material.
 
-        The returned transfer function is RELATIVE to the ambient reference,
-        i.e., H = E_sample / E_reference, which is what THz-TDS measures.
-        The reference is a pulse that traveled through ambient medium (n_ambient)
-        over the total sample thickness.
+        The returned transfer function is relative to the reference, H = E_sample / E_reference,
+        which is what THz-TDS measures. The reference is the reference stack, or without one a
+        pulse that traveled through ambient medium (n_ambient) over the total sample thickness.
         """
         expr, args = self._build_substituted_expr()
         logger.debug(f"After substitution, free symbols: {expr.free_symbols}")
@@ -385,26 +407,43 @@ class PathBuilder:
         """
         expr = self.get_symbolic_expression()
         expr = expr.subs(_get_symbol("c"), c_0)
+        d_total = self._total_thickness()
 
-        # Total sample thickness for the reference correction (symbolic if thickness is unknown)
-        d_total = 0
-        has_parametric_thickness = False
-        for layer in self._layers:
-            if layer is None:
-                continue
-            if layer.is_solve and layer.thickness is None:
-                has_parametric_thickness = True
-            elif layer.thickness is not None and layer.thickness > 0:
-                d_total += layer.thickness
-        if has_parametric_thickness:
-            d_total = _get_symbol("d_solve")
-
-        # Absolute -> relative transfer function: H_rel = H_abs * exp(+i*omega*d_total*n_ambient/c)
         omega_sym = _get_symbol("omega")
         n_ambient = self.layer_stack.n_ambient
-        expr = expr * sp.exp(sp.I * omega_sym * d_total * n_ambient / c_0)
+        if self.reference_stack is None:
+            # Absolute -> relative transfer function: H_rel = H_abs * exp(+i*omega*d_total*n_ambient/c)
+            expr = expr * sp.exp(sp.I * omega_sym * d_total * n_ambient / c_0)
+        else:
+            # H_rel = H_abs / H_abs,reference, the thinner stack made up with ambient medium. The
+            # reference is substituted with its own indices first, as both trees name their
+            # layers n_1, d_1, ... by position.
+            reference = PathBuilder(self.reference_stack, self.config)
+            reference_expr = reference._substitute_layers(
+                reference.get_symbolic_expression().subs(_get_symbol("c"), c_0))
+            expr = expr / reference_expr * sp.exp(
+                sp.I * omega_sym * (d_total - reference._total_thickness()) * n_ambient / c_0)
 
-        # Substitute placeholders for the unknown material (ñ = n_solve - i*k_solve)
+        expr = self._substitute_layers(expr)
+        n_solve = _get_symbol("n_solve")
+        k_solve = _get_symbol("k_solve")
+        d_solve = _get_symbol("d_solve")
+        args = [omega_sym, n_solve, k_solve] + ([d_solve] if d_solve in expr.free_symbols else [])
+        return expr, args
+
+    def _total_thickness(self):
+        """Thickness of the stack in (m), the symbol d_solve when the solve layer's is unknown."""
+        d_total = 0
+        for layer in self._layers:
+            if layer.is_solve and layer.thickness is None:
+                return _get_symbol("d_solve")
+            if layer.thickness is not None and layer.thickness > 0:
+                d_total += layer.thickness
+        return d_total
+
+    def _substitute_layers(self, expr: sp.Expr) -> sp.Expr:
+        """Put each layer's index and thickness into expr. The solve layer's index enters as
+        n_solve - i*k_solve, its thickness as d_solve when it is not given."""
         n_solve = _get_symbol("n_solve")
         k_solve = _get_symbol("k_solve")
         for i, layer in enumerate(self._layers):
@@ -415,10 +454,7 @@ class PathBuilder:
             else:
                 expr = expr.subs(_get_symbol(f"n_{i}"), layer.n_estimate - 1j * layer.k_estimate)
                 expr = expr.subs(_get_symbol(f"d_{i}"), layer.thickness)
-
-        d_solve = _get_symbol("d_solve")
-        args = [omega_sym, n_solve, k_solve] + ([d_solve] if d_solve in expr.free_symbols else [])
-        return expr, args
+        return expr
 
     def build_transfer_function_with_derivatives(self):
         """Return (H, dH_dn) as lambdified callables with the same signature as

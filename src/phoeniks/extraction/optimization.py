@@ -378,6 +378,7 @@ def optimize_refractive_index(
     config: OptimizationConfig | None = None,
     on_frequency: Callable[[int, int, float, float, float], None] | None = None,
     n_ambient: float = N_AIR,
+    reference_stack: LayerStack | None = None,
 ) -> THzData:
     """
     Uses numerical optimization to find n and k values across frequency range
@@ -399,6 +400,10 @@ def optimize_refractive_index(
     n_ambient : float
         Refractive index of the medium around the sample, which the sample replaces in the
         beam path. Default N_AIR, dry air.
+    reference_stack : LayerStack | None
+        The known layers the reference was measured through, for example the empty cell for a
+        liquid in a cell. Default None, the reference is the ambient medium over the sample's
+        thickness.
 
     Returns
     -------
@@ -441,7 +446,7 @@ def optimize_refractive_index(
     builder_config = PathBuilderConfig(
         max_echoes=n_echoes_to_use, time_cutoff=time_cutoff, n_bounds=config.n_bounds,
         n_expected=data.echoes.n if data.echoes is not None else None)
-    builder = PathBuilder(layer_stack, builder_config)
+    builder = PathBuilder(layer_stack, builder_config, reference_stack=reference_stack)
     builder.build_paths()
     # The echoes the model holds, fewer than asked for when the later ones arrive past the window
     n_echoes_to_use = max(path.echo_level for path in builder.paths)
@@ -467,6 +472,7 @@ def optimize_refractive_index(
         error_function=config.error_function,
         optimization_algorithm=config.optimizer,
         layer_stack=layer_stack,
+        reference_stack=reference_stack,
     )
 
     return replace(data, optimized=data_optimized)

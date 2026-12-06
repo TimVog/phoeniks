@@ -33,7 +33,9 @@ def _transfer_matrix_reference(n_values, thickness, omega, n_ambient):
 
     Coherent transfer-matrix product in the same convention as the path sum: propagation
     exp(-i*omega*d*n/c) and Fresnel coefficients t = 2*n_i/(n_i+n_j), r = (n_i-n_j)/(n_i+n_j).
+    thickness is one value for every layer or one per layer.
     """
+    thicknesses = np.broadcast_to(thickness, (len(n_values),))
     full = [n_ambient, *n_values, n_ambient]
     matrix = np.eye(2, dtype=complex)
     for i in range(len(full) - 1):
@@ -42,10 +44,10 @@ def _transfer_matrix_reference(n_values, thickness, omega, n_ambient):
         matrix = matrix @ (np.array([[1, r], [r, 1]], dtype=complex)
                            / (2 * n_i / (n_i + n_j)))
         if i + 1 <= len(n_values):
-            phase = omega * full[i + 1] * thickness / c_0
+            phase = omega * full[i + 1] * thicknesses[i] / c_0
             matrix = matrix @ np.array([[np.exp(1j * phase), 0],
                                         [0, np.exp(-1j * phase)]], dtype=complex)
-    total = len(n_values) * thickness
+    total = float(np.sum(thicknesses))
     return (1.0 / matrix[0, 0]) * np.exp(1j * omega * total * n_ambient / c_0)
 
 
@@ -116,3 +118,56 @@ def test_a_material_given_per_frequency_is_refused_rather_than_averaged():
                                    Layer("substrate", thickness=1e-3, material=material)])
         with pytest.raises(NotImplementedError, match="per frequency"):
             PathBuilder(stack, PathBuilderConfig())
+
+
+QUARTZ = np.array([[1.95, 0.0]])
+
+
+def _cell(middle, n_ambient=1.0):
+    """Two 1 mm quartz windows around a 100 um layer."""
+    return LayerStack(layers=[Layer("quartz", thickness=1e-3, material=QUARTZ),
+                              Layer("middle", thickness=100e-6, material=middle),
+                              Layer("quartz", thickness=1e-3, material=QUARTZ)],
+                      n_ambient=n_ambient)
+
+
+def test_an_ambient_reference_stack_is_the_default_reference():
+    """No reference stack means the pulse crossed ambient medium over the sample's thickness.
+    The same written out as a stack must give the same transfer function."""
+    sample = _stack([2.1])
+    ambient = LayerStack(layers=[Layer("air", thickness=1e-3, material=np.array([[1.00027, 0.0]]))])
+    config = PathBuilderConfig(max_echoes=3, amplitude_cutoff=1e-14)
+    default = PathBuilder(sample, config).build_transfer_function()
+    written = PathBuilder(sample, config, reference_stack=ambient).build_transfer_function()
+    omega = 2 * np.pi * np.linspace(0.2e12, 3e12, 7)
+    for n, k in ((2.1, 0.0), (1.6, 0.05)):
+        assert np.allclose(written(omega, n, k), default(omega, n, k), rtol=1e-12, atol=0)
+
+
+def test_a_cell_is_referenced_to_the_empty_cell():
+    """Water in a cell measured against the empty cell: H = TF(filled) / TF(empty). The
+    windows and their echoes divide out only in part, so the model needs both stacks. Checked
+    against the transfer-matrix result of the two cells."""
+    omega = 2 * np.pi * 1e12
+    water = complex(2.2, -0.6)
+    filled = _transfer_matrix_reference([1.95, water, 1.95], [1e-3, 100e-6, 1e-3], omega, 1.0)
+    empty = _transfer_matrix_reference([1.95, 1.0, 1.95], [1e-3, 100e-6, 1e-3], omega, 1.0)
+    config = PathBuilderConfig(max_echoes=3, amplitude_cutoff=1e-6)
+    model = PathBuilder(_cell("solve"), config,
+                        reference_stack=_cell(np.array([[1.0, 0.0]]))).build_transfer_function()
+    # Three echoes leave 6e-4 of the infinite sum. Against air the windows alone would be off
+    # by tens of percent.
+    assert model(omega, 2.2, 0.6) == pytest.approx(filled / empty, rel=1e-3)
+
+
+def test_a_reference_stack_that_cannot_be_known_is_refused():
+    """The reference is a measurement of known layers in the same surrounding medium."""
+    config = PathBuilderConfig()
+    unknown = LayerStack(layers=[Layer("film", thickness=1e-4)])
+    no_thickness = LayerStack(layers=[Layer("glass", thickness=None, material=QUARTZ)])
+    other_medium = LayerStack(layers=[Layer("glass", thickness=1e-3, material=QUARTZ)],
+                              n_ambient=1.0)
+    for reference, words in ((unknown, "unknown"), (no_thickness, "thickness"),
+                             (other_medium, "surrounding medium")):
+        with pytest.raises(ValueError, match=words):
+            PathBuilder(_stack([2.1]), config, reference_stack=reference)

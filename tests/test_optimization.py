@@ -172,3 +172,21 @@ def test_a_frequency_gauss_newton_did_not_solve_is_nan(monkeypatch, caplog):
     lines = [r.getMessage() for r in caplog.records if "did not converge" in r.getMessage()]
     assert len(lines) == 1
     assert f"({failed} stopped at the iteration limit)" in lines[0]
+
+
+def test_a_reference_stack_reaches_the_model_and_the_result(tmp_path):
+    """The ambient medium written out as the reference stack gives the default result. The
+    stack is recorded, and the result file, which describes an ambient reference so far,
+    refuses it rather than describe the result wrongly."""
+    from phoeniks.config import N_AIR
+    from phoeniks.types import Layer, LayerStack
+    data = _prepared()
+    ambient = LayerStack(layers=[Layer("air", thickness=1.518e-3, material=np.array([[N_AIR, 0.0]]))])
+    default = optimize_refractive_index(data)
+    referenced = optimize_refractive_index(data, reference_stack=ambient)
+    np.testing.assert_allclose(referenced.optimized.n, default.optimized.n, rtol=1e-9, equal_nan=True)
+    np.testing.assert_allclose(referenced.optimized.k, default.optimized.k, rtol=1e-7, atol=1e-12,
+                               equal_nan=True)
+    assert referenced.optimized.reference_stack is ambient
+    with pytest.raises(NotImplementedError, match="reference"):
+        referenced.to_csv(tmp_path / "result.csv", material="COC")

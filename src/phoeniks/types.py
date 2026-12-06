@@ -315,6 +315,8 @@ class OptimizedResult:
     layer_stack : LayerStack | None
         The stack the transfer function was built from, which the result file describes.
         None for a result not computed by optimize_refractive_index.
+    reference_stack : LayerStack | None
+        The known layers the reference was measured through. None for the ambient medium.
     """
     n: np.ndarray
     k: np.ndarray
@@ -323,6 +325,7 @@ class OptimizedResult:
     error_function: str
     optimization_algorithm: str
     layer_stack: "LayerStack | None" = None
+    reference_stack: "LayerStack | None" = None
 
 
 @dataclass
@@ -527,6 +530,9 @@ class THzData:
         if stack is not None and len(stack.layers) != 1:
             raise NotImplementedError("a result file describes a single slab so far, this "
                                       f"result comes from a stack of {len(stack.layers)} layers")
+        if self.optimized is not None and self.optimized.reference_stack is not None:
+            raise NotImplementedError("a result file describes an ambient reference so far, this "
+                                      "result comes from a reference stack")
         n_ambient = stack.n_ambient if stack is not None else N_AIR
         chosen = [name for name in CSV_COLUMNS if name in columns]
         prov = provenance()
