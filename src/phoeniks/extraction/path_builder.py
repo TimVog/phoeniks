@@ -167,7 +167,7 @@ class PathBuilder:
     The transfer function is the sample stack's against the reference stack's, H = TF_sample /
     TF_reference, each a sum over its own paths. Without a reference stack the reference is
     the ambient medium over the sample's thickness. A reference stack, for example the empty
-    cell for a liquid in a cell, holds known layers only. Where the two stacks differ in
+    cuvette for a liquid in a cuvette, holds known layers only. Where the two stacks differ in
     thickness, the thinner one is made up with ambient medium.
     """
 

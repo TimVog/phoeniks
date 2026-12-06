@@ -378,7 +378,7 @@ def _check_delay(data: THzData, sample: LayerStack, reference: LayerStack | None
     """Warn when the sample's pulse arrives earlier or later behind the reference's than the
     layers allow, with the solved layers anywhere in n_bounds.
 
-    Too early is a layer not in the beam as the stack says, a cell not filled where the beam
+    Too early is a layer not in the beam as the stack says, a cuvette not filled where the beam
     passes for example, or a moved time zero. Too late is a moved time zero: a delay line moved
     between the measurements, a filter in the probe beam, a change in purging. The margin, a
     twentieth of the range and 20 fs, leaves room for a group index a little off the bounds."""
@@ -406,7 +406,7 @@ def _check_delay(data: THzData, sample: LayerStack, reference: LayerStack | None
     if delay < shortest - margin:
         logger.warning(f"The sample's pulse arrives {fmt(delay)} behind the reference's, less than "
                        f"the {fmt(shortest)} the layers allow with n >= {n_low}. Is every layer in the "
-                       f"beam as the stack says, a cell filled where the beam passes? Or {moved}")
+                       f"beam as the stack says, a cuvette filled where the beam passes? Or {moved}")
     elif delay > longest + margin:
         logger.warning(f"The sample's pulse arrives {fmt(delay)} behind the reference's, more than "
                        f"the {fmt(longest)} the layers allow with n <= {n_high}. Or {moved}")
@@ -442,8 +442,8 @@ def optimize_refractive_index(
         Refractive index of the ambient medium, which the sample replaces in the beam
         path. Default N_AIR, dry air.
     reference_stack : LayerStack | None
-        The known layers the reference was measured through, for example the empty cell for a
-        liquid in a cell. Default None, the reference is the ambient medium over the sample's
+        The known layers the reference was measured through, for example the empty cuvette for a
+        liquid in a cuvette. Default None, the reference is the ambient medium over the sample's
         thickness.
 
     Returns

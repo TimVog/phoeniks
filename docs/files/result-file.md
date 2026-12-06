@@ -169,7 +169,7 @@ in its beam, as the usual reference measurement through air.
 | `<role>_layer<K>_thickness` | Its thickness, with a unit. |
 | `<role>_layer<K>_thickness_source` | `user` when typed, `file` when read from that input's header, `algorithm` when phoeniks found it. |
 | `<role>_layer<K>_thickness_method` | Only for a thickness phoeniks found: the algorithm, or how several were combined, such as "median of oe, tv_dorney, tv_goumarre, seeded by quasi_space". |
-| `<role>_layer<K>_thickness_file`, `<role>_layer<K>_thickness_sha256` | Only for a thickness phoeniks found in another measurement, such as a cell's gap from the empty cell against air: the result file of that measurement, whose header says how, with its path from the session folder and its checksum. |
+| `<role>_layer<K>_thickness_file`, `<role>_layer<K>_thickness_sha256` | Only for a thickness phoeniks found in another measurement, such as a cuvette's gap from the empty cuvette against air: the result file of that measurement, whose header says how, with its path from the session folder and its checksum. |
 
 Both measurements span the same distance between emitter and detector. Where one stack is
 thinner than the other, its beam crosses the ambient medium over the difference.
@@ -283,8 +283,8 @@ format.
 ## Stacks of several layers { #stacks }
 
 From Python, phoeniks computes stacks of several layers. The GUI computes single slabs. Two
-examples show how a stack is written. A cuvette's empty cell, measured against air, gives the
-window material. The gap comes from the same measurement, from the fringes of the empty cell:
+examples show how a stack is written. An empty cuvette, measured against air, gives the
+window material. The gap comes from the same measurement, from the fringes of the empty cuvette:
 
 ```
 # format = 1
@@ -300,7 +300,7 @@ window material. The gap comes from the same measurement, from the fringes of th
 # sample_layer2_material = air
 # sample_layer2_thickness = 1.0 mm
 # sample_layer2_thickness_source = algorithm
-# sample_layer2_thickness_method = gap fringe in |H| of the empty cell against air
+# sample_layer2_thickness_method = gap fringe in |H| of the empty cuvette against air
 # sample_layer3_material = quartz
 # sample_layer3_thickness = 1.25 mm
 # sample_layer3_thickness_source = user
@@ -311,7 +311,7 @@ window material. The gap comes from the same measurement, from the fringes of th
 ...
 ```
 
-The filled cell, measured against the empty one, then gives the liquid, with the window known
+The filled cuvette, measured against the empty one, then gives the liquid, with the window known
 from the file before. The gap was found in that measurement, so its layer names the file
 of it:
 
@@ -327,7 +327,7 @@ of it:
 # reference_layer2_material = air
 # reference_layer2_thickness = 1.0 mm
 # reference_layer2_thickness_source = algorithm
-# reference_layer2_thickness_method = gap fringe in |H| of the empty cell against air
+# reference_layer2_thickness_method = gap fringe in |H| of the empty cuvette against air
 # reference_layer2_thickness_file = runs/run-001/quartz.csv
 # reference_layer2_thickness_sha256 = ...
 # reference_layer3_material = quartz
@@ -341,7 +341,7 @@ of it:
 # sample_layer2_material = ethanol
 # sample_layer2_thickness = 1.0 mm
 # sample_layer2_thickness_source = algorithm
-# sample_layer2_thickness_method = gap fringe in |H| of the empty cell against air
+# sample_layer2_thickness_method = gap fringe in |H| of the empty cuvette against air
 # sample_layer2_thickness_file = runs/run-001/quartz.csv
 # sample_layer2_thickness_sha256 = ...
 # sample_layer3_material = quartz

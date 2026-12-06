@@ -145,9 +145,9 @@ def test_an_ambient_reference_stack_is_the_default_reference():
 
 
 def test_a_cell_is_referenced_to_the_empty_cell():
-    """Water in a cell measured against the empty cell: H = TF(filled) / TF(empty). The
+    """Water in a cuvette measured against the empty cuvette: H = TF(filled) / TF(empty). The
     windows and their echoes divide out only in part, so the model needs both stacks. Checked
-    against the transfer-matrix result of the two cells."""
+    against the transfer-matrix result of the two cuvettes."""
     omega = 2 * np.pi * 1e12
     water = complex(2.2, -0.6)
     filled = _transfer_matrix_reference([1.95, water, 1.95], [1e-3, 100e-6, 1e-3], omega, 1.0)

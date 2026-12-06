@@ -1,17 +1,17 @@
-"""The gap of a cell from its empty measurement against air."""
+"""The gap of a cuvette from its empty measurement against air."""
 import numpy as np
 import pytest
 
 from phoeniks import calculate_fft, cut_time, interpolate, load, window
 from phoeniks.extraction.path_builder import PathBuilder, PathBuilderConfig
-from phoeniks.thickness.cell import cell_gap
+from phoeniks.thickness.cuvette import cuvette_gap
 from phoeniks.types import Layer, LayerStack
 
 D_WINDOW = 1e-3
 
 
 def _empty_cell_against_air(gap, n_window=1.95, k_slope=0.004, max_echoes=3):
-    """Air and an empty cell computed from it: two 1 mm windows, k rising with frequency."""
+    """Air and an empty cuvette computed from it: two 1 mm windows, k rising with frequency."""
     dt, size = 20e-15, 4096
     t = np.arange(size) * dt
     t0, tau = 10e-12, 0.25e-12
@@ -19,9 +19,9 @@ def _empty_cell_against_air(gap, n_window=1.95, k_slope=0.004, max_echoes=3):
     f = np.fft.rfftfreq(size, dt)
     grid = np.linspace(0.05e12, 6e12, 400)
     glass = np.column_stack([grid, np.full_like(grid, n_window), k_slope * grid / 1e12])
-    cell = LayerStack([Layer("glass", D_WINDOW, glass), Layer("gap", gap, np.array([[1.0, 0.0]])),
+    cuvette = LayerStack([Layer("glass", D_WINDOW, glass), Layer("gap", gap, np.array([[1.0, 0.0]])),
                        Layer("glass", D_WINDOW, glass)], n_ambient=1.0)
-    h = PathBuilder(cell, PathBuilderConfig(max_echoes=max_echoes, amplitude_cutoff=1e-6)).build_transfer_function()
+    h = PathBuilder(cuvette, PathBuilderConfig(max_echoes=max_echoes, amplitude_cutoff=1e-6)).build_transfer_function()
     omega = 2 * np.pi * f
     inside = (f >= grid[0]) & (f <= grid[-1])
     spectrum = np.zeros_like(omega, dtype=complex)
@@ -51,7 +51,7 @@ def test_the_gap_comes_from_the_magnitude_of_the_empty_cell(gap, window_echoes):
     # Two echo levels where the trace holds the windows' echoes too, three otherwise: the model
     # grows fast with the paths, and two show the side minima as well
     echoes = 2 if window_echoes else 3
-    found = cell_gap(_prepared(gap, window_echoes, echoes), front=D_WINDOW, back=D_WINDOW,
+    found = cuvette_gap(_prepared(gap, window_echoes, echoes), front=D_WINDOW, back=D_WINDOW,
                      gap_range=(0.5 * gap, 2.0 * gap), n_ambient=1.0, max_echoes=echoes)
     assert found.value == pytest.approx(gap, abs=2e-6)
     assert found.n_window == pytest.approx(1.95, abs=0.01)
@@ -61,7 +61,7 @@ def test_the_gap_comes_from_the_magnitude_of_the_empty_cell(gap, window_echoes):
 def test_a_gap_on_the_edge_of_its_range_is_no_gap():
     """A minimum resting on the edge of the range searched found none: the 150 um gap just
     below a range from 160 um."""
-    found = cell_gap(_prepared(150e-6, False), front=D_WINDOW, back=D_WINDOW,
+    found = cuvette_gap(_prepared(150e-6, False), front=D_WINDOW, back=D_WINDOW,
                      gap_range=(160e-6, 320e-6), n_ambient=1.0)
     assert np.isnan(found.value)
     assert "edge" in found.reason

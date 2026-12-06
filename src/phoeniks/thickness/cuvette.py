@@ -1,9 +1,11 @@
-"""The gap of a cell, from the empty cell measured against the ambient medium (air, nitrogen, ...).
+"""The gap of a cuvette, from the empty cuvette measured against the ambient medium (air, nitrogen, ...).
+
+A cuvette here is any two windows with a gap between them, of equal or different thickness.
 
 The gap between the windows rings as a Fabry-Perot fringe in the transfer function's magnitude,
 with a period of c / (2 gap). The magnitude does not change when the time zero moves between the
 two measurements, a moved delay line for example, which the phase would carry. So the gap is
-fitted to |H| alone: for each trial gap, PathBuilder models the cell with the echoes the trace
+fitted to |H| alone: for each trial gap, PathBuilder models the cuvette with the echoes the trace
 holds, and the windows' n and k (k rising in proportion to frequency) are fitted to log|H|.
 
 The windows' n found on the way is less reliable than the gap: in a focused beam, thick windows
@@ -24,8 +26,8 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
-class CellGap:
-    """What cell_gap found.
+class CuvetteGap:
+    """What cuvette_gap found.
 
     Attributes
     ----------
@@ -50,10 +52,10 @@ class CellGap:
     reason: str = ""
 
 
-def cell_gap(data: THzData, front: float, back: float, gap_range: tuple[float, float],
+def cuvette_gap(data: THzData, front: float, back: float, gap_range: tuple[float, float],
              n_bounds: tuple[float, float] = (1.3, 5.0), n_ambient: float = N_AIR,
-             points: int = 200, coarse: int = 16, max_echoes: int = 3) -> CellGap:
-    """The gap of a cell from |H| of the empty cell (sample) against the ambient medium alone
+             points: int = 200, coarse: int = 16, max_echoes: int = 3) -> CuvetteGap:
+    """The gap of a cuvette from |H| of the empty cuvette (sample) against the ambient medium alone
     (reference), which also fills the gap.
 
     Parameters
@@ -95,10 +97,10 @@ def cell_gap(data: THzData, front: float, back: float, gap_range: tuple[float, f
     n_expected: list[float | None] = [None]
 
     def misfit(gap: float) -> float:
-        cell = LayerStack([Layer("window", front, "solve"),
+        cuvette = LayerStack([Layer("window", front, "solve"),
                            Layer("gap", gap, np.array([[n_ambient, 0.0]])),
                            Layer("window", back, "solve")], n_ambient=n_ambient)
-        model = PathBuilder(cell, PathBuilderConfig(max_echoes=max_echoes, time_cutoff=cutoff, n_bounds=n_bounds,
+        model = PathBuilder(cuvette, PathBuilderConfig(max_echoes=max_echoes, time_cutoff=cutoff, n_bounds=n_bounds,
                                                     n_expected=n_expected[0],
                                                     amplitude_cutoff=1e-4)).build_transfer_function()
 
@@ -128,13 +130,13 @@ def cell_gap(data: THzData, front: float, back: float, gap_range: tuple[float, f
     best = int(np.argmin(rms))
     if best in (0, len(grid) - 1):
         reason = f"ended at the edge of its range, {grid[best] * 1e6:.1f} um"
-        logger.warning(f"cell_gap found no gap: {reason}")
-        return CellGap(np.nan, np.nan, np.nan, float(rms[best]), sorted(trials), reason)
+        logger.warning(f"cuvette_gap found no gap: {reason}")
+        return CuvetteGap(np.nan, np.nan, np.nan, float(rms[best]), sorted(trials), reason)
     refined = minimize_scalar(misfit, bounds=(grid[best - 1], grid[best + 1]), method="bounded",
                               options={"xatol": 0.1e-6})
     gap = float(refined.x)
     if gap not in fits:
         misfit(gap)
     n_window, slope = fits[gap]
-    logger.info(f"cell_gap: {gap * 1e6:.1f} um, windows n {n_window:.4f}, k {slope:.4f} f/THz")
-    return CellGap(gap, float(n_window), float(slope), float(refined.fun), sorted(trials))
+    logger.info(f"cuvette_gap: {gap * 1e6:.1f} um, windows n {n_window:.4f}, k {slope:.4f} f/THz")
+    return CuvetteGap(gap, float(n_window), float(slope), float(refined.fun), sorted(trials))

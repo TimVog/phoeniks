@@ -250,7 +250,7 @@ def _prepared_with_offset(sample_time_offset):
 def test_a_delay_the_layers_cannot_explain_is_said(caplog, offset, words):
     """COC, 1.518 mm, n between 1.4 and 1.8: the sample's pulse may arrive 2.0 to 4.1 ps behind
     the reference's. A delay outside that is a moved time zero, or a layer not in the beam as
-    the stack says (a cell not filled where the beam passes)."""
+    the stack says (a cuvette not filled where the beam passes)."""
     import logging
     data = _prepared_with_offset(offset)
     with caplog.at_level(logging.WARNING, logger="phoeniks.extraction.optimization"):

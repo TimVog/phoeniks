@@ -375,8 +375,8 @@ def _check_layers(keys: dict[str, str], problems: list[str],
             if (source == "algorithm") != ("thickness_method" in fields):
                 problems.append(f"{name}_thickness_method belongs to a thickness the algorithm "
                                 "found, and only there")
-            # A thickness found in another measurement, such as a cell's gap from the empty
-            # cell: the result file whose header says how
+            # A thickness found in another measurement, such as a cuvette's gap from the empty
+            # cuvette: the result file whose header says how
             if "thickness_file" in fields or "thickness_sha256" in fields:
                 if source != "algorithm":
                     problems.append(f"{name}_thickness_file belongs to a thickness the algorithm "
