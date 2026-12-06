@@ -177,13 +177,10 @@ def prepare_spectrum(data: THzData, cfg: ExtractionConfig, report=None) -> THzDa
         data = phoeniks.window(data, auto_detect=True, t_rolloff=w.t_rolloff)
 
     announce("transforming")
-    data = phoeniks.calculate_fft(data, noise_start=cfg.bandwidth.noise_start)
-
-    band, detected = cfg.bandwidth, data.windowed.freq_range
-    if band.freq_range is not None:
-        data.windowed.freq_range = band.freq_range
-    elif band.freq_low_floor is not None and detected is not None and detected[0] < band.freq_low_floor:
-        data.windowed.freq_range = (band.freq_low_floor, detected[1])
+    data = phoeniks.calculate_fft(data, noise_start=cfg.bandwidth.noise_start,
+                                  freq_low_floor=cfg.bandwidth.freq_low_floor)
+    if cfg.bandwidth.freq_range is not None:
+        data.windowed.freq_range = cfg.bandwidth.freq_range
 
     return data
 

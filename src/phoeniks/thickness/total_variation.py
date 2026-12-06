@@ -402,8 +402,8 @@ def tv_dorney(data: THzData,
     n_initial = n_ambient + delta_time * c / d_guess
     k_initial = 0.0
     logger.info(f"Initial values for d={EngFormatter('m')(d_guess)}: n={n_initial:.2f}, k={k_initial:.2f}.")
-    # Construct frequency mask
-    freq_mask = (frequency >= freq_start) & (frequency <= freq_end)
+    # Construct frequency mask. Without 0 Hz, where the descent's step c / (omega * d) is infinite.
+    freq_mask = (frequency >= freq_start) & (frequency <= freq_end) & (frequency > 0)
     if np.sum(freq_mask) < 10:
         logger.warning("Frequency range too narrow for reliable TV calculation.")
     H_mask = H[freq_mask]

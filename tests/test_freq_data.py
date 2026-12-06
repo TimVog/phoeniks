@@ -49,3 +49,22 @@ def test_a_spectrum_without_signal_has_no_band():
     sam = 1e-6 * (rng.standard_normal(2001) + 1j * rng.standard_normal(2001))
     with pytest.raises(ValueError, match="No usable frequency band"):
         _detect_frequency_band(frequency, ref.astype(complex), sam, sam / ref, 0.0)
+
+
+def test_the_band_starts_no_lower_than_the_floor(windowed):
+    """The detection starts this example's band at 0 Hz. The floor was applied by the facade
+    and the GUI only, so a direct call to calculate_fft kept the band from 0 Hz."""
+    assert calculate_fft(windowed).windowed.freq_range[0] == 0.2e12
+    assert calculate_fft(windowed, freq_low_floor=0.5e12).windowed.freq_range[0] == 0.5e12
+
+
+def test_the_band_never_holds_the_dc_bin(windowed):
+    """Without a floor the band starts at the first frequency above 0 Hz. At DC the transfer
+    function carries no information, and the algorithms divide by the frequency."""
+    w = calculate_fft(windowed, freq_low_floor=None).windowed
+    assert w.freq_range[0] == w.frequency[1]
+
+
+def test_a_floor_above_the_band_is_refused(windowed):
+    with pytest.raises(ValueError, match="floor"):
+        calculate_fft(windowed, freq_low_floor=14e12)

@@ -196,3 +196,13 @@ def test_the_first_step_stays_inside_the_basin_of_the_seed(d, delta_time, f_top,
     of the phase at f. 2 % of a 20 mm seed, 400 um, landed one minimum over or on the wall."""
     from phoeniks.thickness.bounds import first_step
     assert first_step(d, delta_time, f_top) == pytest.approx(expected)
+
+
+def test_tv_dorney_leaves_out_the_dc_bin(coc):
+    """A band given from 0 Hz: at DC the descent's step c / (omega * d) is infinite and k stays
+    at its start, which entered the total variation."""
+    from phoeniks.thickness import tv_dorney
+    first = coc.windowed.frequency[1]
+    from_dc = tv_dorney(coc, d_guess=coc.echoes.d, freq_start=0.0).thickness.value
+    above_dc = tv_dorney(coc, d_guess=coc.echoes.d, freq_start=first).thickness.value
+    assert from_dc == above_dc

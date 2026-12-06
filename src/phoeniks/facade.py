@@ -32,11 +32,8 @@ def _run_window(data: THzData, cfg: ExtractionConfig) -> THzData:
                   t_rolloff=w.t_rolloff)
 
 def _apply_bandwidth(data: THzData, cfg: ExtractionConfig) -> None:
-    b, fr = cfg.bandwidth, data.windowed.freq_range
-    if b.freq_range is not None:
-        data.windowed.freq_range = b.freq_range
-    elif b.freq_low_floor is not None and fr is not None and fr[0] < b.freq_low_floor:
-        data.windowed.freq_range = (b.freq_low_floor, fr[1])
+    if cfg.bandwidth.freq_range is not None:
+        data.windowed.freq_range = cfg.bandwidth.freq_range
 
 def _set_thickness(data: THzData, thickness: float | str | None, cfg: ExtractionConfig) -> THzData:
     # Any real number, NumPy's included. A bool is an int to Python and no thickness.
@@ -114,7 +111,8 @@ def extract(
                           main_pulse_half_width=cfg.echo.main_pulse_half_width,
                           n_ambient=cfg.ambient.n)
     data = _run_window(data, cfg)
-    data = calculate_fft(data, noise_start=cfg.bandwidth.noise_start)
+    data = calculate_fft(data, noise_start=cfg.bandwidth.noise_start,
+                         freq_low_floor=cfg.bandwidth.freq_low_floor)
 
     _apply_bandwidth(data, cfg)
 
