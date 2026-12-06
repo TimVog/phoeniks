@@ -137,6 +137,26 @@ surrounding medium, is known beforehand and listed with a number.
 A known material comes either from a file or from two numbers. Air is written with its index
 1.00027 and \(k = 0\).
 
+## A material from the user's own file { #translated }
+
+A known material can come from a file the user brings, n and the absorption per frequency from a
+paper for example. The session keeps that file untouched in `raw/`, and the run writes its
+translation into phoeniks's format: frequency in THz, \(n\) and \(k\), by increasing
+frequency. Its header has no measurements and no layers. It says where the numbers came from
+and how they were read, and a result that uses the material names the translation as
+`known_material<J>_file`.
+
+| Key | Meaning |
+|-----|---------|
+| `source_file`, `source_sha256` | The user's file in the session, and its checksum. |
+| `source_frequency_column`, `source_frequency_unit` | The column of the frequency, counted from 1, and its unit: Hz, GHz, THz, or 1/cm for a wavenumber. |
+| `source_n_column` | The column of \(n\). |
+| `source_absorption_column`, `source_absorption` | The column of the absorption and what it holds: `k`, `alpha (1/cm)` or `alpha (1/m)`, the power absorption coefficient, turned into \(k = \alpha c / (4 \pi f)\). |
+
+A file whose frequency runs backwards, as wavenumber exports often do, is read reversed. One
+whose frequency neither increases nor decreases throughout, or repeats, is refused, as are
+fewer than two rows, a value that is not a number, and \(n\) not above 0.
+
 ## Settings { #settings }
 
 These keys record the settings of the computation.

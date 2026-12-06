@@ -47,7 +47,12 @@ CORE = tuple(re.compile(pattern) for pattern in (
     r"known_material[1-9][0-9]*_(file|sha256|n|k)",
     r"ambient",
     r"columns",
+    # A material translated from the user's own file: where it came from and how it was read
+    r"source_(file|sha256|frequency_column|frequency_unit|n_column|absorption_column|absorption)",
 ))
+
+SOURCE_KEYS = ("source_file", "source_sha256", "source_frequency_column", "source_frequency_unit",
+               "source_n_column", "source_absorption_column", "source_absorption")
 
 # The record keys phoeniks writes today: the settings of the computation.
 RECORD = (
@@ -99,6 +104,8 @@ def check(text: str, *, known_only: bool = False) -> list[str]:
         problems.append("the header has to start with format, then material")
     if keys.get("format") != str(FORMAT):
         problems.append(f"format is {keys.get('format')!r}, this check knows format {FORMAT}")
+    if "source_file" in keys:
+        return problems + _check_translation(keys, known_only)
     for key in ("material", "engine", "created", "columns", "ambient"):
         if not keys.get(key):
             problems.append(f"{key} is missing or empty")
@@ -122,6 +129,37 @@ def check(text: str, *, known_only: bool = False) -> list[str]:
         for name in sorted(names - set(known.values()) - {material}):
             problems.append(f"{role}: layer material {name} is neither the file's material "
                             "nor a known material")
+    return problems
+
+
+def _check_translation(keys: dict[str, str], known_only: bool) -> list[str]:
+    """A material translated from the user's file: no measurements, no stacks, its source."""
+    problems = []
+    for key in ("material", "engine", "created", "columns"):
+        if not keys.get(key):
+            problems.append(f"{key} is missing or empty")
+    for key in SOURCE_KEYS:
+        if not keys.get(key):
+            problems.append(f"{key} is missing or empty")
+    for key in keys:
+        if key.startswith(("reference_", "sample_", "known_material")) or key == "ambient":
+            problems.append(f"{key} has no place in a material translated from a file")
+        elif not is_core(key) and known_only and key not in RECORD:
+            problems.append(f"{key} is neither a core key nor a record key phoeniks writes")
+    if keys.get("source_file"):
+        problems += _path("source_file", keys["source_file"])
+    if keys.get("source_sha256") and not _SHA256.fullmatch(keys["source_sha256"]):
+        problems.append("source_sha256 has to be the 64 hexadecimal digits of sha256")
+    for key in ("source_frequency_column", "source_n_column", "source_absorption_column"):
+        value = keys.get(key)
+        if value and not (value.isdigit() and int(value) >= 1):
+            problems.append(f"{key} is {value!r}, a column counted from 1")
+    if keys.get("source_frequency_unit") not in (None, "", "Hz", "GHz", "THz", "1/cm"):
+        problems.append(f"source_frequency_unit {keys['source_frequency_unit']!r} is not one of "
+                        "Hz, GHz, THz, 1/cm")
+    if keys.get("source_absorption") not in (None, "", "k", "alpha (1/cm)", "alpha (1/m)"):
+        problems.append(f"source_absorption {keys['source_absorption']!r} is not one of k, "
+                        "alpha (1/cm), alpha (1/m)")
     return problems
 
 
