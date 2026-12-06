@@ -161,14 +161,14 @@ def test_a_cell_is_referenced_to_the_empty_cell():
 
 
 def test_a_reference_stack_that_cannot_be_known_is_refused():
-    """The reference is a measurement of known layers in the same surrounding medium."""
+    """The reference is a measurement of known layers in the same ambient medium."""
     config = PathBuilderConfig()
     unknown = LayerStack(layers=[Layer("film", thickness=1e-4)])
     no_thickness = LayerStack(layers=[Layer("glass", thickness=None, material=QUARTZ)])
     other_medium = LayerStack(layers=[Layer("glass", thickness=1e-3, material=QUARTZ)],
                               n_ambient=1.0)
     for reference, words in ((unknown, "unknown"), (no_thickness, "thickness"),
-                             (other_medium, "surrounding medium")):
+                             (other_medium, "ambient medium")):
         with pytest.raises(ValueError, match=words):
             PathBuilder(_stack([2.1]), config, reference_stack=reference)
 

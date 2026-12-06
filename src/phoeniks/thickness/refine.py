@@ -59,8 +59,8 @@ def pulse_index(data: THzData, d: float, n_ambient: float = N_AIR) -> float:
     d: float
         Thickness in (m).
     n_ambient: float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -102,8 +102,8 @@ def refine_single(data: THzData,
         Index that places qs_scheller's quasi-space window. Default None takes
         pulse_index(data, seed). The other algorithms ignore it.
     n_ambient: float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -199,8 +199,8 @@ def refine_thickness(data: THzData,
         Further arguments to extract_thickness_quasi_space, e.g. {"snr_threshold": 2.0}.
         Default None uses its defaults.
     n_ambient: float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
 
     Returns
     -------

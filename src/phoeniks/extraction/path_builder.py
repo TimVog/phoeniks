@@ -179,7 +179,7 @@ class PathBuilder:
         self._direct_duration = 0.0
 
     def _check_reference(self, reference: LayerStack) -> None:
-        """The reference is measured on known layers in the same surrounding medium."""
+        """The reference is measured on known layers in the same ambient medium."""
         for layer in reference.layers:
             if isinstance(layer.material, str):
                 raise ValueError(f"The reference stack's layer '{layer.name}' is unknown: a "
@@ -187,7 +187,7 @@ class PathBuilder:
             if layer.thickness is None or layer.thickness <= 0:
                 raise ValueError(f"The reference stack's layer '{layer.name}' needs a thickness.")
         if reference.n_ambient != self.layer_stack.n_ambient:
-            raise ValueError(f"The reference stack's surrounding medium (n = {reference.n_ambient}) "
+            raise ValueError(f"The reference stack's ambient medium (n = {reference.n_ambient}) "
                              f"differs from the sample's (n = {self.layer_stack.n_ambient}).")
 
     def _T(self, from_layer: int, to_layer: int) -> Transmission:

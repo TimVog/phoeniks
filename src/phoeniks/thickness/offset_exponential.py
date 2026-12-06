@@ -189,8 +189,8 @@ def oe_thickness(data: THzData,
     freq_end: float | None
         End frequency for OE fitness evaluation in (Hz). Default None uses data.windowed.freq_range.
     n_ambient: float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
 
     Returns
     -------

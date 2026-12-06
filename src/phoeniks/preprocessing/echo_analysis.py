@@ -657,8 +657,8 @@ def analyze_echoes(
         The main pulse extent is the sample peak +- main_pulse_half_width * FWHM of the
         reference pulse. Must be positive. Default 2.0
     n_ambient: float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
 
     Returns
     -------

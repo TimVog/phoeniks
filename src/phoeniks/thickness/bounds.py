@@ -37,8 +37,8 @@ def calculate_physical_constraints(time: np.ndarray,
     max_thickness: float  | None
         User-supplied maximum thickness to constrain search window in quasi-space. Default is None.
     n_ambient: float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -185,8 +185,8 @@ def compute_search_bounds(
     n_max : float
         Safety-rail maximum refractive index.  Default 8.0.
     n_ambient : float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
 
     Returns
     -------

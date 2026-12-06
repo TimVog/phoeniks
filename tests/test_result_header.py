@@ -196,7 +196,7 @@ def test_the_caller_says_a_thickness_came_from_the_file(tmp_path):
 
 def test_to_csv_refuses_what_it_cannot_describe(tmp_path):
     data = _make_full()
-    with pytest.raises(ValueError, match="surrounding medium"):
+    with pytest.raises(ValueError, match="ambient medium"):
         data.to_csv(tmp_path / "out.csv", material="air")
     with pytest.raises(ValueError, match="needs a name"):
         data.to_csv(tmp_path / "out.csv", material=" ")

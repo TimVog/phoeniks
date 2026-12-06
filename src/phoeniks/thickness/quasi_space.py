@@ -340,8 +340,8 @@ def extract_thickness_quasi_space(
         treated as its own window sidelobes and excluded from the SNR check. Default 0.15 (+-15%).
         Set to 0 to compare the fundamental against every other peak.
     n_ambient : float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -552,8 +552,8 @@ def qs_scheller(data: THzData,
         duvillaret/gauss-newton config with n_bounds=(n_min, n_max), k_bounds=(-0.05, 1.0),
         freq_step=2.
     n_ambient: float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
 
     Returns
     -------

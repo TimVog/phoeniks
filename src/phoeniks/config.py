@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass, field
 # Thayer. Between 15 and 25 °C it changes by less than 5 ppm. Dry air is nonpolar, so its
 # refractivity is the same at radio, THz and optical frequencies (Thayer). Water vapor adds
 # tens of ppm at THz frequencies (Yang et al.), which purging removes. Air is the default
-# surrounding medium, see AmbientConfig.
+# ambient medium, see AmbientConfig.
 #
 # G. D. Thayer,
 # "An improved equation for the radio refractive index of air,"
@@ -57,7 +57,7 @@ class ThicknessConfig: # -> only when thickness="auto": refine_thickness, or ext
     max_thickness: float | None = None # Narrows quasi-space's search in (m). None = from the data
 
 @dataclass
-class AmbientConfig: # -> n_ambient of every stage, the medium around the sample and in the reference path
+class AmbientConfig: # -> n_ambient of every stage. The ambient medium surrounds the sample and fills the rest of the beam path
     name: str = "air" # Its name in the result file
     n: float = N_AIR # Its refractive index, constant over frequency. N_AIR is dry air, 1.0 vacuum
 

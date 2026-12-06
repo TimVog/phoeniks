@@ -190,7 +190,7 @@ A value, shown in the thickness tree as the quasi-space seed.
 The thickness [quasi-space](steps.md#thickness-seed) found when the step opened. When
 quasi-space finds no Fabry-Pérot peak, the reading says so with a warning mark. The etalon
 fringes were then too weak to stand out, which happens on strongly absorbing samples, on
-samples whose index is close to the surrounding medium, and on thin ones whose fringe period is
+samples whose index is close to that of the surrounding air, and on thin ones whose fringe period is
 wider than the band. The seed then switches to the thickness from the echo timing when the echo
 analysis timed an echo. Otherwise enter a thickness, or widen the band with the lowest
 frequency.

@@ -108,9 +108,10 @@ When two inputs share a file name, the session keeps them as `raw/reference_<nam
 ## Layers { #layers }
 
 Each measurement's layers are what its beam passed through, in the order the beam meets them.
-The model counts the surrounding medium as layer 0 ([path enumeration](../theory/path-enumeration.md)),
-so the layers of the stack count from 1. A measurement without layer keys had only the
-surrounding medium in its beam, as the usual reference measurement through air.
+The ambient medium (key `ambient`) surrounds the layers and fills the rest of the beam path.
+The model counts it as layer 0 ([path enumeration](../theory/path-enumeration.md)), so the
+layers of the stack count from 1. A measurement without layer keys had only the ambient medium
+in its beam, as the usual reference measurement through air.
 
 | Key | Meaning |
 |-----|---------|
@@ -120,19 +121,19 @@ surrounding medium in its beam, as the usual reference measurement through air.
 | `<role>_layer<K>_thickness_method` | Only for a thickness phoeniks found: the algorithm, or how several were combined, such as "median of oe, tv_dorney, tv_goumarre, seeded by quasi_space". |
 
 Both measurements span the same distance between emitter and detector. Where one stack is
-thinner than the other, its beam crosses the surrounding medium over the difference.
+thinner than the other, its beam crosses the ambient medium over the difference.
 
 ## Materials { #materials }
 
 The material the file is about is computed. Every other material in the layers, and the
-surrounding medium, is known beforehand and listed with a number.
+ambient medium, is known beforehand and listed with a number.
 
 | Key | Meaning |
 |-----|---------|
 | `known_material<J>` | The material's name. |
 | `known_material<J>_file`, `known_material<J>_sha256` | A result file holding its \(n\) and \(k\), with its path from the session's root and its checksum. |
 | `known_material<J>_n`, `known_material<J>_k` | Or its \(n\) and \(k\) as two numbers, constant over frequency. |
-| `ambient` | The name of the known material around the stack. |
+| `ambient` | The name of the ambient medium, the known material around the stack. |
 
 A known material comes either from a file or from two numbers. Air is written with its index
 1.00027 and \(k = 0\).
@@ -180,7 +181,7 @@ Within format 1, every key keeps its meaning. A key that would change what the n
 such as an angle of incidence or a measurement in reflection, comes with format 2. A program
 that knows format 1 then sees that it cannot read such a file. Format 1 describes a
 measurement in transmission at normal incidence, through isotropic materials, with the same
-surrounding medium on both sides of the stack.
+ambient medium on both sides of the stack.
 
 Settings are different: a later phoeniks may record a new setting or drop one without a new
 format, and a program reading the file skips settings it does not know.

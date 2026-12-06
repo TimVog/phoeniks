@@ -438,8 +438,8 @@ def optimize_refractive_index(
         Called after each frequency with (frequencies done, frequencies in total, frequency
         in Hz, n, k), for progress and live display. See _optimize_nk_loop.
     n_ambient : float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
     reference_stack : LayerStack | None
         The known layers the reference was measured through, for example the empty cell for a
         liquid in a cell. Default None, the reference is the ambient medium over the sample's

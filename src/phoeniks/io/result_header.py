@@ -9,8 +9,8 @@ on the result file. In short:
   keys of each input start with its role, reference_ or sample_.
 - What the beam passed through in each measurement is a stack of layers in beam order,
   <role>_layerK_material and <role>_layerK_thickness, K counted from 1 because the model counts
-  the surrounding medium as layer 0. A role without layer keys had only the surrounding medium
-  in the beam.
+  the ambient medium as layer 0. A role without layer keys had only the ambient medium in the
+  beam.
 - Every layer's material is the file's material or a known material, known_materialJ = <name>
   with either a file (_file, _sha256) or constant n and k (_n, _k). ambient names the known
   material around the stack.

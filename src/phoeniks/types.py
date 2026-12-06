@@ -403,7 +403,7 @@ class LayerStack:
     layers : list[Layer]
         Ordered list of layers in beam propagation direction.
     n_ambient : float
-        Refractive index of surrounding medium. Default N_AIR, dry air (see there).
+        Refractive index of the ambient medium. Default N_AIR, dry air (see there).
     """
     layers: list[Layer]
     n_ambient: float = N_AIR
@@ -417,7 +417,7 @@ def _stack_keys(material: str, ambient: str, n_ambient: float, stacks: dict,
     """The layer keys of each role and the known materials, for a result from layer stacks.
 
     Known materials are numbered as they first appear in the beam, the sample's layers before
-    the reference's, the surrounding medium last unless a layer already named it."""
+    the reference's, the ambient medium last unless a layer already named it."""
     known: dict[str, dict[str, str]] = {}
 
     def register(name: str, given, where: str) -> None:
@@ -448,13 +448,13 @@ def _stack_keys(material: str, ambient: str, n_ambient: float, stacks: dict,
             layers[role] |= {f"{role}_layer{number}_material": name,
                              f"{role}_layer{number}_thickness": f"{float(layer.thickness) * 1e3!r} mm",
                              f"{role}_layer{number}_thickness_source": "user"}
-    register(ambient, np.array([[n_ambient, 0.0]]), "the surrounding medium")
-    surrounding: dict[str, str] = {}
+    register(ambient, np.array([[n_ambient, 0.0]]), "the ambient medium")
+    known_keys: dict[str, str] = {}
     for number, (name, entry) in enumerate(known.items(), start=1):
-        surrounding[f"known_material{number}"] = name
-        surrounding |= {f"known_material{number}_{field}": value for field, value in entry.items()}
-    surrounding["ambient"] = ambient
-    return layers, surrounding
+        known_keys[f"known_material{number}"] = name
+        known_keys |= {f"known_material{number}_{field}": value for field, value in entry.items()}
+    known_keys["ambient"] = ambient
+    return layers, known_keys
 
 
 @dataclass
@@ -582,10 +582,10 @@ class THzData:
         material = material.strip()
         if not material or "\n" in material:
             raise ValueError("the material needs a name of one line")
-        # The medium around the sample, as the extraction was configured
+        # The ambient medium, as the extraction was configured
         ambient = self.config.ambient.name if self.config is not None else AMBIENT_NAME
         if material == ambient:
-            raise ValueError(f"{ambient} names the surrounding medium, choose another name "
+            raise ValueError(f"{ambient} names the ambient medium, choose another name "
                              "for the material")
         stack = self.optimized.layer_stack if self.optimized is not None else None
         reference_stack = self.optimized.reference_stack if self.optimized is not None else None
@@ -603,9 +603,9 @@ class THzData:
         # In mm, the unit calipers read and the GUI asks for. repr is the shortest text that
         # reads back to the same float, so nothing is rounded beyond the unit conversion.
         if stacked:
-            layers, surrounding = _stack_keys(material, ambient, n_ambient,
-                                              {"reference": reference_stack, "sample": stack},
-                                              known_files or {})
+            layers, known_keys = _stack_keys(material, ambient, n_ambient,
+                                             {"reference": reference_stack, "sample": stack},
+                                             known_files or {})
         else:
             provided = self.thickness.method == "provided by user"
             layers = {"reference": {}, "sample": {
@@ -614,10 +614,10 @@ class THzData:
                 "sample_layer1_thickness_source": "user" if provided else "algorithm"}}
             if not provided:
                 layers["sample"]["sample_layer1_thickness_method"] = self.thickness.method
-            surrounding = {"known_material1": ambient,
-                           "known_material1_n": repr(float(n_ambient)),
-                           "known_material1_k": repr(0.0),
-                           "ambient": ambient}
+            known_keys = {"known_material1": ambient,
+                          "known_material1_n": repr(float(n_ambient)),
+                          "known_material1_k": repr(0.0),
+                          "ambient": ambient}
 
         settings = {}
         if self.config is not None:
@@ -644,7 +644,7 @@ class THzData:
                 layers[role][key] = value
             elif key.startswith(("reference_", "sample_")):
                 inputs[key.split("_", 1)[0]][key] = value
-            elif key in head or key in surrounding or is_core(key):
+            elif key in head or key in known_keys or is_core(key):
                 raise ValueError(f"{key} is written by to_csv itself")
             else:
                 settings[key] = value
@@ -680,7 +680,7 @@ class THzData:
                                         + [CSV_COLUMNS[name] for name in chosen])
         lines = [f"{key} = {value}" for key, value in
                  (head | inputs["reference"] | layers["reference"] | inputs["sample"]
-                  | layers["sample"] | surrounding | settings).items()]
+                  | layers["sample"] | known_keys | settings).items()]
         # header_extra passes what only the caller knows. It cannot add a key or a value the
         # format does not have: the header is checked as phoeniks's own tests check it.
         problems = check("\n".join(f"# {line}" for line in lines), known_only=True)

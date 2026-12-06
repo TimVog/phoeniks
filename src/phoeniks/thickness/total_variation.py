@@ -98,8 +98,8 @@ def tv_pathbuilder(
         Optimization settings for n,k extraction. If None, uses defaults with physics-informed
         freq_step computed from FP period.
     n_ambient : float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -237,7 +237,7 @@ def _dorney_gradient_descent(omega: np.ndarray,
     n_echoes: int | str
         Number of detected echoes.
     n_ambient: float
-        Refractive index of the surrounding medium. Default N_AIR, dry air.
+        Refractive index of the ambient medium. Default N_AIR, dry air.
     gain: float = 1.0
         Dimensionless initial step. The step at each frequency starts at
         gain * c / (omega * d_guess) and is halved whenever it does not lower the error there.
@@ -463,8 +463,8 @@ def _goumarre_extract_nk(omega: np.ndarray,
     iterations: int
         Number of bisection steps. Default is 40.
     n_ambient: float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
 
     Returns
     -------
@@ -574,8 +574,8 @@ def tv_goumarre(data: THzData,
     tolerance: float
         Tolerance of the optimization algorithm (stop condition) in (m). Default is 100 nm.
     n_ambient: float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
 
     Returns
     -------

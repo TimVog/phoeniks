@@ -43,7 +43,8 @@ measured transfer function
 H_\text{meas}(\omega) = \frac{S_\text{sam}(\omega)}{S_\text{ref}(\omega)} .
 \]
 
-The model writes the same ratio for a sample of thickness \(d\) in an ambient of index \(n_0\).
+The model writes the same ratio for a sample of thickness \(d\) in an ambient medium of index
+\(n_0\), the medium that surrounds the sample and fills the rest of the beam path.
 phoeniks takes \(n_0 = 1.00027\), the index of dry air at 18 °C and 1013.25 hPa
 [^thayer1974]. Dry air is nonpolar, so its index is the same at radio, THz and optical
 frequencies. Nitrogen at laboratory conditions lies within \(1\cdot10^{-5}\) of it
@@ -64,7 +65,7 @@ P(\omega) = \exp\!\left(-i\,\tilde{n}\,\frac{\omega d}{c}\right).
 \]
 
 The direct path through a single slab is \(t_{01}\,P\,t_{10}\). The reference crossed the same
-distance in the ambient, so the model is divided by \(\exp(-i n_0 \omega d / c)\):
+distance in the ambient medium, so the model is divided by \(\exp(-i n_0 \omega d / c)\):
 
 \[
 H_\text{model}(\omega) = t_{01}\, t_{10}\,
@@ -327,7 +328,7 @@ review the numerical methods for thickness determination [^mukherjee2021].
 | qs_scheller | yes, within its search range | at least one fringe period in the band | too few fringe periods |
 
 None of them works without fringes, on a thick absorbing sample or on a sample whose index matches
-its surroundings. The entered thickness is then the only source.
+that of the ambient medium. The entered thickness is then the only source.
 
 **Thinnest and thickest sample.** At least one fringe period has to fit into the usable band
 \(B\) (Scheller, Jansen and Koch [^scheller2009]),

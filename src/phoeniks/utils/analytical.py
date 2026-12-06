@@ -139,8 +139,8 @@ def get_initial_refractive_index(data: THzData,
         n, which stands out most at low frequencies, where the true n also varies least. And the
         range has to hold signal, which a fixed range need not.
     n_ambient: float
-        Refractive index of the medium around the sample, which the sample replaces in the
-        beam path. Default N_AIR, dry air.
+        Refractive index of the ambient medium, which the sample replaces in the beam
+        path. Default N_AIR, dry air.
 
     Returns
     -------

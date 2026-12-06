@@ -7,9 +7,9 @@ For a single slab the transfer function has a closed form, the
 in a cuvette, phoeniks builds it with `PathBuilder`, which writes \(H(f)\) as a sum over the
 paths a ray can take through the stack.
 
-The layers are numbered from the entry side. Layer 0 is the ambient in front of the stack, layers
-1 to \(N\) are the stack itself, and layer \(N+1\) is the ambient behind it. Each path is a
-product of three kinds of factors:
+The layers are numbered from the entry side. Layer 0 is the ambient medium in front of the stack,
+layers 1 to \(N\) are the stack itself, and layer \(N+1\) is the ambient medium behind it.
+Each path is a product of three kinds of factors:
 
 - \(t_{ab}\), the Fresnel transmission of the field from layer \(a\) into layer \(b\),
 - \(r_{ab}\), the Fresnel reflection of the field in layer \(a\) at its interface with layer \(b\),
