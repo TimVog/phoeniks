@@ -39,7 +39,10 @@ from pydantic import BaseModel, Field, ValidationError, ValidationInfo, field_va
 from pydantic_core import to_jsonable_python
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
+from starlette.middleware import Middleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
@@ -564,5 +567,37 @@ def cancel_job(job_id: str) -> dict:
     return job.as_dict()
 
 
+class OwnPageOnly:
+    """Answer the page this server serves, and nothing else that reaches 127.0.0.1.
+
+    A web page open in a browser on the same machine can send requests here. It cannot read
+    the answers, but the request still runs, and /api/save writes a file. A request that
+    changes something must come from this server's own origin, or carry none, and a body must
+    be JSON: a cross-origin request with that content type needs the server's permission
+    first, which it never gives. The host check in front of this refuses a site whose own
+    domain was made to point at 127.0.0.1.
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and scope["method"] not in ("GET", "HEAD"):
+            headers = Headers(scope=scope)
+            origin = headers.get("origin")
+            if origin is not None and origin != f"http://{headers.get('host')}":
+                await JSONResponse({"detail": "only the phoeniks page may use this server"},
+                                   status_code=403)(scope, receive, send)
+                return
+            content_type = headers.get("content-type", "").split(";")[0].strip()
+            if scope["method"] == "POST" and content_type != "application/json":
+                await JSONResponse({"detail": "the body must be JSON"},
+                                   status_code=415)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 app = Starlette(routes=[*ROUTES, Mount("/static", StaticFiles(directory=STATIC), name="static")],
+                middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"]),
+                            Middleware(OwnPageOnly)],
                 exception_handlers={HTTPException: refusal}, lifespan=lifespan)
