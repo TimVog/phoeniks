@@ -1,4 +1,4 @@
-"""The gap of a cell, from the empty cell measured against the surrounding medium (air, nitrogen, ...).
+"""The gap of a cell, from the empty cell measured against the ambient medium (air, nitrogen, ...).
 
 The gap between the windows rings as a Fabry-Perot fringe in the transfer function's magnitude,
 with a period of c / (2 gap). The magnitude does not change when the time zero moves between the
@@ -53,7 +53,7 @@ class CellGap:
 def cell_gap(data: THzData, front: float, back: float, gap_range: tuple[float, float],
              n_bounds: tuple[float, float] = (1.3, 5.0), n_ambient: float = N_AIR,
              points: int = 200, coarse: int = 16, max_echoes: int = 3) -> CellGap:
-    """The gap of a cell from |H| of the empty cell (sample) against the surrounding medium alone
+    """The gap of a cell from |H| of the empty cell (sample) against the ambient medium alone
     (reference), which also fills the gap.
 
     Parameters
