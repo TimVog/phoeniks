@@ -8,7 +8,7 @@ from typing import Literal
 import numpy as np
 
 from .config import N_AIR, ExtractionConfig
-from .io.result_header import FORMAT, NOTE, check, check_entry, is_core
+from .io.result_header import FORMAT, NOTE, RECORD, check, check_entry, is_core
 from .utils.provenance import provenance
 
 # The optional result columns, in the order they are written, with their column label
@@ -721,6 +721,9 @@ class THzData:
                      "frequency_grid_step": str(step)}
         if "alpha" in chosen:
             settings["alpha"] = "power absorption coefficient, alpha = 4 * pi * f * k / c"
+        # In the order the format lists them, whoever gave them
+        settings = dict(sorted(settings.items(), key=lambda item: RECORD.index(item[0])
+                               if item[0] in RECORD else len(RECORD)))
         # Same layout as the input files, so phoeniks.io.text reads a result back by name
         settings["columns"] = ", ".join(["frequency (THz)", "n"]
                                         + [CSV_COLUMNS[name] for name in chosen])
