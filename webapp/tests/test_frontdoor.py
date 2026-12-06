@@ -556,6 +556,34 @@ def test_a_result_the_gui_wrote_is_derived_again_from_its_header(tmp_path):
                                               for role in ("reference", "sample")})
 
 
+def test_the_gui_and_the_library_write_the_same_file(tmp_path):
+    """One measurement with the same settings, through the GUI and through phoeniks.extract():
+    the same numbers and the same header, apart from who wrote it, when, and the inputs' names."""
+    from phoeniks import extract
+    from phoeniks.config import ExtractionConfig, OptimizeConfig
+    from phoeniks.io.text import input_keys, read
+    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
+    job = wait_for_job(main.submit_job(request)["id"])
+    gui = main.result_file(main.ResultFileRequest(job=job["id"]))["csv"]
+
+    example = WEBAPP / "sample_data" / "coc"
+    files = {role: read(example / f"{role}.csv") for role in ("reference", "sample")}
+    data = extract(files["reference"].trace(), files["sample"].trace(), thickness=SAMPLE_MM * 1e-3,
+                   config=ExtractionConfig(optimize=OptimizeConfig(n_bounds=(1.4, 1.7))))
+    keys = {}
+    for role, table in files.items():
+        keys |= input_keys(role, table)
+    library = data.to_csv(tmp_path / "COC.csv", material="COC",
+                          header_extra=keys).read_text(encoding="utf-8")
+
+    differ = ("created", "interface", "reference_file", "sample_file")
+    def lines(text):
+        return [line for line in text.splitlines()
+                if not any(line.startswith(f"# {key} = ") for key in differ)]
+    assert lines(gui) == lines(library)
+    assert "# interface = GUI\n" in gui and "# interface = Python\n" in library
+
+
 def test_the_save_step_writes_the_chosen_columns_on_the_chosen_grid():
     """The finished job keeps its result on the server, so the file can be written with the
     columns and the grid chosen in the save step. Only the newest job keeps one."""

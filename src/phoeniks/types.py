@@ -64,10 +64,14 @@ class AppliedWindow:
         End of the flat part in (s)
     t_rolloff : float
         Length of the roll-off on each side of the flat part in (s)
+    source : str | None
+        "algorithm" when window() took the echo analysis's suggestion, "user" when it was given
+        the flat part.
     """
     start: float
     end: float
     t_rolloff: float
+    source: str | None = None
 
     @property
     def echo_limit(self) -> float:
@@ -622,7 +626,8 @@ class THzData:
     def _stage_settings(self, used: "OptimizedResult | None") -> dict[str, str]:
         """What each stage of the pipeline was called with, as the data recorded it, written
         also at its default: with these and the raw files the result can be derived again."""
-        settings: dict[str, str] = {}
+        # Who called the pipeline. The GUI says so in header_extra, the numbers do not depend on it
+        settings: dict[str, str] = {"interface": "Python"}
         thz = lambda f: exact(f, "THz")  # noqa: E731
         span = lambda low, high, unit: f"{float(low)!r} to {float(high)!r}{unit}"  # noqa: E731
         if self.cut is not None:
@@ -774,6 +779,8 @@ class THzData:
             settings |= {"window_start": f"{float(window_applied.start)!r} s",
                          "window_end": f"{float(window_applied.end)!r} s",
                          "window_rolloff": f"{float(window_applied.t_rolloff)!r} s"}
+            if window_applied.source is not None:
+                settings["window_source"] = window_applied.source
         if self.windowed is not None and self.windowed.freq_range is not None:
             settings["band"] = exact_span(*self.windowed.freq_range, "THz")
         settings |= self._stage_settings(used)

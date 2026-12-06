@@ -80,6 +80,7 @@ _INVISIBLE = frozenset("\u200b\u2060\ufeff")
 # pipeline. A result file holds every one that applies, also at its default, so that the header
 # and the raw files re-derive the result.
 RECORD = (
+    "interface",
     "time_cut_reference", "time_cut_sample",
     "max_frequency",
     "echo_n_range", "max_echoes", "echo_main_pulse_half_width",

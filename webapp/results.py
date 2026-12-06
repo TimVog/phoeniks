@@ -151,18 +151,17 @@ def grid_summary(data) -> dict:
 def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("alpha",),
                 full_grid: bool = False) -> str:
     """The result as phoeniks.THzData.to_csv writes it, with what the screen knows added."""
-    override = window_override(params)
     # The library says user for a provided thickness and algorithm for one it found. Only a
     # value read from the sample file's header needs saying here.
     extra = ({"sample_layer1_thickness_source": "file"}
              if params.get("thickness_origin") == "sample file header" else {}) | header
     noise = params.get("noise_from_thz")
-    # The settings themselves are the ones the data records, to_csv writes them. The screen adds
-    # where two of them came from.
+    # The settings are the ones the data records, to_csv writes them. The screen adds that it
+    # wrote the file, and where noise_from came from, which only it knows.
     extra |= {
+        "interface": "GUI",
         "noise_from_source": ("default" if noise is None or params.get("noise_from_default")
                               else "user"),
-        "window_source": "user" if override else "algorithm",
     }
     with tempfile.TemporaryDirectory() as folder:
         path = data.to_csv(Path(folder) / "results.csv", material=params.get("material")

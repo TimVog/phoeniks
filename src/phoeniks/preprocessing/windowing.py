@@ -134,7 +134,8 @@ def window(
         sam_spectrum=None,
         measured_transfer_function=None,
         freq_range=None,
-        applied_window=AppliedWindow(start=window_start, end=window_end, t_rolloff=t_rolloff),
+        applied_window=AppliedWindow(start=window_start, end=window_end, t_rolloff=t_rolloff,
+                                     source="algorithm" if auto_detect else "user"),
     )
     return THzData(
         raw=data.raw,

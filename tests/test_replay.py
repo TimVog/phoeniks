@@ -17,7 +17,7 @@ from phoeniks.types import Layer, LayerStack, ThicknessResult
 from phoeniks.utils.analytical import get_initial_refractive_index
 
 sys.path.insert(0, str(Path(__file__).parent))
-from replay import assert_rederived  # noqa: E402
+from replay import assert_rederived
 
 EXAMPLE = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
 
