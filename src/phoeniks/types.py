@@ -590,7 +590,13 @@ class THzData:
         stack = self.optimized.layer_stack if self.optimized is not None else None
         reference_stack = self.optimized.reference_stack if self.optimized is not None else None
         stacked = reference_stack is not None or (stack is not None and len(stack.layers) != 1)
+        # The index the model was computed with. The name above has to be that medium's
         n_ambient = stack.n_ambient if stack is not None else N_AIR
+        named_n = self.config.ambient.n if self.config is not None else N_AIR
+        if n_ambient != named_n:
+            raise ValueError(f"the ambient medium was computed with n = {n_ambient!r}, but "
+                             f"{ambient} has n = {named_n!r}. Name the medium in the data's "
+                             f"config, ExtractionConfig(ambient=AmbientConfig(name, n))")
         chosen = [name for name in CSV_COLUMNS if name in columns]
         prov = provenance()
 

@@ -204,11 +204,19 @@ def test_to_csv_refuses_what_it_cannot_describe(tmp_path):
         data.to_csv(tmp_path / "out.csv", header_extra={"known_material2": "quartz"})
 
 
-def test_the_ambient_index_comes_from_the_stack(tmp_path):
+def test_the_ambient_index_comes_from_the_stack_and_its_name_has_to_match(tmp_path):
+    """The model ran in vacuum, n = 1.0. A header calling that air with n = 1.0 would be wrong
+    either way, so the medium is named with its index in the config."""
+    from dataclasses import replace
+
+    from phoeniks.config import AmbientConfig, ExtractionConfig
     data = _make_full()
     data.optimized.layer_stack = LayerStack([Layer("COC", 1e-3)], n_ambient=1.0)
-    text = data.to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
-    assert "# known_material1_n = 1.0\n" in text
+    with pytest.raises(ValueError, match=r"computed with n = 1\.0, but air has n = 1\.00027"):
+        data.to_csv(tmp_path / "out.csv", material="COC")
+    named = replace(data, config=ExtractionConfig(ambient=AmbientConfig("vacuum", 1.0)))
+    text = named.to_csv(tmp_path / "out.csv", material="COC").read_text(encoding="utf-8")
+    assert "# known_material1 = vacuum\n# known_material1_n = 1.0\n" in text
 
 
 @pytest.mark.parametrize("change, problem", [
