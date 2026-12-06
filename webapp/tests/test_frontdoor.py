@@ -542,6 +542,20 @@ def test_an_optimizer_that_returns_nan_breaks_neither_the_live_plot_nor_the_resu
     assert converged["state"] == "warn" and "left as gaps" in converged["value"]
 
 
+def test_a_result_the_gui_wrote_is_derived_again_from_its_header(tmp_path):
+    """The header and the two raw files re-derive every number, as phoeniks's own tests do for a
+    file written from Python (tests/replay.py)."""
+    sys.path.insert(0, str(WEBAPP.parent / "tests"))
+    from replay import assert_rederived
+    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
+    job = wait_for_job(main.submit_job(request)["id"])
+    result = tmp_path / "COC.csv"
+    result.write_text(main.result_file(main.ResultFileRequest(job=job["id"]))["csv"], encoding="utf-8")
+    example = WEBAPP / "sample_data" / "coc"
+    assert_rederived(result, tmp_path, files={role: example / f"{role}.csv"
+                                              for role in ("reference", "sample")})
+
+
 def test_the_save_step_writes_the_chosen_columns_on_the_chosen_grid():
     """The finished job keeps its result on the server, so the file can be written with the
     columns and the grid chosen in the save step. Only the newest job keeps one."""
