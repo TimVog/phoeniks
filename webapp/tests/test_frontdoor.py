@@ -1978,3 +1978,21 @@ def test_a_backwards_scan_and_repeated_times_are_named_in_the_preview():
                               text="# columns = time (ps), a\n1,1\n2,2\n3,3\n")
     assert increasing["columns"][0]["decreasing"] is False
     assert increasing["columns"][0]["repeats"] == 0
+
+
+@pytest.mark.parametrize("half", [1.5, 3.0])
+def test_the_main_pulse_is_drawn_where_the_echo_search_masked_it(half):
+    """The marker was drawn at +-2 widths whatever the main pulse step set."""
+    plot = main.signal(main.SignalRequest(**measurement(), main_pulse_half_width=half))["plot"]
+    start, end = plot["main_pulse_ps"]
+    step = plot["time_ps"][1] - plot["time_ps"][0]
+    assert abs((end - start) - 2 * half * plot["pulse_width_ps"]) <= 2 * step
+
+
+def test_the_spectrum_of_an_uneven_trace_reaches_its_last_point():
+    """np.arange(t[0], t[-1], step) left the last point off the even grid."""
+    import serialize
+    t = np.r_[np.arange(10.0), 11.0]                # 0 to 11 with one double step
+    frequency, _, step, uneven = serialize._spectrum(t, np.sin(t))
+    assert uneven and step == 1.0
+    assert len(frequency) == len(np.fft.rfftfreq(12, 1.0))   # 12 points, 0 to 11

@@ -62,6 +62,9 @@ def scrub(text: str) -> str:
     return text.replace(_ROOT, ".").replace(_HOME, "~")
 
 Status = Literal["running", "done", "failed", "canceled"]
+# How many finished jobs the runner keeps besides the running ones and the one whose result the
+# save step reads. The page follows only its newest job of each kind.
+KEEP_FINISHED = 20
 Report = Callable[..., None]
 Work = Callable[[dict[str, Any], Report], dict[str, Any]]
 
@@ -296,6 +299,7 @@ class JobRunner:
         writers to one list with no order between them is a log that reads differently on
         different days.
         """
+        self._prune()
         job = Job(id=uuid.uuid4().hex[:12], kind=kind)
         job.say(f"{kind} started")
         for line in preamble:
@@ -337,6 +341,21 @@ class JobRunner:
         self.warm_up()
         return job
 
+    def _prune(self) -> None:
+        """Drop what no request can reach anymore: the processes of ended jobs, and finished
+        jobs beyond the newest KEEP_FINISHED. Running jobs stay, and so does every job that
+        holds a kept result, which the save step reads."""
+        with self._lock:
+            for job_id, process in list(self._processes.items()):
+                if self._jobs[job_id].status != "running" and not process.is_alive():
+                    del self._processes[job_id]
+            finished = sorted((job for job in self._jobs.values()
+                               if job.status != "running" and job.kept is None),
+                              key=lambda job: job.finished or 0.0)
+            for job in finished[:max(0, len(finished) - KEEP_FINISHED)]:
+                del self._jobs[job.id]
+                self._processes.pop(job.id, None)
+
     def _drain(self, job: Job, process: mp.process.BaseProcess, channel: Any) -> None:
         try:
             self._read(job, process, channel)
@@ -357,41 +376,57 @@ class JobRunner:
                     self._finish_if_dead(job, process)
                     return
                 continue
-            kind = message[0]
-            if kind == "progress":
-                job.done, job.total = message[1], message[2]
-                for name, values in (message[4] or {}).items():
-                    job.partial.setdefault(name, []).extend(values)
-                # A shorter message is a work function that reports no current state, which
-                # is every one of them until a fit needed to show where it was standing.
-                current = message[5] if len(message) > 5 else None
-                for name, value in (current or {}).items():
-                    job.latest[name] = value
-                # **An empty note is not nothing to report, it is nothing to say.** Work that
-                # reports every position sends a few hundred progress messages, and the count
-                # and the partial curve should follow every one of them while the log should
-                # not: it exists to be pasted into a message. So the worker decides what is
-                # worth a line, and silence here leaves the last one standing.
-                if message[3]:
-                    job.note = message[3]
-                    job.say(job.note)
-            elif kind == "result":
-                result = dict(message[1])
-                kept = result.pop("kept", None)
+            if self._receive(job, message):
+                return
+
+    def _receive(self, job: Job, message: tuple) -> bool:
+        """Take one message from the worker into the job. True when the job has ended.
+
+        A result or an error for a job that is no longer running is dropped: cancel marked
+        it, and the worker sent its answer before it was ended.
+        """
+        kind = message[0]
+        if kind == "progress":
+            job.done, job.total = message[1], message[2]
+            for name, values in (message[4] or {}).items():
+                job.partial.setdefault(name, []).extend(values)
+            # A shorter message is a work function that reports no current state, which
+            # is every one of them until a fit needed to show where it was standing.
+            current = message[5] if len(message) > 5 else None
+            for name, value in (current or {}).items():
+                job.latest[name] = value
+            # **An empty note is not nothing to report, it is nothing to say.** Work that
+            # reports every position sends a few hundred progress messages, and the count
+            # and the partial curve should follow every one of them while the log should
+            # not: it exists to be pasted into a message. So the worker decides what is
+            # worth a line, and silence here leaves the last one standing.
+            if message[3]:
+                job.note = message[3]
+                job.say(job.note)
+            return False
+        if kind == "result":
+            result = dict(message[1])
+            kept = result.pop("kept", None)
+            with self._lock:
+                if job.status != "running":
+                    return True
                 if kept is not None:
-                    with self._lock:
-                        for other in self._jobs.values():
-                            if other.kind == job.kind:
-                                other.kept = None
+                    for other in self._jobs.values():
+                        if other.kind == job.kind:
+                            other.kept = None
                     job.kept = kept
                 job.result, job.status, job.finished = result, "done", time.monotonic()
-                job.say(f"{job.kind} finished in {_duration(job.elapsed)}")
-                return
-            elif kind == "error":
+            job.say(f"{job.kind} finished in {_duration(job.elapsed)}")
+            return True
+        if kind == "error":
+            with self._lock:
+                if job.status != "running":
+                    return True
                 job.error, job.detail = message[1], message[2]
                 job.status, job.finished = "failed", time.monotonic()
-                job.say(f"{job.kind} failed: {job.error}")
-                return
+            job.say(f"{job.kind} failed: {job.error}")
+            return True
+        return False
 
     def _finish_if_dead(self, job: Job, process: mp.process.BaseProcess) -> None:
         """A worker that vanished without posting anything.
@@ -400,28 +435,30 @@ class JobRunner:
         segfault in a native library, or the operating system reclaiming memory. The exit code
         distinguishes them only weakly, so the message says what is actually known.
         """
-        if job.status != "running":
-            return
-        job.finished = time.monotonic()
-        if process.exitcode is not None and process.exitcode < 0:
-            job.status = "canceled"
-            # The reason, not the status again: this branch is the watcher noticing a
-            # process that a signal ended, which is what `cancel` does to it.
-            job.error = "terminated"
-        else:
-            job.status = "failed"
-            job.error = f"the worker exited with code {process.exitcode} and no result"
+        with self._lock:
+            if job.status != "running":
+                return
+            job.finished = time.monotonic()
+            if process.exitcode is not None and process.exitcode < 0:
+                job.status = "canceled"
+                # The reason, not the status again: this branch is the watcher noticing a
+                # process that a signal ended, which is what `cancel` does to it.
+                job.error = "terminated"
+            else:
+                job.status = "failed"
+                job.error = f"the worker exited with code {process.exitcode} and no result"
         job.say(f"{job.kind} {job.status}: {job.error}")
 
     def cancel(self, job_id: str) -> Job | None:
         with self._lock:
             job, process = self._jobs.get(job_id), self._processes.get(job_id)
-        if job is None or process is None or job.status != "running":
-            return job
-        # Marked first: taskkill takes a moment and leaves exit code 1, which the reader
-        # thread, seeing the process gone while the job still runs, would call a failure
-        job.status, job.error = "canceled", "canceled"
-        job.finished = time.monotonic()
+            if job is None or process is None or job.status != "running":
+                return job
+            # Marked first, under the lock the reader takes for a result: taskkill takes a
+            # moment and leaves exit code 1, which the reader thread, seeing the process gone
+            # while the job still runs, would call a failure
+            job.status, job.error = "canceled", "canceled"
+            job.finished = time.monotonic()
         job.say(f"{job.kind} canceled after {_duration(job.elapsed)}")
         _end(process)
         return job

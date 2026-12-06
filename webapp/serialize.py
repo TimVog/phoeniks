@@ -84,7 +84,8 @@ def _spectrum(t: np.ndarray, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, flo
     step = float(np.min(steps))
     uneven = bool((np.max(steps) - step) > 1e-6 * step)
     if uneven:
-        t_even = np.arange(t[0], t[-1], step)
+        # Counted rather than stepped, so the grid ends on the trace's last point
+        t_even = t[0] + step * np.arange(round((t[-1] - t[0]) / step) + 1)
         x = CubicSpline(t, x)(t_even)
     return np.fft.rfftfreq(len(x), step), np.abs(np.fft.rfft(x)), step, uneven
 
@@ -121,6 +122,7 @@ def signal_payload(data: THzData,
     effective = window if window is not None else suggested
 
     time_ps = interpolated.time * PS
+    masked = interpolated.time[debug.main_pulse_mask]
     payload = {
         "time_ps": _series(time_ps),
         "reference": _series(interpolated.ref_time_signal),
@@ -130,10 +132,8 @@ def signal_payload(data: THzData,
         "window_ps": [float(effective[0] * PS), float(effective[1] * PS)],
         "suggested_ps": [float(suggested[0] * PS), float(suggested[1] * PS)],
         "t_rolloff_ps": float(t_rolloff * PS),
-        "main_pulse_ps": [
-            float((debug.sam_peak_time - 2.0 * debug.pulse_width) * PS),
-            float((debug.sam_peak_time + 2.0 * debug.pulse_width) * PS),
-        ],
+        # The region the echo search left out as the main pulse, as wide as the step set it
+        "main_pulse_ps": [float(masked[0] * PS), float(masked[-1] * PS)],
         "pulse_width_ps": float(debug.pulse_width * PS),
         "rejected": [],
         "search_ps": None,
