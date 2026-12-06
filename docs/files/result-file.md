@@ -20,12 +20,16 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 # reference_amplitude_column = 2
 # reference_time_unit = s
 # reference_time_unit_source = file
+# reference_time_offset = 0.0 s
+# reference_time_offset_source = default
 # sample_file = raw/sample.csv
 # sample_sha256 = 5f0ccf81a9fd1e3090d3e49c47653cc4a0c357f19b84c14550ff19aa0840e91f
 # sample_time_column = 1
 # sample_amplitude_column = 2
 # sample_time_unit = s
 # sample_time_unit_source = file
+# sample_time_offset = 0.0 s
+# sample_time_offset_source = default
 # sample_layer1_material = COC
 # sample_layer1_thickness = 1.5177 mm
 # sample_layer1_thickness_source = user
@@ -96,7 +100,7 @@ by the spectrum of the reference measurement. The keys of each input start with 
 | `<role>_sha256` | The sha256 checksum of the input's bytes as they arrived. It identifies the file: a single changed byte changes it. |
 | `<role>_time_column`, `<role>_amplitude_column` | Which columns of the input hold the time and the amplitude, counted from 1 as a spreadsheet counts them. The columns' names can be read in the input itself. |
 | `<role>_time_unit`, `<role>_time_unit_source` | The unit of the time column, and whether the input's header stated it (`file`) or it was chosen in the GUI (`user`). |
-| `<role>_decimal_comma` | Present only when the GUI turned decimal commas into points before reading the input. |
+| `<role>_time_offset`, `<role>_time_offset_source` | How far the input's time axis was shifted, with a unit, and where that came from: `default` for 0 s, `user` when a moved delay line was entered. A delay line passed twice by a retroreflector shifts the time by twice its travel over \(c\). Always written, so a file also says that nothing was moved. |
 
 When two inputs share a file name, the session keeps them as `raw/reference_<name>` and
 `raw/sample_<name>`, and the header names them there.

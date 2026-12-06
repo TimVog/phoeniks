@@ -30,12 +30,16 @@ SLAB = f"""\
 # reference_amplitude_column = 2
 # reference_time_unit = s
 # reference_time_unit_source = file
+# reference_time_offset = 0.0 s
+# reference_time_offset_source = default
 # sample_file = raw/sample.csv
 # sample_sha256 = {SHA}
 # sample_time_column = 1
 # sample_amplitude_column = 2
 # sample_time_unit = ps
 # sample_time_unit_source = user
+# sample_time_offset = 0.0 s
+# sample_time_offset_source = default
 # sample_layer1_material = COC
 # sample_layer1_thickness = 1.5177 mm
 # sample_layer1_thickness_source = algorithm
@@ -56,8 +60,12 @@ CUVETTE_WINDOW = f"""\
 # created = 2027-03-01T20:00:00Z
 # reference_file = raw/air.csv
 # reference_sha256 = {SHA}
+# reference_time_offset = 0.0 s
+# reference_time_offset_source = default
 # sample_file = raw/empty.csv
 # sample_sha256 = {SHA}
+# sample_time_offset = 0.0 s
+# sample_time_offset_source = default
 # sample_layer1_material = quartz
 # sample_layer1_thickness = 1.25 mm
 # sample_layer1_thickness_source = user
@@ -82,6 +90,8 @@ CUVETTE_LIQUID = f"""\
 # created = 2027-03-01T20:00:00Z
 # reference_file = raw/empty.csv
 # reference_sha256 = {SHA}
+# reference_time_offset = 0.0 s
+# reference_time_offset_source = default
 # reference_layer1_material = quartz
 # reference_layer1_thickness = 1.25 mm
 # reference_layer1_thickness_source = user
@@ -93,6 +103,8 @@ CUVETTE_LIQUID = f"""\
 # reference_layer3_thickness_source = user
 # sample_file = raw/filled.csv
 # sample_sha256 = {SHA}
+# sample_time_offset = 0.0 s
+# sample_time_offset_source = default
 # sample_layer1_material = quartz
 # sample_layer1_thickness = 1.25 mm
 # sample_layer1_thickness_source = user
@@ -120,11 +132,15 @@ THIN_FILM = f"""\
 # created = 2027-03-01T20:00:00Z
 # reference_file = raw/substrate.csv
 # reference_sha256 = {SHA}
+# reference_time_offset = 0.0 s
+# reference_time_offset_source = default
 # reference_layer1_material = silicon
 # reference_layer1_thickness = 0.5 mm
 # reference_layer1_thickness_source = user
 # sample_file = raw/film.csv
 # sample_sha256 = {SHA}
+# sample_time_offset = 0.0 s
+# sample_time_offset_source = default
 # sample_layer1_material = silicon
 # sample_layer1_thickness = 0.5 mm
 # sample_layer1_thickness_source = user
@@ -178,14 +194,8 @@ def test_the_caller_says_a_thickness_came_from_the_file(tmp_path):
     assert "# sample_layer1_thickness_source = file\n" in text
 
 
-def test_to_csv_refuses_what_the_format_cannot_hold_yet(tmp_path):
+def test_to_csv_refuses_what_it_cannot_describe(tmp_path):
     data = _make_full()
-    data.optimized.layer_stack = LayerStack([Layer("quartz", 1.25e-3, np.ones((3, 2))),
-                                             Layer("ethanol", 1e-3),
-                                             Layer("quartz", 1.25e-3, np.ones((3, 2)))])
-    with pytest.raises(NotImplementedError, match="single slab"):
-        data.to_csv(tmp_path / "out.csv", material="ethanol")
-    data.optimized.layer_stack = None
     with pytest.raises(ValueError, match="surrounding medium"):
         data.to_csv(tmp_path / "out.csv", material="air")
     with pytest.raises(ValueError, match="needs a name"):
@@ -237,3 +247,100 @@ def test_an_unknown_record_key_is_a_decision_for_phoeniks_and_skipped_by_readers
     assert check(text) == []
     assert check(text, known_only=True) == [
         "polish is neither a core key nor a record key phoeniks writes"]
+
+
+QUARTZ_PER_FREQUENCY = np.array([[0.2e12, 1.95, 0.0], [2.0e12, 1.96, 0.01]])
+INPUTS = {"reference_file": "raw/empty.csv", "reference_sha256": SHA,
+          "sample_file": "raw/filled.csv", "sample_sha256": SHA}
+
+
+def _cell(middle, name):
+    return LayerStack([Layer("quartz", 1.25e-3, QUARTZ_PER_FREQUENCY), Layer(name, 1e-3, middle),
+                       Layer("quartz", 1.25e-3, QUARTZ_PER_FREQUENCY)])
+
+
+def _block(text, first, last):
+    """The header lines from the one starting with first to the one starting with last."""
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(first))
+    end = next(i for i, line in enumerate(lines) if line.startswith(last))
+    return lines[start:end + 1]
+
+
+def test_to_csv_writes_a_liquid_against_the_empty_cell(tmp_path):
+    """The stacks of both measurements, the window from the run's own file, air as a constant:
+    the same lines as the format's hand-written example."""
+    data = _make_full()
+    data.optimized.layer_stack = _cell("solve", "ethanol")
+    data.optimized.reference_stack = _cell(np.array([[1.00027, 0.0]]), "air")
+    text = data.to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=INPUTS,
+                       known_files={"quartz": ("runs/run-001/quartz.csv", SHA)}
+                       ).read_text(encoding="utf-8")
+    assert check(text, known_only=True) == []
+    assert (_block(text, "# reference_file", "# ambient")
+            == _block(CUVETTE_LIQUID, "# reference_file", "# ambient"))
+
+
+def test_to_csv_writes_the_window_from_the_empty_cell_against_air(tmp_path):
+    """Both windows are the computed material, the gap of air a known one, the reference air."""
+    data = _make_full()
+    data.optimized.layer_stack = LayerStack([Layer("quartz", 1.25e-3, "solve"),
+                                             Layer("air", 1e-3, np.array([[1.00027, 0.0]])),
+                                             Layer("quartz", 1.25e-3, "solve")])
+    extra = {"reference_file": "raw/air.csv", "reference_sha256": SHA,
+             "sample_file": "raw/empty.csv", "sample_sha256": SHA}
+    text = data.to_csv(tmp_path / "quartz.csv", material="quartz", header_extra=extra
+                       ).read_text(encoding="utf-8")
+    assert check(text, known_only=True) == []
+    assert (_block(text, "# reference_file", "# ambient")
+            == _block(CUVETTE_WINDOW, "# reference_file", "# ambient"))
+
+
+def test_a_known_material_per_frequency_needs_its_file(tmp_path):
+    """Its n and k per frequency are in a file of the session, which only the caller knows."""
+    data = _make_full()
+    data.optimized.layer_stack = _cell("solve", "ethanol")
+    with pytest.raises(ValueError, match="quartz"):
+        data.to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=INPUTS)
+
+
+def test_a_layer_says_where_its_thickness_came_from(tmp_path):
+    """The gap from the empty cell's fringe, the windows typed."""
+    data = _make_full()
+    data.optimized.layer_stack = _cell("solve", "ethanol")
+    data.optimized.reference_stack = _cell(np.array([[1.00027, 0.0]]), "air")
+    extra = INPUTS | {f"{role}_layer2_thickness_source": "algorithm" for role in ("reference", "sample")}
+    extra |= {f"{role}_layer2_thickness_method": "gap fringe in |H| of the empty cell against air"
+              for role in ("reference", "sample")}
+    text = data.to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=extra,
+                       known_files={"quartz": ("runs/run-001/quartz.csv", SHA)}
+                       ).read_text(encoding="utf-8")
+    assert check(text, known_only=True) == []
+    assert "# sample_layer2_thickness_source = algorithm\n" in text
+    assert "# sample_layer1_thickness_source = user\n" in text
+    with pytest.raises(ValueError, match="layer4"):
+        data.to_csv(tmp_path / "x.csv", material="ethanol",
+                    header_extra=INPUTS | {"sample_layer4_thickness_source": "user"},
+                    known_files={"quartz": ("runs/run-001/quartz.csv", SHA)})
+
+
+def test_every_input_records_its_time_offset(tmp_path):
+    """The delay line moved between air and the empty cell: the sample's time axis read shifted.
+    Every input records its offset, 0 s by default, so a file says that nothing was moved."""
+    data = _make_full()
+    extra = {"reference_file": "raw/air.csv", "reference_sha256": SHA,
+             "sample_file": "raw/empty.csv", "sample_sha256": SHA,
+             "sample_time_offset": "1.6678204759907602e-11 s", "sample_time_offset_source": "user"}
+    text = data.to_csv(tmp_path / "out.csv", material="COC", header_extra=extra).read_text(encoding="utf-8")
+    assert check(text, known_only=True) == []
+    assert "# reference_time_offset = 0.0 s\n# reference_time_offset_source = default\n" in text
+    assert "# sample_time_offset = 1.6678204759907602e-11 s\n" in text
+    assert any("sample_time_offset" in problem for problem in check(text.replace("1.6678204759907602e-11 s", "16.7 mm")))
+    assert any("reference_time_offset" in problem
+               for problem in check(text.replace("# reference_time_offset = 0.0 s\n", "")))
+
+
+def test_a_converted_decimal_comma_is_no_header_key():
+    """Turning decimal commas into points is how the GUI reads, nothing a user chose."""
+    from phoeniks.io.result_header import is_core
+    assert not is_core("sample_decimal_comma")

@@ -176,8 +176,7 @@ def test_a_frequency_gauss_newton_did_not_solve_is_nan(monkeypatch, caplog):
 
 def test_a_reference_stack_reaches_the_model_and_the_result(tmp_path):
     """The ambient medium written out as the reference stack gives the default result. The
-    stack is recorded, and the result file, which describes an ambient reference so far,
-    refuses it rather than describe the result wrongly."""
+    stack is recorded, and the result file describes it."""
     from phoeniks.config import N_AIR
     from phoeniks.types import Layer, LayerStack
     data = _prepared()
@@ -188,8 +187,11 @@ def test_a_reference_stack_reaches_the_model_and_the_result(tmp_path):
     np.testing.assert_allclose(referenced.optimized.k, default.optimized.k, rtol=1e-7, atol=1e-12,
                                equal_nan=True)
     assert referenced.optimized.reference_stack is ambient
-    with pytest.raises(NotImplementedError, match="reference"):
-        referenced.to_csv(tmp_path / "result.csv", material="COC")
+    from phoeniks.io.result_header import check
+    text = referenced.to_csv(tmp_path / "result.csv", material="COC").read_text(encoding="utf-8")
+    assert check(text, known_only=True) == []
+    assert "# reference_layer1_material = air\n" in text
+    assert "# known_material1 = air\n" in text and "known_material2" not in text
 
 
 def test_the_band_is_narrowed_to_where_the_known_materials_are_given(caplog):

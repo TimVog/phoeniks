@@ -41,7 +41,7 @@ CORE = tuple(re.compile(pattern) for pattern in (
     r"created",
     r"dependencies",
     r"(reference|sample)_(file|sha256|time_column|amplitude_column|time_unit"
-    r"|time_unit_source|decimal_comma)",
+    r"|time_unit_source|time_offset|time_offset_source)",
     r"(reference|sample)_layer[1-9][0-9]*_(material|thickness|thickness_source|thickness_method)",
     r"known_material[1-9][0-9]*",
     r"known_material[1-9][0-9]*_(file|sha256|n|k)",
@@ -142,6 +142,18 @@ def _check_inputs(keys: dict[str, str]) -> list[str]:
         source = keys.get(f"{role}_time_unit_source")
         if source is not None and source not in ("user", "file"):
             problems.append(f"{role}_time_unit_source is {source!r}, user or file")
+        # How far the input's time axis was shifted, 0 s unless a delay line moved between the
+        # measurements. Always written, so a file says that nothing was moved.
+        offset = keys.get(f"{role}_time_offset")
+        if offset is None:
+            problems.append(f"{role}_time_offset is missing")
+        else:
+            number, _, unit = offset.partition(" ")
+            if not _NUMBER.fullmatch(number) or unit not in TIME_UNITS:
+                problems.append(f"{role}_time_offset is {offset!r}, a number and one of "
+                                f"{', '.join(TIME_UNITS)}")
+            if keys.get(f"{role}_time_offset_source") not in ("user", "file", "default"):
+                problems.append(f"{role}_time_offset_source has to say user, file or default")
     return problems
 
 

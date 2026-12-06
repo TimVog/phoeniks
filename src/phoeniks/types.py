@@ -1,4 +1,5 @@
 import csv
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -404,6 +405,54 @@ class LayerStack:
     n_ambient: float = N_AIR
 
 
+_LAYER_KEY = re.compile(r"(reference|sample)_layer([1-9][0-9]*)_\w+")
+
+
+def _stack_keys(material: str, ambient: str, n_ambient: float, stacks: dict,
+                known_files: dict[str, tuple[str, str]]) -> tuple[dict, dict]:
+    """The layer keys of each role and the known materials, for a result from layer stacks.
+
+    Known materials are numbered as they first appear in the beam, the sample's layers before
+    the reference's, the surrounding medium last unless a layer already named it."""
+    known: dict[str, dict[str, str]] = {}
+
+    def register(name: str, given, where: str) -> None:
+        if name == material:
+            raise ValueError(f"{where}: {name} is the computed material, its layer has to be solved for")
+        if isinstance(given, np.ndarray) and given.shape == (1, 2):
+            entry = {"n": repr(float(given[0, 0])), "k": repr(float(given[0, 1]))}
+        elif name in known_files:
+            path, sha256 = known_files[name]
+            entry = {"file": path, "sha256": sha256}
+        else:
+            raise ValueError(f"{where}: the known material {name} is given per frequency. Pass "
+                             "its file in known_files, as {name: (path, sha256)}.")
+        if name in known and known[name] != entry:
+            raise ValueError(f"{where}: {name} is known twice, with different values")
+        known.setdefault(name, entry)
+
+    layers: dict[str, dict[str, str]] = {"reference": {}, "sample": {}}
+    for role in ("sample", "reference"):
+        stack = stacks[role]
+        for number, layer in enumerate(stack.layers if stack is not None else [], start=1):
+            solved = isinstance(layer.material, str) and layer.material == "solve"
+            name = material if solved else layer.name
+            if not solved:
+                register(name, layer.material, f"{role} layer {number}")
+            if layer.thickness is None:
+                raise ValueError(f"{role} layer {number} has no thickness")
+            layers[role] |= {f"{role}_layer{number}_material": name,
+                             f"{role}_layer{number}_thickness": f"{float(layer.thickness) * 1e3!r} mm",
+                             f"{role}_layer{number}_thickness_source": "user"}
+    register(ambient, np.array([[n_ambient, 0.0]]), "the surrounding medium")
+    surrounding: dict[str, str] = {}
+    for number, (name, entry) in enumerate(known.items(), start=1):
+        surrounding[f"known_material{number}"] = name
+        surrounding |= {f"known_material{number}_{field}": value for field, value in entry.items()}
+    surrounding["ambient"] = ambient
+    return layers, surrounding
+
+
 @dataclass
 class THzData:
     """Container for THz-TDS measurement data and processing results.
@@ -502,7 +551,8 @@ class THzData:
         return step, float(step * computed)
 
     def to_csv(self, path, *, material: str = "material", columns: tuple[str, ...] = ("alpha",),
-               full_grid: bool = False, header_extra: dict | None = None) -> Path:
+               full_grid: bool = False, header_extra: dict | None = None,
+               known_files: dict[str, tuple[str, str]] | None = None) -> Path:
         """Write the result in the valid band as text, how it was computed in a key = value
         header that follows the result file format (see phoeniks.io.result_header).
 
@@ -513,8 +563,14 @@ class THzData:
         full_grid. Values are written as computed, at repr.
 
         header_extra adds keys the caller knows: reference_ and sample_ keys about the input
-        files join the inputs, a sample_layer1_ key replaces the one written here, and every
-        other key joins the settings.
+        files join the inputs, a <role>_layerK_ key replaces the one written here (where a
+        thickness came from, for example), and every other key joins the settings.
+
+        A result from layer stacks (optimize_refractive_index with a layer_stack of several layers
+        or a reference_stack) writes each stack's layers. The layers solved for carry material,
+        every other layer is a known material under its name. A known material given per
+        frequency lives in a file of the session, which only the caller knows: known_files maps
+        its name to (path from the session's root, sha256).
         """
         unknown = set(columns) - set(CSV_COLUMNS)
         if unknown:
@@ -528,12 +584,8 @@ class THzData:
             raise ValueError(f"{ambient} names the surrounding medium, choose another name "
                              "for the material")
         stack = self.optimized.layer_stack if self.optimized is not None else None
-        if stack is not None and len(stack.layers) != 1:
-            raise NotImplementedError("a result file describes a single slab so far, this "
-                                      f"result comes from a stack of {len(stack.layers)} layers")
-        if self.optimized is not None and self.optimized.reference_stack is not None:
-            raise NotImplementedError("a result file describes an ambient reference so far, this "
-                                      "result comes from a reference stack")
+        reference_stack = self.optimized.reference_stack if self.optimized is not None else None
+        stacked = reference_stack is not None or (stack is not None and len(stack.layers) != 1)
         n_ambient = stack.n_ambient if stack is not None else N_AIR
         chosen = [name for name in CSV_COLUMNS if name in columns]
         prov = provenance()
@@ -546,16 +598,22 @@ class THzData:
 
         # In mm, the unit calipers read and the GUI asks for. repr is the shortest text that
         # reads back to the same float, so nothing is rounded beyond the unit conversion.
-        provided = self.thickness.method == "provided by user"
-        layer = {"sample_layer1_material": material,
-                 "sample_layer1_thickness": f"{float(self.thickness_m) * 1e3!r} mm",
-                 "sample_layer1_thickness_source": "user" if provided else "algorithm"}
-        if not provided:
-            layer["sample_layer1_thickness_method"] = self.thickness.method
-        surrounding = {"known_material1": ambient,
-                       "known_material1_n": repr(float(n_ambient)),
-                       "known_material1_k": repr(0.0),
-                       "ambient": ambient}
+        if stacked:
+            layers, surrounding = _stack_keys(material, ambient, n_ambient,
+                                              {"reference": reference_stack, "sample": stack},
+                                              known_files or {})
+        else:
+            provided = self.thickness.method == "provided by user"
+            layers = {"reference": {}, "sample": {
+                "sample_layer1_material": material,
+                "sample_layer1_thickness": f"{float(self.thickness_m) * 1e3!r} mm",
+                "sample_layer1_thickness_source": "user" if provided else "algorithm"}}
+            if not provided:
+                layers["sample"]["sample_layer1_thickness_method"] = self.thickness.method
+            surrounding = {"known_material1": ambient,
+                           "known_material1_n": repr(float(n_ambient)),
+                           "known_material1_k": repr(0.0),
+                           "ambient": ambient}
 
         settings = {}
         if self.config is not None:
@@ -569,21 +627,31 @@ class THzData:
             # The echoes the transfer function holds: those inside the window
             settings["model_echoes"] = str(int(self.optimized.n_echoes))
 
-        inputs = {}
+        inputs = {"reference": {}, "sample": {}}
         for key, value in (header_extra or {}).items():
             value = str(value)
             if "\n" in value:
                 raise ValueError(f"{key}: a header value is one line")
-            if key.startswith("sample_layer1_"):
-                layer[key] = value
+            layer_key = _LAYER_KEY.fullmatch(key)
+            if layer_key:
+                role, number = layer_key.group(1), layer_key.group(2)
+                if f"{role}_layer{number}_material" not in layers[role]:
+                    raise ValueError(f"{key}: the {role} has no layer{number}")
+                layers[role][key] = value
             elif key.startswith(("reference_", "sample_")):
-                inputs[key] = value
+                inputs[key.split("_", 1)[0]][key] = value
             elif key in head or key in surrounding or is_core(key):
                 raise ValueError(f"{key} is written by to_csv itself")
             else:
                 settings[key] = value
-        if layer["sample_layer1_thickness_source"] != "algorithm":
-            layer.pop("sample_layer1_thickness_method", None)
+        # How far each input's time axis was shifted: 0 s unless the caller says a delay line moved
+        for role in ("reference", "sample"):
+            inputs[role].setdefault(f"{role}_time_offset", "0.0 s")
+            inputs[role].setdefault(f"{role}_time_offset_source", "default")
+        for role_layers in layers.values():
+            for key in [k for k in role_layers if k.endswith("_thickness_source")]:
+                if role_layers[key] != "algorithm":
+                    role_layers.pop(key.replace("_source", "_method"), None)
 
         # With freq_step the extraction computed every freq_step-th frequency only. The rows are
         # taken from those, the adapted grid counted in them, so no row is a skipped NaN.
@@ -601,7 +669,8 @@ class THzData:
         settings["columns"] = ", ".join(["frequency (THz)", "n"]
                                         + [CSV_COLUMNS[name] for name in chosen])
         lines = [f"{key} = {value}" for key, value in
-                 (head | inputs | layer | surrounding | settings).items()]
+                 (head | inputs["reference"] | layers["reference"] | inputs["sample"]
+                  | layers["sample"] | surrounding | settings).items()]
 
         # Trim to the valid band: keep in-band rows (incl. in-band NaN), drop out-of-band
         fr = self.windowed.freq_range

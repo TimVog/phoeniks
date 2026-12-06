@@ -130,8 +130,6 @@ def header_lines(role: str, spec: dict) -> dict[str, str]:
         f"{role}_time_unit": spec["time_unit"],
         f"{role}_time_unit_source": "file" if stated else "user",
     }
-    if loaded.converted:
-        lines[f"{role}_decimal_comma"] = "converted to points"
     return lines
 
 
