@@ -557,24 +557,25 @@ def test_a_result_the_gui_wrote_is_derived_again_from_its_header(tmp_path):
 
 
 def test_the_gui_and_the_library_write_the_same_file(tmp_path):
-    """One measurement with the same settings, through the GUI and through phoeniks.extract():
-    the same numbers and the same header, apart from who wrote it, when, and the inputs' names."""
-    from phoeniks import extract
+    """One measurement with the same settings, through the GUI and through phoeniks.extract() and
+    save_result(), as a script would: the same numbers and the same header, apart from who wrote
+    it, when, and where the inputs are kept."""
+    import zipfile
+
+    from phoeniks import extract, save_result
     from phoeniks.config import ExtractionConfig, OptimizeConfig
-    from phoeniks.io.text import input_keys, read
+    from phoeniks.io.text import read
     request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
     job = wait_for_job(main.submit_job(request)["id"])
     gui = main.result_file(main.ResultFileRequest(job=job["id"]))["csv"]
 
     example = WEBAPP / "sample_data" / "coc"
     files = {role: read(example / f"{role}.csv") for role in ("reference", "sample")}
-    data = extract(files["reference"].trace(), files["sample"].trace(), thickness=SAMPLE_MM * 1e-3,
-                   config=ExtractionConfig(optimize=OptimizeConfig(n_bounds=(1.4, 1.7))))
-    keys = {}
-    for role, table in files.items():
-        keys |= input_keys(role, table)
-    library = data._to_csv(tmp_path / "COC.csv", material="COC",
-                          header_extra=keys).read_text(encoding="utf-8")
+    result = extract(files["reference"].trace(), files["sample"].trace(), thickness=SAMPLE_MM * 1e-3,
+                     material="COC", config=ExtractionConfig(optimize=OptimizeConfig(n_bounds=(1.4, 1.7))))
+    save_result(result, tmp_path / "COC.zip")
+    with zipfile.ZipFile(tmp_path / "COC.zip") as archive:
+        library = archive.read("COC/runs/run-001/COC.csv").decode("utf-8")
 
     differ = ("created", "interface", "reference_file", "sample_file")
     def lines(text):
