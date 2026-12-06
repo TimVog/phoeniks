@@ -11,7 +11,6 @@ from ..extraction.path_builder import PathBuilder, PathBuilderConfig
 from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_delay
 from ..types import N_AIR, Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
-from ..utils.signal import find_time_delay
 from .bounds import compute_search_bounds, first_step
 from .trials import at_wall, computed, edge, failure, recorded
 
@@ -208,72 +207,6 @@ def tv_pathbuilder(
     return replace(data, thickness=thickness_result)
 
 
-def _dorney_initialize_nk(time: np.ndarray,
-                          ref: np.ndarray,
-                          sam: np.ndarray,
-                          omega: np.ndarray,
-                          H: np.ndarray,
-                          n_echoes: int | str,
-                          d_guess: float,
-                          n_ambient: float = N_AIR,
-                          k_max: float = 0.5) -> tuple[float, float, float]:
-    """Returns estimate on the average refractive index by checking for the peak of the impulse response in time domain.
-
-    Parameters
-    ----------
-    time: np.ndarray
-        Time array of windowed data in (s).
-    omega: np.ndarray
-        Circular frequency array in (rad/s).
-    H: np.ndarray
-        Measured transfer function in frequency domain.
-    n_echoes: int | str
-        Number of echoes in the sample array. "infinite" for infinite echoes.
-    d_guess: float
-        Guess on sample thickness in (m).
-    n_ambient: float
-        Refractive index of the surrounding medium. Default N_AIR, dry air.
-    k_max: float
-        Maximum imaginary refractive index.
-
-    Returns
-    -------
-    tuple[float, float, float]
-        n_initial (Initial real part of the refractive index)
-        k_initial (Initial imaginary part of the refractive index)
-        delta_time (Time difference of main pulse in ref and sam, derived from impulse response in (s).)
-    """
-    K_STEP = 0.01
-    # Delta time from impulse response (somehow) did now work, use classic way in time domain
-    # We have to specify the number of points used for the FFT to recover the original time axis,
-    # otherwise the time axis would be longer due to the added zero-padding,
-    # which is not bringing any benefit for finding the peak in the impulse response
-    # H_time_domain = np.fft.irfft(H, n=len(time))
-    # Create proper time axis for irfft output (starts at 0!)
-    # dt = time[1] - time[0]
-    # t_irfft = np.arange(len(H_time_domain)) * dt
-    # delta_time = t_irfft[np.argmax(np.abs(H_time_domain))]
-    delta_time, _, _ = find_time_delay(time, ref, sam)
-    n_initial = (delta_time * c / d_guess) + n_ambient
-
-    # Build transfer function using PathBuilder
-    if n_echoes == "infinite":
-        max_echoes = 10  # Approximate infinite with high count
-    else:
-        max_echoes = int(n_echoes)
-
-    layer_stack = LayerStack([Layer("sample", thickness=d_guess)], n_ambient=n_ambient)
-    config = PathBuilderConfig(max_echoes=max_echoes)
-    builder = PathBuilder(layer_stack, config)
-    builder.build_paths()
-    H_model_func = builder.build_transfer_function()
-    k_initial = 0.0
-    H_model_abs = np.abs(H_model_func(omega, n_initial, k_initial))
-    while np.all(H_model_abs >= np.abs(H)) and k_initial < k_max:
-        k_initial += K_STEP
-        H_model_abs = np.abs(H_model_func(omega, n_initial, k_initial))
-    return n_initial, k_initial, delta_time
-
 def _dorney_gradient_descent(omega: np.ndarray,
                              H_meas: np.ndarray,
                              d_guess: float,
@@ -392,16 +325,15 @@ def tv_dorney(data: THzData,
             n_min: float = 1.2,
             n_max: float = 8.0,
             tolerance: float = 1e-7,
-            n_ambient: float = N_AIR,
-            k_max: float = 0.5) -> THzData:
+            n_ambient: float = N_AIR) -> THzData:
     """
     tv_dorney is a local thickness extraction algorithm from THz-TDS data.
     By measuring the introduced oscillation when providing the wrong thickness,
     one can vary the thickness to minimize these artifacts, leading to the true thickness of the sample.
 
     Original implementation of Dorney's total variation method.
-    Uses time delta of main peak of ref and sam to initialize (constant) refractive index,
-    afterward goes through frequency array and makes iterative downhill optimization of n and k to retrieve thickness.
+    Starts every frequency from the index the pulse delay implies at the trial thickness and
+    from k = 0, then descends n and k at each frequency on its own.
 
     Parameters
     ----------
@@ -421,8 +353,6 @@ def tv_dorney(data: THzData,
         Tolerance of the optimization algorithm (stop condition) in (m). Default is 100 nm.
     n_ambient: float
         Refractive index of the medium the sample replaces, around it and in the reference path. Default N_AIR, dry air.
-    k_max: float
-        Maximum imaginary refractive index.
 
     Returns
     -------
@@ -450,12 +380,11 @@ def tv_dorney(data: THzData,
     if freq_end is None:
         freq_end = data.windowed.freq_range[1]
     # Read-out relevant data
-    time = data.windowed.time
     frequency = data.windowed.frequency
     omega = data.windowed.circular_frequency
     H = data.windowed.measured_transfer_function
     n_echoes = echoes_in_window(data)
-    n_initial, k_initial, delta_time = _dorney_initialize_nk(time, data.windowed.ref_time_signal, data.windowed.sam_time_signal, omega, H, n_echoes, d_guess, n_ambient, k_max)
+    delta_time = windowed_delay(data)
     # Compute thickness bounds
     d_min = delta_time * c / (n_max - n_ambient)
     d_max = delta_time * c / (n_min - n_ambient)
@@ -468,8 +397,10 @@ def tv_dorney(data: THzData,
             logger.warning(f"Guessed thickness d={EngFormatter('m')(d_guess)} outside boundaries, "
                            f"set to d={EngFormatter('m')(d_max)}.")
             d_guess = d_max
-        n_initial, k_initial, delta_time = _dorney_initialize_nk(time, data.windowed.ref_time_signal, data.windowed.sam_time_signal, omega, H, n_echoes, d_guess, n_ambient,
-                                                                 k_max)
+    # The start: the index the pulse delay implies at the seed, and k = 0. The descent sets n and k
+    # at every frequency on its own.
+    n_initial = n_ambient + delta_time * c / d_guess
+    k_initial = 0.0
     logger.info(f"Initial values for d={EngFormatter('m')(d_guess)}: n={n_initial:.2f}, k={k_initial:.2f}.")
     # Construct frequency mask
     freq_mask = (frequency >= freq_start) & (frequency <= freq_end)
