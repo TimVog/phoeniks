@@ -193,6 +193,15 @@ def test_a_reference_stack_reaches_the_model_and_the_result(tmp_path):
     assert check(text, known_only=True) == []
     assert "# reference_layer1_material = air\n" in text
     assert "# known_material1 = air\n" in text and "known_material2" not in text
+    # The path set, so a reader can check its own: the slab's direct path and its echoes. The
+    # reference's air layer in air reflects nothing, so its echoes fall below the cutoff
+    used = referenced.optimized
+    assert used.model_paths == used.n_echoes + 1
+    assert used.model_reference_paths == 1 and default.optimized.model_reference_paths is None
+    assert (f"# model_paths = {used.model_paths}\n"
+            f"# model_reference_paths = {used.model_reference_paths}\n"
+            f"# path_amplitude_cutoff = 0.0001\n"
+            f"# path_time_cutoff = {float(used.time_cutoff)!r} s\n") in text
 
 
 def test_the_band_is_narrowed_to_where_the_known_materials_are_given(caplog):

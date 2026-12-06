@@ -188,6 +188,8 @@ class PathBuilder:
         self.paths: list[_TrackedPath] = []
         # Set by build_paths, the time cutoff counts from the end of the direct path
         self._direct_duration = 0.0
+        # Set by the transfer function: how many paths the reference stack's model sums
+        self.reference_paths: int | None = None
 
     def _check_reference(self, reference: LayerStack) -> None:
         """The reference is measured on known layers in the same ambient medium."""
@@ -491,6 +493,7 @@ class PathBuilder:
             reference._known_prefix = "known_reference"
             reference_expr = reference._substitute_layers(
                 reference.get_symbolic_expression().subs(_get_symbol("c"), c_0))
+            self.reference_paths = len(reference.paths)
             known.extend(reference._known_layers())
             expr = expr / reference_expr * sp.exp(
                 sp.I * omega_sym * (d_total - reference._total_thickness()) * n_ambient / c_0)

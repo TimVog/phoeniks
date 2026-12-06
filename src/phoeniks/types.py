@@ -332,6 +332,12 @@ class OptimizedResult:
     freq_step : int | None
         Every freq_step-th frequency of the band was computed, the others are NaN. None for a
         result not computed by optimize_refractive_index.
+    model_paths, model_reference_paths : int | None
+        How many paths through the layers the transfer function sums, for the sample's stack and
+        for the reference stack (None without one).
+    amplitude_cutoff, time_cutoff : float | None
+        What pruned the paths: a path weaker than amplitude_cutoff times the direct one, or
+        arriving more than time_cutoff (s) after it, is left out. time_cutoff None for no limit.
     """
     n: np.ndarray
     k: np.ndarray
@@ -344,6 +350,10 @@ class OptimizedResult:
     n_bounds: tuple[float, float] | None = None
     k_bounds: tuple[float, float] | None = None
     freq_step: int | None = None
+    model_paths: int | None = None
+    model_reference_paths: int | None = None
+    amplitude_cutoff: float | None = None
+    time_cutoff: float | None = None
 
 
 @dataclass
@@ -668,6 +678,14 @@ class THzData:
         if used is not None and used.n_echoes is not None:
             # The echoes the transfer function holds: those inside the window
             settings["model_echoes"] = str(int(used.n_echoes))
+        if used is not None and used.model_paths is not None:
+            # A reader can count its own paths against these
+            settings["model_paths"] = str(int(used.model_paths))
+            if used.model_reference_paths is not None:
+                settings["model_reference_paths"] = str(int(used.model_reference_paths))
+            settings["path_amplitude_cutoff"] = repr(float(used.amplitude_cutoff))
+            if used.time_cutoff is not None:
+                settings["path_time_cutoff"] = f"{float(used.time_cutoff)!r} s"
         window_applied = self.windowed.applied_window if self.windowed is not None else None
         if window_applied is not None:
             # The flat part on the sample. The reference's window is the same one shifted by

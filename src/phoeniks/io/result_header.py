@@ -80,6 +80,7 @@ RECORD = (
     "error_function", "optimizer", "n_bounds", "k_bounds",
     "max_frequency", "noise_from", "noise_from_source",
     "echo_n_range", "max_echoes", "model_echoes",
+    "model_paths", "model_reference_paths", "path_amplitude_cutoff", "path_time_cutoff",
     "window_start", "window_end", "window_source", "window_rolloff",
     "freq_min", "band",
     "frequency_grid", "frequency_grid_spacing", "frequency_grid_step",

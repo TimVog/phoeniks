@@ -535,6 +535,10 @@ def optimize_refractive_index(
         n_bounds=tuple(config.n_bounds),
         k_bounds=tuple(config.k_bounds),
         freq_step=config.freq_step,
+        model_paths=len(builder.paths),
+        model_reference_paths=builder.reference_paths,
+        amplitude_cutoff=builder_config.amplitude_cutoff,
+        time_cutoff=builder_config.time_cutoff,
     )
 
     return replace(band_data, optimized=data_optimized)
