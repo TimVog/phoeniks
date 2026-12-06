@@ -4,6 +4,7 @@ Every value comes from the header. The inputs are read as its input keys say, th
 materials from the files it names. A setting the header does not hold falls back to nothing:
 replay() raises instead of taking phoeniks's default.
 """
+import hashlib
 from pathlib import Path
 
 import numpy as np
@@ -39,16 +40,19 @@ def replay(result: Path, session: Path, files: dict[str, Path] | None = None) ->
     files = files or {}
 
     def trace(role):
-        path = files.get(role, session / h[f"{role}_file"])
-        return read(path).trace(int(h[f"{role}_time_column"]) - 1,
-                                int(h[f"{role}_amplitude_column"]) - 1, h[f"{role}_time_unit"])
+        table = read(files.get(role, session / h[f"{role}_file"]))
+        assert table.sha256 == h[f"{role}_sha256"], f"{role}: not the file the header names"
+        return table.trace(int(h[f"{role}_time_column"]) - 1,
+                           int(h[f"{role}_amplitude_column"]) - 1, h[f"{role}_time_unit"])
 
     known: dict[str, np.ndarray] = {}
     number = 1
     while f"known_material{number}" in h:
         name = h[f"known_material{number}"]
         if f"known_material{number}_file" in h:
-            known[name] = load_material(session / h[f"known_material{number}_file"])
+            path = session / h[f"known_material{number}_file"]
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == h[f"known_material{number}_sha256"]
+            known[name] = load_material(path)
         else:
             known[name] = np.array([[float(h[f"known_material{number}_n"]),
                                      float(h[f"known_material{number}_k"])]])
@@ -98,12 +102,8 @@ def replay(result: Path, session: Path, files: dict[str, Path] | None = None) ->
         n_bounds=_span(h["n_bounds"]), k_bounds=_span(h["k_bounds"]),
         freq_step=int(h["freq_step"]), filter_starts=h["start_filter_n"] != "none",
         n_eff=None if h["start_filter_n"] == "none" else float(h["start_filter_n"]))
-    sample, reference = stack("sample"), stack("reference")
-    if reference is None and len(sample.layers) == 1:
-        # A single slab: the model takes the echoes inside the window, as when it was computed
-        data.thickness = ThicknessResult(value=sample.layers[0].thickness, method="header")
-        return optimize_refractive_index(data, config=config, n_ambient=n_ambient)
-    return optimize_refractive_index(data, layer_stack=sample, reference_stack=reference,
+    # The stacks and the echoes the model held come from the header, for a slab as well
+    return optimize_refractive_index(data, layer_stack=stack("sample"), reference_stack=stack("reference"),
                                      config=config, n_ambient=n_ambient,
                                      max_echoes=int(h["model_echoes"]))
 
@@ -113,8 +113,15 @@ def assert_rederived(result: Path, session: Path, files: dict[str, Path] | None 
     data = replay(result, session, files)
     table: TraceFile = read(result)
     h = table.header
-    assert data.optimized.n_echoes == int(h["model_echoes"])
-    assert data.optimized.model_paths == int(h["model_paths"])
+    used = data.optimized
+    assert used.n_echoes == int(h["model_echoes"])
+    assert used.model_paths == int(h["model_paths"])
+    assert used.model_reference_paths == (int(h["model_reference_paths"])
+                                          if "model_reference_paths" in h else None)
+    # replay cannot set these, so the header's have to be the ones phoeniks prunes with
+    assert repr(float(used.amplitude_cutoff)) == h["path_amplitude_cutoff"]
+    assert _quantity(h["path_amplitude_frequency"]) == used.amplitude_frequency
+    assert _quantity(h["path_time_cutoff"]) == used.time_cutoff
     # The frequency column is written for reading, to the shortest number: each row is the grid
     # frequency it names to well within a grid step
     freq_thz = table.column("frequency").values

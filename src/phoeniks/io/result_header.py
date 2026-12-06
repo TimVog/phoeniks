@@ -91,7 +91,7 @@ RECORD = (
     "start_thickness", "start_phase_range", "start_filter_n",
     "error_function", "optimizer", "n_bounds", "k_bounds", "freq_step",
     "model_echoes", "model_paths", "model_reference_paths", "path_amplitude_cutoff",
-    "path_time_cutoff",
+    "path_amplitude_frequency", "path_time_cutoff",
     "frequency_grid", "frequency_grid_spacing", "frequency_grid_step",
     "alpha",
 )

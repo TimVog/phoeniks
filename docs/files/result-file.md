@@ -38,6 +38,7 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 # known_material1_n = 1.00027
 # known_material1_k = 0.0
 # ambient = air
+# interface = GUI
 # time_cut_reference = -7.48945303298659e-11 to 7.493890430478858e-11 s
 # time_cut_sample = -7.48945303298659e-11 to 7.493890430478858e-11 s
 # max_frequency = 30.0 THz
@@ -49,12 +50,12 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 # window_source = algorithm
 # window_rolloff = 5e-12 s
 # fft_length = 65536
-# noise_from = 7.499994929423069 THz
+# noise_from = 7.49999 THz
 # noise_from_source = default
 # freq_min = 0.2 THz
-# band = 200000000000.0 to 4264523484039.631 Hz
+# band = 0.2 to 4.2645235 THz
 # start_thickness = 1.5177 mm
-# start_phase_range = 0.42645234840396307 to 1.2793570452118892 THz
+# start_phase_range = 0.4265 to 1.279 THz
 # start_filter_n = none
 # error_function = duvillaret
 # optimizer = gauss-newton
@@ -64,6 +65,7 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 # model_echoes = 2
 # model_paths = 3
 # path_amplitude_cutoff = 0.0001
+# path_amplitude_frequency = 0.3 THz
 # path_time_cutoff = 3.647089641449717e-11 s
 # frequency_grid = adapted
 # frequency_grid_spacing = 6.408687073481627 GHz
@@ -83,10 +85,15 @@ This is the COC example as the GUI saves it, with only its first two rows of num
   at either end, and at most 1000 characters. phoeniks refuses to write anything else.
 - A value with a unit is a number, one space and the unit: `1.5177 mm`, `5e-12 s`.
 - Numbers are written as Python writes them, with a decimal point on every computer whatever
-  its language settings, and with every digit, so that they read back to the same value: the
-  number times its unit's factor gives the computed value to the last bit. Where no number in
-  the usual unit does, the value stands in the SI unit, as in
-  `band = 200000000000.0 to 4264523484039.631 Hz`.
+  its language settings. A value the computation used reads back to it to the last bit when the
+  number is multiplied by its unit's factor: 1e-3 for mm, 1e12 for THz, 1 for s. Dividing by
+  1000 instead reads some values one bit off. A thickness or `max_frequency` that no number in
+  its unit reaches is moved by a bit to one that is, before it is used.
+- A key always keeps its unit, mm for thicknesses, THz for frequencies, s for times.
+- A frequency that only selects frequencies of the grid, as `band` does, is written as the
+  shortest number that selects the same ones: `band = 0.2 to 4.2645235 THz`. A reader takes
+  every grid frequency from low to high. The row frequencies and `frequency_grid_spacing` are
+  for reading, the shortest number that reads back exactly where there is one.
 - A range is written as `low to high`.
 - A list holds items of one kind written by phoeniks, separated by a comma and a space, as in
   `dependencies`. Text a person typed, such as a material name, never stands in a list.
@@ -214,13 +221,18 @@ fewer than two rows, a value that is not a number, and \(n\) not above 0.
 ## Settings { #settings }
 
 These keys record every setting of the computation, also those left at their default, in the
-order the pipeline applies them. With them and the raw files the result can be derived again
-to the last bit: phoeniks's tests do so for files from the GUI and from Python.
+order the pipeline applies them. With them and the raw files, \(n\) and \(\alpha\) at the
+stated thickness can be derived again: phoeniks's tests do so, to the last bit, for files from
+the GUI and from Python. Bit for bit holds with the same engine and dependencies on the same
+kind of computer. Elsewhere the last digits may differ, as numerical libraries round
+differently on different processors. A thickness found by an algorithm is recorded as its
+value and its method: the header does not hold what is needed to repeat that search.
 `THzData.to_csv` writes all of them from what the data records. The GUI adds only where
 `noise_from` and the window came from.
 
 | Key | Meaning |
 |-----|---------|
+| `interface` | Who wrote the file: `GUI`, or `Python` for `THzData.to_csv` called from a script. The numbers do not depend on it, the GUI and the library write the same file. |
 | `time_cut_reference`, `time_cut_sample` | The span of each trace that was kept. `cut_time` with these bounds keeps exactly these points. |
 | `max_frequency` | The highest frequency preprocessing kept: traces sampled finer were resampled to it. `none` when they kept their step. |
 | `echo_n_range`, `max_echoes`, `echo_main_pulse_half_width` | The index range the echo search covered, the most echoes it looked for, and the half width of the main pulse's mask in FWHM of the reference pulse. `none` without an echo search. |
@@ -235,7 +247,7 @@ to the last bit: phoeniks's tests do so for files from the GUI and from Python.
 | `freq_step` | The solver computed every `freq_step`-th frequency of the band. |
 | `model_echoes` | The highest echo order among the paths the model of the transfer function holds. For a single slab these are the detected echoes inside the window, see the [window step](../app/steps.md#window). |
 | `model_paths`, `model_reference_paths` | How many paths through the layers the model sums for the sample, and for the reference stack when there is one. A program that enumerates the paths itself can check its count against them. |
-| `path_amplitude_cutoff`, `path_time_cutoff` | What left a path out of the model: an amplitude below this fraction of the direct path's, or an arrival more than this time after it, at the window's end. |
+| `path_amplitude_cutoff`, `path_amplitude_frequency`, `path_time_cutoff` | What left a path out of the model: an estimated field amplitude at `path_amplitude_frequency`, relative to the pulse entering the stack, below `path_amplitude_cutoff`, or an arrival more than `path_time_cutoff` after the direct path, at the window's end. |
 | `frequency_grid`, `frequency_grid_spacing`, `frequency_grid_step` | `adapted` writes every step-th computed frequency, spaced within the trace's resolution, `full` writes every one. |
 | `alpha` | How the absorption coefficient follows from \(k\). |
 

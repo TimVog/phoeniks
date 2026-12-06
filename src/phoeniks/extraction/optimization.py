@@ -546,6 +546,7 @@ def optimize_refractive_index(
         model_reference_paths=builder.reference_paths,
         start_filter_n=config.n_eff if config.filter_starts and config.n_eff is not None else None,
         amplitude_cutoff=builder_config.amplitude_cutoff,
+        amplitude_frequency=builder_config.omega_for_pruning / (2 * np.pi),
         time_cutoff=builder_config.time_cutoff,
     )
 

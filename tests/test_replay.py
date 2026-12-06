@@ -1,7 +1,8 @@
 """A result file and the raw files it names derive the result again, bit for bit.
 
-That is what the header is for: every setting that changes the numbers stands in it. A setting
-phoeniks adds later without writing it into the header makes these tests fail.
+That is what the header is for: every setting that changes the numbers stands in it. These
+tests catch a setting missing from the header where one of them moves it from its default.
+test_settings_recorded.py catches every new argument of the pipeline.
 """
 import hashlib
 import sys

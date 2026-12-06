@@ -203,6 +203,7 @@ def test_a_reference_stack_reaches_the_model_and_the_result(tmp_path):
     assert (f"# model_paths = {used.model_paths}\n"
             f"# model_reference_paths = {used.model_reference_paths}\n"
             f"# path_amplitude_cutoff = 0.0001\n"
+            f"# path_amplitude_frequency = 0.3 THz\n"
             f"# path_time_cutoff = {float(used.time_cutoff)!r} s\n") in text
 
 

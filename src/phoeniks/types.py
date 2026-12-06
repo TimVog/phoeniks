@@ -19,6 +19,7 @@ from .io.result_header import (
     selecting,
     selecting_span,
     shortest,
+    writable,
 )
 from .utils.provenance import provenance
 
@@ -372,9 +373,11 @@ class OptimizedResult:
     model_paths, model_reference_paths : int | None
         How many paths through the layers the transfer function sums, for the sample's stack and
         for the reference stack (None without one).
-    amplitude_cutoff, time_cutoff : float | None
-        What pruned the paths: a path weaker than amplitude_cutoff times the direct one, or
-        arriving more than time_cutoff (s) after it, is left out. time_cutoff None for no limit.
+    amplitude_cutoff, amplitude_frequency, time_cutoff : float | None
+        What pruned the paths: a path whose estimated field amplitude at amplitude_frequency (Hz),
+        relative to the pulse entering the stack, lies below amplitude_cutoff, or which arrives
+        more than time_cutoff (s) after the direct path, is left out. time_cutoff None for no
+        limit.
     start_filter_n : float | None
         The index whose fringe period low-pass filtered the start values. None when they were
         not filtered.
@@ -393,6 +396,7 @@ class OptimizedResult:
     model_paths: int | None = None
     model_reference_paths: int | None = None
     amplitude_cutoff: float | None = None
+    amplitude_frequency: float | None = None
     time_cutoff: float | None = None
     start_filter_n: float | None = None
 
@@ -695,7 +699,9 @@ class THzData:
         or a reference_stack) writes each stack's layers. The layers solved for carry material,
         every other layer is a known material under its name. A known material given per
         frequency lives in a file of the session, which only the caller knows: known_files maps
-        its name to (path from the session's root, sha256).
+        its name to (path from the session's root, sha256). to_csv cannot check that the file
+        holds what was computed with, so load the material from that file (load_material)
+        rather than passing it from memory.
         """
         unknown = set(columns) - set(CSV_COLUMNS)
         if unknown:
@@ -776,6 +782,7 @@ class THzData:
             if used.model_reference_paths is not None:
                 settings["model_reference_paths"] = str(int(used.model_reference_paths))
             settings["path_amplitude_cutoff"] = repr(float(used.amplitude_cutoff))
+            settings["path_amplitude_frequency"] = exact(writable(used.amplitude_frequency, "THz"), "THz")
             if used.time_cutoff is not None:
                 settings["path_time_cutoff"] = f"{float(used.time_cutoff)!r} s"
         window_applied = self.windowed.applied_window if self.windowed is not None else None
