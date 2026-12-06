@@ -8,7 +8,17 @@ from typing import Literal
 import numpy as np
 
 from .config import N_AIR, ExtractionConfig
-from .io.result_header import FORMAT, NOTE, RECORD, check, check_entry, is_core
+from .io.result_header import (
+    FORMAT,
+    NOTE,
+    RECORD,
+    check,
+    check_entry,
+    exact,
+    exact_number,
+    exact_span,
+    is_core,
+)
 from .utils.provenance import provenance
 
 # The optional result columns, in the order they are written, with their column label
@@ -501,7 +511,7 @@ def _stack_keys(material: str, ambient: str, n_ambient: float, stacks: dict,
             if layer.thickness is None:
                 raise ValueError(f"{role} layer {number} has no thickness")
             layers[role] |= {f"{role}_layer{number}_material": name,
-                             f"{role}_layer{number}_thickness": f"{float(layer.thickness) * 1e3!r} mm",
+                             f"{role}_layer{number}_thickness": exact(layer.thickness, "mm"),
                              f"{role}_layer{number}_thickness_source": "user"}
     register(ambient, np.array([[n_ambient, 0.0]]), "the ambient medium")
     known_keys: dict[str, str] = {}
@@ -613,7 +623,7 @@ class THzData:
         """What each stage of the pipeline was called with, as the data recorded it, written
         also at its default: with these and the raw files the result can be derived again."""
         settings: dict[str, str] = {}
-        thz = lambda f: f"{float(f) / 1e12!r} THz"  # noqa: E731
+        thz = lambda f: exact(f, "THz")  # noqa: E731
         span = lambda low, high, unit: f"{float(low)!r} to {float(high)!r}{unit}"  # noqa: E731
         if self.cut is not None:
             # The span each trace kept. cut_time() with these bounds keeps exactly these points.
@@ -639,9 +649,9 @@ class THzData:
                          "freq_min": "none" if windowed.freq_min is None else thz(windowed.freq_min)}
         initial = self.initial
         if initial is not None and initial.thickness is not None:
-            settings["start_thickness"] = f"{float(initial.thickness) * 1e3!r} mm"
+            settings["start_thickness"] = exact(initial.thickness, "mm")
             settings["start_phase_range"] = ("none" if initial.phase_range is None
-                                             else span(*(f / 1e12 for f in initial.phase_range), " THz"))
+                                             else exact_span(*initial.phase_range, "THz"))
         if used is not None and used.n_bounds is not None:
             settings["start_filter_n"] = ("none" if used.start_filter_n is None
                                           else repr(float(used.start_filter_n)))
@@ -718,7 +728,7 @@ class THzData:
             provided = self.thickness.method == "provided by user"
             layers = {"reference": {}, "sample": {
                 "sample_layer1_material": material,
-                "sample_layer1_thickness": f"{float(self.thickness_m) * 1e3!r} mm",
+                "sample_layer1_thickness": exact(self.thickness_m, "mm"),
                 "sample_layer1_thickness_source": "user" if provided else "algorithm"}}
             if not provided:
                 layers["sample"]["sample_layer1_thickness_method"] = self.thickness.method
@@ -765,8 +775,7 @@ class THzData:
                          "window_end": f"{float(window_applied.end)!r} s",
                          "window_rolloff": f"{float(window_applied.t_rolloff)!r} s"}
         if self.windowed is not None and self.windowed.freq_range is not None:
-            low, high = (float(f) / 1e12 for f in self.windowed.freq_range)
-            settings["band"] = f"{low!r} to {high!r} THz"
+            settings["band"] = exact_span(*self.windowed.freq_range, "THz")
         settings |= self._stage_settings(used)
 
         inputs = {"reference": {}, "sample": {}}
@@ -811,7 +820,7 @@ class THzData:
         step = freq_step * per_row
         spacing = step * float(self.frequency[1] - self.frequency[0])
         settings |= {"frequency_grid": "full" if full_grid else "adapted",
-                     "frequency_grid_spacing": f"{spacing / 1e9!r} GHz",
+                     "frequency_grid_spacing": exact(spacing, "GHz"),
                      "frequency_grid_step": str(step)}
         if "alpha" in chosen:
             settings["alpha"] = "power absorption coefficient, alpha = 4 * pi * f * k / c"
@@ -842,12 +851,15 @@ class THzData:
         mask = ((self.frequency >= fr[0]) & (self.frequency <= fr[1])) if fr is not None \
                else np.ones(len(self.frequency), dtype=bool)
         rows = np.flatnonzero(mask)[::freq_step][::per_row]
-        values = [self.freq_thz, self.n] + [getattr(self, name) for name in chosen]
+        values = [self.n] + [getattr(self, name) for name in chosen]
         with open(path, "w", encoding="utf-8", newline="") as fh:
             for line in lines:
                 fh.write(f"# {line}\n")
             writer = csv.writer(fh, lineterminator="\n")
             for i in rows:
-                writer.writerow([column[i] for column in values])
+                # The frequency reads back to the computed one, a known material taken from the
+                # file sits on the same frequencies
+                f_thz = exact_number(self.frequency[i], "THz") or repr(float(self.frequency[i]) / 1e12)
+                writer.writerow([f_thz] + [column[i] for column in values])
         return Path(path)
 

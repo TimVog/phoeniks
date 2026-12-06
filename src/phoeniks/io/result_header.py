@@ -26,6 +26,7 @@ character, no mark that turns the direction text is shown in, no zero-width spac
 either end, at most MAX_VALUE characters.
 """
 
+import math
 import re
 import unicodedata
 
@@ -102,6 +103,50 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 def is_core(key: str) -> bool:
     """Whether the key belongs to the format itself."""
     return any(pattern.fullmatch(key) for pattern in CORE)
+
+
+# What a number written with one of these units is multiplied by to read back in SI units, and
+# the SI unit itself
+UNIT_FACTORS = {"s": 1.0, "m": 1.0, "Hz": 1.0, "mm": 1e-3, "THz": 1e12, "GHz": 1e9}
+SI_UNIT = {"s": "s", "m": "m", "Hz": "Hz", "mm": "m", "THz": "Hz", "GHz": "Hz"}
+
+
+def exact_number(value: float, unit: str) -> str | None:
+    """value, in SI units, as the number to write before unit so that it reads back to the same
+    float when multiplied by the unit's factor. None when no number does.
+
+    value / factor rounds, and multiplying back rounds again, so for about one value in seven
+    the plain quotient reads back one bit off. A neighbor of it then mostly does. Some values
+    no product with the factor reaches at all.
+    """
+    value, factor = float(value), UNIT_FACTORS[unit]
+    quotient = value / factor
+    for steps in range(4):
+        for candidate in {quotient, *(_step(quotient, steps, way) for way in (1, -1))}:
+            if float(repr(candidate)) * factor == value:
+                return repr(candidate)
+    return None
+
+
+def exact(value: float, unit: str) -> str:
+    """value, in SI units, written as a number and unit that read back to the same float: in
+    unit where a number does, else in the SI unit, which always does."""
+    number = exact_number(value, unit)
+    return f"{number} {unit}" if number is not None else f"{float(value)!r} {SI_UNIT[unit]}"
+
+
+def exact_span(low: float, high: float, unit: str) -> str:
+    """A range as "low to high unit", both read back exactly, both in the same unit."""
+    numbers = [exact_number(low, unit), exact_number(high, unit)]
+    if None in numbers:
+        return f"{float(low)!r} to {float(high)!r} {SI_UNIT[unit]}"
+    return f"{numbers[0]} to {numbers[1]} {unit}"
+
+
+def _step(x: float, steps: int, way: int) -> float:
+    for _ in range(steps):
+        x = math.nextafter(x, way * math.inf)
+    return x
 
 
 def check_entry(key: str, value: str) -> list[str]:
