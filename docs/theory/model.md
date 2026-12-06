@@ -411,7 +411,12 @@ searches from a starting value, which differ in how \(n\) and \(k\) are extracte
   \(k\) with the non-iterative scheme of Goumarre et al. [^goumarre2024]: the attenuation is
   written as a function of \(n\), and a single-variable root solve matches the unwrapped phase.
   Their model is the infinite echo series with real Fresnel coefficients, which assumes an
-  optically thick sample with temporally separated reflections and a moderate index.
+  optically thick sample with temporally separated reflections and a moderate index. Only with
+  the closed form of this series can \(n\) be separated from \(\alpha\). A windowed trace
+  holds a finite number of echoes, so tv_goumarre is best used on samples whose echo train fades
+  within the window: thin samples with low absorption and an index that is not too low, whose
+  echoes are strong and close together. On thick, low-loss samples the window holds only a few
+  of their echoes, and the total variation can have its lowest minimum at a wrong thickness.
 - **tv_pathbuilder** uses the full Fabry-Pérot transfer function and the same per-frequency fit as
   the final extraction. Pupeza et al. combined the total variation of Dorney et al. with this
   kind of fit, a per-frequency search on the full echo model [^pupeza2007].
