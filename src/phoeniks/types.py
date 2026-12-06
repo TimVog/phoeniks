@@ -694,7 +694,8 @@ class THzData:
                 if role_layers[key] != "algorithm":
                     role_layers.pop(key.replace("_source", "_method"), None)
             # A key given in header_extra stands with its layer, in the format's field order
-            fields = ("material", "thickness", "thickness_source", "thickness_method")
+            fields = ("material", "thickness", "thickness_source", "thickness_method",
+                      "thickness_file", "thickness_sha256")
             layers[role] = dict(sorted(role_layers.items(), key=lambda item: (
                 int(_LAYER_KEY.fullmatch(item[0]).group(2)),
                 fields.index(item[0].split("_", 2)[2]) if item[0].split("_", 2)[2] in fields else len(fields))))

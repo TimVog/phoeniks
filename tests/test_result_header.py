@@ -313,20 +313,31 @@ def test_a_known_material_per_frequency_needs_its_file(tmp_path):
 
 
 def test_a_layer_says_where_its_thickness_came_from(tmp_path):
-    """The gap from the empty cell's fringe, the windows typed."""
+    """The gap from the empty cell's fringe, found in another measurement: the result file of
+    that measurement says how. The windows typed."""
     data = _make_full()
     data.optimized.layer_stack = _cell("solve", "ethanol")
     data.optimized.reference_stack = _cell(np.array([[1.00027, 0.0]]), "air")
     extra = INPUTS | {f"{role}_layer2_thickness_source": "algorithm" for role in ("reference", "sample")}
     extra |= {f"{role}_layer2_thickness_method": "gap fringe in |H| of the empty cell against air"
               for role in ("reference", "sample")}
+    extra |= {f"{role}_layer2_thickness_{field}": value for role in ("reference", "sample")
+              for field, value in (("file", "runs/run-001/quartz.csv"), ("sha256", SHA))}
     text = data.to_csv(tmp_path / "ethanol.csv", material="ethanol", header_extra=extra,
                        known_files={"quartz": ("runs/run-001/quartz.csv", SHA)}
                        ).read_text(encoding="utf-8")
     assert check(text, known_only=True) == []
     assert ("# sample_layer2_thickness_source = algorithm\n"
             "# sample_layer2_thickness_method = gap fringe in |H| of the empty cell against air\n"
+            "# sample_layer2_thickness_file = runs/run-001/quartz.csv\n"
+            f"# sample_layer2_thickness_sha256 = {SHA}\n"
             "# sample_layer3_material = quartz\n") in text, "a layer's keys stay together"
+    typed = text.replace("# sample_layer2_thickness_source = algorithm\n# sample_layer2_thickness_method"
+                         " = gap fringe in |H| of the empty cell against air\n",
+                         "# sample_layer2_thickness_source = user\n")
+    assert any("sample_layer2_thickness_file belongs" in p for p in check(typed))
+    short = text.replace(f"# sample_layer2_thickness_sha256 = {SHA}\n", "")
+    assert any("sample_layer2_thickness_sha256" in p for p in check(short))
     assert "# sample_layer1_thickness_source = user\n" in text
     with pytest.raises(ValueError, match="layer4"):
         data.to_csv(tmp_path / "x.csv", material="ethanol",

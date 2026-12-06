@@ -42,7 +42,8 @@ CORE = tuple(re.compile(pattern) for pattern in (
     r"dependencies",
     r"(reference|sample)_(file|sha256|time_column|amplitude_column|time_unit"
     r"|time_unit_source|time_offset|time_offset_source)",
-    r"(reference|sample)_layer[1-9][0-9]*_(material|thickness|thickness_source|thickness_method)",
+    r"(reference|sample)_layer[1-9][0-9]*_(material|thickness|thickness_source|thickness_method"
+    r"|thickness_file|thickness_sha256)",
     r"known_material[1-9][0-9]*",
     r"known_material[1-9][0-9]*_(file|sha256|n|k)",
     r"ambient",
@@ -225,6 +226,16 @@ def _check_layers(keys: dict[str, str], problems: list[str]) -> dict[str, set[st
             if (source == "algorithm") != ("thickness_method" in fields):
                 problems.append(f"{name}_thickness_method belongs to a thickness the algorithm "
                                 "found, and only there")
+            # A thickness found in another measurement, such as a cell's gap from the empty
+            # cell: the result file whose header says how
+            if "thickness_file" in fields or "thickness_sha256" in fields:
+                if source != "algorithm":
+                    problems.append(f"{name}_thickness_file belongs to a thickness the algorithm "
+                                    "found, and only there")
+                problems += _path(f"{name}_thickness_file", fields.get("thickness_file", ""))
+                if not _SHA256.fullmatch(fields.get("thickness_sha256", "")):
+                    problems.append(f"{name}_thickness_sha256 has to be the 64 hexadecimal digits "
+                                    "of sha256")
         materials[role] = {fields["material"] for fields in numbered.values()
                            if fields.get("material")}
     return materials
