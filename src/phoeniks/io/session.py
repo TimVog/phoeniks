@@ -99,6 +99,26 @@ def as_input(trace, name: str | None) -> Input:
     return Input(file, ("\n".join(lines) + "\n").encode("utf-8"), 1, 2, "s", "file")
 
 
+def _session_members(path: Path) -> tuple[str, dict[str, bytes]]:
+    """The session folder of an existing zip and its files, by their path in that folder. Refuses
+    a zip that is not a session: one folder holding everything, raw/ or runs/ in it."""
+    refusal = (f"{path.name} exists and is not a phoeniks session: one folder with raw/ and runs/ "
+               "in it. Save to another file, this one stays as it is.")
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = [name for name in archive.namelist() if not name.endswith("/")]
+            folders = {name.partition("/")[0] for name in names}
+            if len(folders) != 1 or any("/" not in name for name in names):
+                raise ValueError(refusal)
+            folder = folders.pop()
+            members = {name.partition("/")[2]: archive.read(name) for name in names}
+    except zipfile.BadZipFile:
+        raise ValueError(refusal) from None
+    if not any(inner.startswith(("raw/", "runs/")) for inner in members):
+        raise ValueError(refusal)
+    return folder, members
+
+
 @dataclass
 class Saved:
     """What save_result wrote: the zip, the run, and each file's path in the session folder."""
@@ -117,13 +137,11 @@ class _Session:
         if why is not None:
             raise ValueError(f"the zip's name cannot name a session folder: {why}")
         self.existing: dict[str, bytes] = {}
-        if path.exists() and not overwrite:
-            with zipfile.ZipFile(path) as archive:
-                for member in archive.namelist():
-                    folder, _, inner = member.partition("/")
-                    if inner and not member.endswith("/"):
-                        self.folder = folder
-                        self.existing[inner] = archive.read(member)
+        if path.exists():
+            # Read even when overwritten: only a session is ever replaced, never another zip
+            folder, existing = _session_members(path)
+            if not overwrite:
+                self.folder, self.existing = folder, existing
         runs = [int(name.split("/")[1][4:]) for name in self.existing
                 if name.startswith("runs/run-") and name.split("/")[1][4:].isdigit()]
         self.run = f"run-{max(runs, default=0) + 1:03d}"

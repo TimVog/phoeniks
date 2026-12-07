@@ -103,3 +103,29 @@ def test_a_name_no_system_keeps_is_refused(name, words):
 def test_usual_names_are_fine():
     for name in ("air.csv", "Äquator 2026-12-07.txt", "empty cuvette (n22).csv", "COM10.csv"):
         assert check_name(name) is None, name
+
+
+def _coc():
+    files = {role: read(EXAMPLE / f"{role}.csv") for role in ("reference", "sample")}
+    return extract(files["reference"].trace(), files["sample"].trace(), thickness=1.5177e-3,
+                   material="COC")
+
+
+@pytest.mark.parametrize("members", [
+    {"readme.txt": "", "2024/a.dat": "1", "2025/b.dat": "2"},  # no single folder
+    {"COC/a.dat": "1"},  # one folder, but neither raw/ nor runs/
+])
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_a_zip_that_is_no_session_is_left_alone(tmp_path, members, overwrite):
+    """Saving into someone's other zip, or overwriting it, would lose what it holds."""
+    path = tmp_path / "COC.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, text in members.items():
+            archive.writestr(name, text)
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="not a phoeniks session"):
+        save_result(_coc(), path, overwrite=overwrite)
+    assert path.read_bytes() == before
+    path.write_bytes(b"not a zip")
+    with pytest.raises(ValueError, match="not a phoeniks session"):
+        save_result(_coc(), path, overwrite=overwrite)
