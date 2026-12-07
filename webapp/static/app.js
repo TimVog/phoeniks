@@ -2241,6 +2241,12 @@ function drawSave() {
   $("save").disabled = !lastResult || Boolean(done) || !folder;
   $("save").textContent = done ? "saved" : same ? "save this run" : "save";
   const onSave = current === "save";
+  // The intro names the result files this save writes, one per material, as files are shown
+  drawResultFiles([materialName() || "material"]);
+  // A browser has no folder dialog: there the path is typed. Asked here, as the window's bridge
+  // to the dialog is ready only after the page loaded.
+  $("save-folder").placeholder = hasBridge("pick_folder") ? "no folder selected"
+    : "type the folder's path";
   $("select-folder").textContent = folder ? "change" : "select folder";
   $("select-folder").classList.toggle("beckon", onSave && !folder);
   // Once saved, the native window offers the zip in the file manager where save stood
@@ -2249,6 +2255,17 @@ function drawSave() {
   $("save").classList.toggle("beckon", onSave && !$("save").disabled);
   $("reveal").hidden = !shown;
   drawGrid();
+}
+
+function drawResultFiles(materials) {
+  const out = $("save-result-files");
+  out.textContent = materials.length > 1 ? "the result files " : "the result file ";
+  materials.forEach((material, i) => {
+    if (i > 0) out.append(i === materials.length - 1 ? " and " : ", ");
+    const code = document.createElement("code");
+    code.textContent = `${material}.csv`;
+    out.append(code);
+  });
 }
 
 // The columns and the grid chosen for the result file, the same for every run of a sitting until

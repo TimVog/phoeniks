@@ -449,11 +449,13 @@
            runs/. Written at the end rather than on loading, because only a result that has
            been looked at is worth keeping. -->
       <section class="panel" data-panel="save">
-        <p class="lede say">Saving writes the session as one zip file: the reference and the
-          sample exactly as they arrived in <code>raw/</code>, and each saved run in
-          <code>runs/</code>, with its result, a file named after the material, and the log
-          <code>log.txt</code>. Later runs of the same traces are added to the same zip. Share
-          the zip as it is.</p>
+        <p class="lede say">When you click <b>save</b>, the full session, the input data and the
+          results, is written into one zip file. It holds the reference and the sample as they
+          arrived, in <code>raw/</code>. Each save adds a run to <code>runs/</code>: <span
+          id="save-result-files">the result file</span>, and the log. If you go back and change
+          settings, you can save the new result here. It is added to the same zip file, as
+          <code>run-002</code> for example. Share the zip as it is. The full extraction can then
+          be reproduced from it.</p>
         <!-- Half a column, like every other form. The button to change the folder sits in the
              row's own gap and is only made invisible before there is one, so nothing moves. -->
         <div class="split">
@@ -464,7 +466,7 @@
               <div class="label"><span class="name">folder
                   <button type="button" class="small" id="select-folder">select folder</button></span>
                 <span class="var"></span>
-                <input id="save-folder" aria-label="folder" placeholder="or type its path">
+                <input id="save-folder" aria-label="folder" placeholder="no folder selected">
                 <span class="unit"></span>
               </div>
               <label><span class="name">session name</span><span class="var"></span>
