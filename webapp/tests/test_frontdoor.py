@@ -1848,8 +1848,8 @@ def test_the_first_save_writes_the_zip_and_later_ones_add_runs(tmp_path):
     result as the save step's file shows it and the screen's log."""
     job = finished_job()
     first = main.save(save_request(tmp_path, "COC 80", job))
-    assert first == {"session": "COC 80", "file": "COC 80.zip", "run": "run-001", "new": True,
-                     "result": "COC.csv"}
+    assert first == {"name": "COC 80", "session": "COC 80", "file": "COC 80.zip", "run": "run-001",
+                     "new": True, "result": "COC.csv"}
     held = zipped(tmp_path / "COC 80.zip")
     assert {n.split("/", 1)[0] for n in held} == {"COC 80"}, "unpacking must give one folder"
     for role in ("reference", "sample"):
