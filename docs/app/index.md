@@ -18,7 +18,8 @@ talks to it, so no data leaves the computer and no network is needed.
 The window is divided into areas called panes. Below the header, which shows the program name
 and its version, the top left pane lists the steps, and the top right pane, the main pane, shows
 the current step. Below the steps, the checks pane grows with every step completed. The log at
-the bottom right can be made taller or shorter by dragging the line above it.
+the bottom right can be made taller or shorter by dragging the line above it. Its buttons copy
+the log, save it to a file, or clear it.
 
 To zoom into a plot, drag a box over it with the mouse. To zoom only one axis, drag a line along
 that axis. A double-click on the plot shows all of it again. The house at the plot's top right
