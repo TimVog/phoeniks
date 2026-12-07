@@ -4,6 +4,7 @@ itself free of numpy, which is what lets the GUI open its window first."""
 import ast
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import phoeniks
@@ -37,8 +38,36 @@ def test_importing_phoeniks_loads_no_numpy():
     assert done.returncode == 0, done.stderr
 
 
-def test_a_submodule_is_reachable_from_the_top_level():
-    assert phoeniks.io.text.read is phoeniks.read
+def test_every_module_is_reachable_from_the_top_level():
+    """phoeniks.io.text.read and the like after "import phoeniks" alone, as the manual writes
+    them. Each in a fresh interpreter, where nothing else has imported the chain already."""
+    package = INIT.parent
+    chains = sorted(".".join(("phoeniks", *module.relative_to(package).with_suffix("").parts))
+                    .removesuffix(".__init__") for module in package.rglob("*.py")
+                    if "gui" not in module.relative_to(package).parts)
+    chains = [chain for chain in chains if chain != "phoeniks"]
+    script = ("import sys, phoeniks, types\n"
+              "assert isinstance(eval(sys.argv[1]), types.ModuleType)\n")
+
+    def reach(chain):
+        done = subprocess.run([sys.executable, "-c", script, chain], capture_output=True, text=True)
+        return chain, done.returncode, done.stderr[-300:]
+
+    with ThreadPoolExecutor(8) as pool:
+        broken = [(chain, err) for chain, code, err in pool.map(reach, chains) if code]
+    assert len(chains) > 30
+    assert not broken, broken
+
+
+def test_the_version_loads_no_numpy():
+    script = "import sys, phoeniks\nphoeniks.__version__\nassert 'numpy' not in sys.modules\n"
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_name_that_cannot_be_a_module_is_simply_missing():
+    assert not hasattr(phoeniks, "nope.thing")
+    assert not hasattr(phoeniks.io, "nope")
 
 
 def test_an_unknown_name_is_an_attribute_error():

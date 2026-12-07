@@ -197,7 +197,7 @@ def splash_is_up() -> bool:
     Python runs. From a checkout, or on macOS, there is none and pyi_splash does not exist."""
     try:
         import pyi_splash
-    except ImportError:
+    except (ImportError, KeyError):  # a macOS build carries the module without a splash
         return False
     return pyi_splash.is_alive()
 
@@ -262,8 +262,9 @@ def ask_to_open_again(url: str, missing_webview2: bool) -> bool:
 
 # Said in the terminal when Linux has no WebKitGTK for pywebview to draw with
 LINUX_NOTE = ("phoeniks found no WebKitGTK to draw a window of its own with. On Ubuntu or Debian "
-              "it comes with\n    sudo apt install python3-gi gir1.2-webkit2-4.1\nand a virtual "
-              "environment sees it when made with --system-site-packages.")
+              "it comes with\n    sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 "
+              "gir1.2-webkit2-4.1\nand a virtual environment of the system's Python sees it when "
+              "made with --system-site-packages.")
 
 
 def linux_window_missing() -> bool:
@@ -275,6 +276,9 @@ def linux_window_missing() -> bool:
     """
     if not sys.platform.startswith("linux"):
         return False
+    # Without a display the toolkit imports and then fails to open the window
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return True
     import logging
 
     from webview.guilib import initialize

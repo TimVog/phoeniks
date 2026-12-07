@@ -29,7 +29,9 @@ def test_the_about_answer_names_the_version_and_what_it_is_built_on():
     assert {"Python", "numpy", "scipy", "sympy", "matplotlib", "starlette", "pywebview",
             "plotly.js", "MathJax"} <= names
     assert "phoeniks" not in names, "phoeniks has its own line, above the list"
-    for name in ("Python", "numpy", "plotly.js", "MathJax"):
+    # Read from the built manual, which a pip install has without mkdocs-material
+    assert "Material for MkDocs" in names
+    for name in ("Python", "numpy", "plotly.js", "MathJax", "Material for MkDocs"):
         entry = next(e for e in about["packages"] if e["name"] == name)
         assert entry["version"] and entry["license"] and entry["texts"], name
 
@@ -57,11 +59,13 @@ def test_the_walk_follows_extras_and_skips_what_is_not_installed():
 def test_a_packaged_program_reads_the_list_the_build_wrote(tmp_path, monkeypatch):
     written = licenses.write(tmp_path / licenses.BUNDLED_NAME)
     assert json.loads(written.read_text(encoding="utf-8"))["phoeniks"]["name"] == "phoeniks"
+    # Collected before the bundle stands in for the program's files, which it holds only the list of
+    expected = licenses.collect()["packages"]
     monkeypatch.setattr(licenses.resources, "is_frozen", lambda: True)
     monkeypatch.setattr(licenses.resources, "bundled", lambda *parts: tmp_path.joinpath(*parts))
     licenses.load.cache_clear()
     try:
-        assert licenses.load()["packages"] == licenses.collect()["packages"]
+        assert licenses.load()["packages"] == expected
     finally:
         licenses.load.cache_clear()
 

@@ -10,8 +10,9 @@
 from __future__ import annotations
 
 import importlib
-import importlib.util
 from typing import TYPE_CHECKING, Any
+
+from ._lazy import submodule
 
 # name -> the module that defines it
 _EXPORTS = {
@@ -75,15 +76,14 @@ __all__ = [
 
 def __getattr__(name: str) -> Any:
     """A listed name, __version__, or a submodule such as phoeniks.io, imported when first asked
-    for and kept, so the import happens once."""
+    for and kept, so the import happens once. Each package below does the same for its own
+    submodules, so phoeniks.io.text.read works after "import phoeniks" alone."""
     if name == "__version__":
         value = __getattr__("package_version")()
     elif name in _EXPORTS:
         value = getattr(importlib.import_module(_EXPORTS[name], __name__), name)
-    elif not name.startswith("_") and importlib.util.find_spec(f"{__name__}.{name}") is not None:
-        value = importlib.import_module(f"{__name__}.{name}")
     else:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+        value = submodule(__name__, name)
     globals()[name] = value
     return value
 

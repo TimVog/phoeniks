@@ -32,6 +32,9 @@ from . import resources
 
 # Written by the build next to the program, read back by load
 BUNDLED_NAME = "licenses.json"
+# Written by the manual's build (overrides/build.py) into the built manual: the theme every page
+# carries, with the version it was built with
+THEME_FILE = "material-license.json"
 
 # A file in a package's metadata directory that is a license text, by its name
 _LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|notice|authors)", re.IGNORECASE)
@@ -168,15 +171,10 @@ def collect(extra: list[str] | None = None, tcl_tk: bool = False) -> dict[str, A
             own = entry
         else:
             packages.append(entry)
-    try:
-        manual_theme = metadata.distribution("mkdocs-material")
-    except metadata.PackageNotFoundError:
-        manual_theme = None
-    if manual_theme is not None:
-        # The manual's pages carry the theme's scripts and styles
-        packages.append({"name": "Material for MkDocs", "version": manual_theme.version,
-                         "license": license_name(manual_theme),
-                         "texts": license_texts(manual_theme)})
+    # The manual's pages carry the theme's scripts and styles, and its build left their license
+    theme = resources.bundled("static", "manual", THEME_FILE)
+    if theme.is_file():
+        packages.append(json.loads(theme.read_text(encoding="utf-8")))
     packages = [python_entry(), *packages, *([tcl_tk_entry()] if tcl_tk else []),
                 *script_entries()]
     return {"phoeniks": own, "packages": packages}

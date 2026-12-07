@@ -2150,3 +2150,42 @@ def test_the_spectrum_of_an_uneven_trace_reaches_its_last_point():
     frequency, _, step, uneven = serialize._spectrum(t, np.sin(t))
     assert uneven and step == 1.0
     assert len(frequency) == len(np.fft.rfftfreq(12, 1.0))   # 12 points, 0 to 11
+
+
+def test_linux_without_a_window_toolkit_goes_to_the_browser(monkeypatch, capsys):
+    """pywebview installs on Linux without GTK's bindings, so the program asks before making a
+    window, and runs in the browser with the packages to install where there is none."""
+    import threading
+    import types
+    import webbrowser
+
+    from phoeniks.gui import run
+
+    monkeypatch.setattr(run.sys, "platform", "linux")
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert run.linux_window_missing(), "no display, no window"
+
+    def missing():
+        raise RuntimeError("You must have either QT or GTK with Python extensions installed")
+
+    monkeypatch.setenv("DISPLAY", ":0")
+    guilib = types.SimpleNamespace(initialize=missing)
+    monkeypatch.setitem(sys.modules, "webview.guilib", guilib)
+    assert run.linux_window_missing()
+    guilib.initialize = lambda: None
+    assert not run.linux_window_missing()
+
+    guilib.initialize = missing
+    monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace())
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", opened.append)
+    stopped = threading.Event()
+    stopped.set()
+    monkeypatch.setattr(run, "stop_on_signal", lambda: stopped)
+    port = run.free_port()
+    monkeypatch.setattr(sys, "argv", ["phoeniks-gui", "--port", str(port)])
+    run.main()
+    said = capsys.readouterr().out
+    assert "gir1.2-webkit2-4.1" in said and "open in your browser" in said
+    assert opened == [f"http://127.0.0.1:{port}"]

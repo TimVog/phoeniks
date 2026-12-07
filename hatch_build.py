@@ -14,6 +14,8 @@ from pathlib import Path
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
 VERSION_FILE = Path("src/phoeniks/_version.py")
+# The GUI's manual, built by "mkdocs build" and gitignored, see [tool.hatch.build] artifacts
+MANUAL = Path("src/phoeniks/gui/static/manual/index.html")
 
 TEMPLATE = '''\
 # Generated at build time by hatch_build.py. Do not edit and do not track.
@@ -62,3 +64,8 @@ class CustomBuildHook(BuildHookInterface):
         (root / VERSION_FILE).write_text(
             TEMPLATE.format(version=self.metadata.version, commit=commit))
         build_data["artifacts"].append(str(VERSION_FILE))
+        # A wheel without the manual builds, for "pip install git+..." from a fresh clone, and
+        # its GUI points to the online manual. A release must carry it, so the build says so.
+        if self.target_name == "wheel" and version != "editable" and not (root / MANUAL).is_file():
+            self.app.display_warning("phoeniks: the wheel has no manual. Run 'mkdocs build' "
+                                     "first, a release wheel must carry it.")

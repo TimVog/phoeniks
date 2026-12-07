@@ -23,7 +23,9 @@ from . import resources
 MANUAL_DIR = resources.bundled("static", "manual")
 MANUAL_URL = "/static/manual"
 
-MISSING_NOTE = ("The manual has not been built. Run \"mkdocs build\" in the repository root, "
+MISSING_NOTE = ("This copy of phoeniks came without its manual, which is online at "
+                "https://timvog.github.io/phoeniks. From a checkout, run \"mkdocs build\" in the "
+                "repository root, "
                 "after \"pip install -e .[docs]\" if mkdocs is missing.")
 
 # topic -> "page.html#anchor", grouped by what links to it

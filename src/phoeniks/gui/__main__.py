@@ -2,7 +2,7 @@
 
 from .run import start
 
-# The worker processes import this module again, under another name, and must not start a
-# second program
+# multiprocessing's spawned workers never run this module again, the guard keeps it that way
+# for anyone who imports it
 if __name__ == "__main__":
     start()

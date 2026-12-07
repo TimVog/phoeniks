@@ -87,9 +87,30 @@ describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match",
 packages = ["src/phoeniks"]
 
 # The manual is built by "mkdocs build" into the GUI and is gitignored, so it is named here to
-# go into the wheel and the sdist. A build without it gives a GUI that says how to build it.
+# go into the wheel and the sdist. A build without it gives a GUI that points to the online
+# manual, and hatch_build.py warns.
 [tool.hatch.build]
 artifacts = ["src/phoeniks/gui/static/manual/"]
+exclude = ["__pycache__", "*.pyc", ".DS_Store"]
+
+# The sdist takes what it names and nothing else. hatchling reads only the project's .gitignore,
+# so a file that only a personal git ignore keeps out, or every ignored file when the checkout
+# sits under a path the .gitignore names (tmp/, build/, ...), would otherwise go in.
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/docs",
+    "/overrides",
+    "/standalone",
+    "/mkdocs.yml",
+    "/hatch_build.py",
+    "/README.md",
+    "/LICENSE",
+    "/CITATION.cff",
+    "/.git_archival.txt",
+    "/.gitattributes",
+]
 
 [tool.ruff]
 target-version = "py312"
