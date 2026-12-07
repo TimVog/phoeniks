@@ -916,11 +916,10 @@ function clearAfter(step) {
 // A step can be chosen once every step before it has run, and the save step once there is
 // a result to save.
 function reachable(step) {
-  if (step === "geometry") return true;
-  // The material's name names the result file: nothing ahead while it cannot
-  if (materialProblem() !== null) return false;
-  if (step === "load") return true;
+  if (step === "geometry" || step === "load") return true;
   if (!loaded()) return false;
+  // The material's name names the result file: nothing ahead while it cannot
+  if (!materialName() || materialProblem() !== null) return false;
   if (step === "save" && !lastResult) return false;
   if (STEPS.indexOf(step) > STEPS.indexOf("thickness") && thicknessInForce() === null) return false;
   return STEPS.slice(STEPS.indexOf("preprocess"), STEPS.indexOf(step)).every((s) => done.has(s));
@@ -1000,13 +999,11 @@ function updateRail() {
   if (toCompute) $("next").hidden = true;
   $("next").disabled = following === undefined || !reachable(following)
     || (!["geometry", "load", "extract"].includes(current) && !done.has(current));
-  // Next asks to be pressed only once the step is answered: with the material's name still
-  // empty it stays plain, and can still be pressed, the sample file's name fills the field later.
-  // With a name that cannot name a file it is plain and shut.
-  const unnamed = current === "geometry" && (!materialName() || materialProblem() !== null);
+  // With the traces loaded and the material's name empty, or one no file can carry, next is
+  // plain and shut: the step is not answered yet
+  const unnamed = current === "load" && loaded() && (!materialName() || materialProblem() !== null);
   $("next").classList.toggle("primary", !unnamed);
-  $("next").classList.toggle("beckon", current === "geometry" && beckonNext && !unnamed
-                                       && !$("next").disabled);
+  $("next").classList.toggle("beckon", current === "geometry" && beckonNext);
 }
 
 // Shown in the slot it belongs to, and written to the log as well, because a log pasted
@@ -2046,7 +2043,7 @@ let savedSession = null;
 let nameFrom = null;
 const FOLDER_KEY = "phoeniks.save.folder";
 
-// The material's name, from the geometry step. The sample's input suggests one: the material
+// The material's name, in the sample's slot. The sample's input suggests one: the material
 // its header names, else its file name, "material" for a paste. A typed name is kept, and a
 // field left empty takes the suggestion back, as a result file needs a name for its columns.
 let materialFrom = null;

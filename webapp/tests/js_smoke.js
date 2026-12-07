@@ -311,6 +311,11 @@ const confirmed = { preview: {}, time: 0, signal: 1, unit: "ps", confirmed: true
 check(api.reachable("signal") === false, "no step past loading may open before the traces are in");
 api.slots.reference = confirmed;
 api.slots.sample = confirmed;
+// The sample's material names the result file: nothing ahead without a usable one
+check(api.reachable("preprocess") === false, "no step past loading may open without a material name");
+sandbox.document.getElementById("material").value = "PE/PP";
+check(api.reachable("preprocess") === false, "no step past loading may open with a name no file can carry");
+sandbox.document.getElementById("material").value = "COC";
 check(api.reachable("preprocess") === true, "preprocessing opens once both traces are in");
 check(api.reachable("signal") === false, "the echo step must wait until preprocessing has run");
 ["preprocess", "pulse", "signal", "window", "thickness"].forEach(function (s) { api.done.add(s); });

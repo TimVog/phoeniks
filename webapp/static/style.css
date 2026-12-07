@@ -1151,3 +1151,7 @@ input.is-refused { border-color: var(--bad); }
 @media (prefers-reduced-motion: reduce) {
   #material-fix { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
 }
+/* The material's row in the sample slot: the name grows, the offer to fix it beside it */
+.material-row #material { flex: 1; min-width: 8rem; }
+/* A plain label, beside its field as time unit is, outside the form grid labels use elsewhere */
+.material-row label.name { display: inline; margin: 0; white-space: nowrap; }

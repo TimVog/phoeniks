@@ -5,12 +5,11 @@ and changing one of its fields clears every step after it.
 
 ## 1. Geometry { #geometry }
 
-**Select the geometry of the sample and give a name to the measured material.**
+**Select the geometry of the sample. It sets which traces the next step loads.**
 
 | Field | Meaning |
 |-------|---------|
 | geometry | A single slab, one layer of the material with air on both sides. The reference beam passes through air only. |
-| material name | The result is saved as `<material>.csv`, and the name is also written to the header of `<material>.csv`. So the name has to be a file name on every system: no characters such as `/`, `:`, `?` or `*`, and no dot at its start. The step says so as the name is typed and offers a name that can, with `_` for each such character, to use with one click. The extraction waits until the name can be used. |
 
 To try phoeniks without your own data, choose an example measurement at the top of this step
 and press **load example**. The example sets the geometry and the material name. Then press
@@ -21,27 +20,6 @@ phoeniks computes a single plane-parallel slab so far. A cuvette is a liquid bet
 windows, and both windows are made of the same material. The cuvette is drawn next to the
 slab, but it cannot be chosen yet. A later version will take \(n\) and \(k\) of the windows
 from a file, or from a measurement of the empty cuvette.
-
-The field asks for the name of a material. "Reference" and "sample" are the names of the two
-measurements. A material is what one layer of the sample is made of, and \(n\) and \(k\) are
-properties of the material. A single slab is one layer of one material, so for a single slab
-the sample name and the material name are the same. A sample with several layers contains
-several materials. phoeniks writes one result file, `<material>.csv`, for each material it
-extracts.
-
-The cuvette shows why the material name is needed. Two measurements with a cuvette:
-
-- The reference is measured through air, and the sample is the empty cuvette. The result is
-  \(n\) and \(k\) of the window material.
-- The reference is the empty cuvette, and the sample is the filled cuvette. The result is
-  \(n\) and \(k\) of the liquid.
-
-The empty cuvette is the sample in the first measurement and the reference in the second
-measurement. The material name says which material the result belongs to.
-
-The [result file](../files/result-file.md) writes the material name in its second line. The
-result file also lists the layers of the sample, so a later version can use the same file
-format for samples with several layers.
 
 ## 2. Load traces { #load }
 
@@ -73,6 +51,35 @@ A sample file whose header states a thickness fills the entered thickness in the
 [thickness step](#thickness) with it.
 
 The two traces keep their own time axes here. Putting them on one grid is the next step.
+
+### The material's name
+
+Once the sample is loaded, its slot shows the **material** field, filled from the file: the material its header names, else the file's name. Pasted columns have neither and give "material". A name typed into the field is kept when another sample file is loaded.
+
+| Field | Meaning |
+|-------|---------|
+| material | The result is saved as `<material>.csv`, and the name is also written to the header of `<material>.csv`. So the name has to be a file name on every system: no characters such as `/`, `:`, `?` or `*`, and no dot at its start. The slot says so as the name is typed and offers a name that can, with `_` for each such character, to use with one click. **next** waits until the name can be used. |
+
+The material field asks for the name of a material. "Reference" and "sample" are the names of the two
+measurements. A material is what one layer of the sample is made of, and \(n\) and \(k\) are
+properties of the material. A single slab is one layer of one material, so for a single slab
+the sample name and the material name are the same. A sample with several layers contains
+several materials. phoeniks writes one result file, `<material>.csv`, for each material it
+extracts.
+
+The cuvette shows why the material name is needed. Two measurements with a cuvette:
+
+- The reference is measured through air, and the sample is the empty cuvette. The result is
+  \(n\) and \(k\) of the window material.
+- The reference is the empty cuvette, and the sample is the filled cuvette. The result is
+  \(n\) and \(k\) of the liquid.
+
+The empty cuvette is the sample in the first measurement and the reference in the second
+measurement. The material name says which material the result belongs to.
+
+The [result file](../files/result-file.md) writes the material name in its second line. The
+result file also lists the layers of the sample, so a later version can use the same file
+format for samples with several layers.
 
 ## 3. Preprocessing { #preprocess }
 
@@ -465,7 +472,7 @@ The zip holds:
 
 Unpacked, the zip is the session folder `<name>/`, where every path in a result header starts.
 `raw/` keeps both files byte for byte. The result file is named after the material from
-step 1, `<material>.csv`. Its header carries every
+step 2, `<material>.csv`. Its header carries every
 setting, including the thickness, how it was found, and where in `raw/` the two input files
 are, with a fingerprint of each (their sha256 checksum, which changes when a single byte of the
 file changes), so a run names the files it came from and the zip holds them. The

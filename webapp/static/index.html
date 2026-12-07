@@ -71,10 +71,10 @@
            drawn to show what comes next, and cannot be chosen yet. The material's name heads
            the result file and names it in the session. -->
       <section class="panel is-on" data-panel="geometry">
-        <p class="lede say">Select the geometry of the sample and give a name to the measured
-          material.</p>
+        <p class="lede say">Select the geometry of the sample. It sets which traces the next step
+          loads.</p>
         <!-- The way in for someone new, so it stands out on the first screen. An example sets
-             the geometry and the material as well. The banner, the cards and the material form
+             the geometry and the material as well. The banner and the cards
              share the left column every step has, so their edges meet and stay put from step
              to step. The right column is empty here. -->
         <div class="split window-split">
@@ -115,18 +115,6 @@
               cuvette.</span>
           </label>
         </div>
-        <fieldset>
-          <legend>material</legend>
-          <label><span class="name">name</span><span class="var">L₁</span>
-            <input id="material" placeholder="material" spellcheck="false"><span class="unit">
-              <!-- One click to a name a file can carry, shown in full. Never put in unasked -->
-              <button type="button" class="small" id="material-fix" hidden></button></span></label>
-          <p class="about material-say">The name of the sample material you measured, in free
-            text, for example PTFE.</p>
-          <!-- Said as the name is typed: the name also names the result file, so a character
-               no file name can hold is refused here, before the run -->
-          <p class="about material-say" id="material-file" hidden></p>
-        </fieldset>
         </div>
         <div></div>
         </div>
@@ -137,7 +125,7 @@
            oscilloscope saves one file per measurement. -->
       <section class="panel" data-panel="load">
         <p class="lede say">Load one reference and one sample trace, each from a file (e.g. .csv,
-          .txt, ...) or pasted.</p>
+          .txt, ...) or pasted, and name the material of the sample.</p>
         <div class="slots">
           <fieldset class="slot" id="reference-slot" data-slot="reference">
             <legend>reference</legend>
@@ -213,6 +201,17 @@
                 </select>
                 <span class="about" id="sample-unit-say"></span>
               </div>
+              <!-- The material's name, next to the file that suggests it: its material line,
+                   else its file name. It also names the result file, so a name no file can
+                   carry is refused as it is typed, with one click to a name that can. -->
+              <div class="unit-row material-row">
+                <label class="name" for="material">material</label>
+                <input id="material" placeholder="material" spellcheck="false">
+                <button type="button" class="small" id="material-fix" hidden></button>
+              </div>
+              <p class="about material-say">The name of the sample material you measured, in free
+                text, for example PTFE.</p>
+              <p class="about material-say" id="material-file" hidden></p>
             </div>
           </fieldset>
         </div>
