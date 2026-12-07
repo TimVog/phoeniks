@@ -8,7 +8,6 @@ import logging
 from dataclasses import replace
 
 import numpy as np
-from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 from scipy.optimize import minimize
 from scipy.signal import butter, find_peaks, get_window, sosfiltfilt
@@ -20,6 +19,7 @@ from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_de
 from ..types import N_AIR, Layer, LayerStack, QuasiSpaceDebug, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from ..utils.stage_warnings import stage
+from ..utils.units import eng
 from .bounds import calculate_physical_constraints, first_step, frequency_step, index_range
 from .trials import FAILED_COST, at_wall, computed, edge, failure, recorded
 
@@ -292,11 +292,11 @@ def _direct_thickness(peak_quasi_time: float,
     slope, _intercept = np.polyfit(omega[freq_mask], np.unwrap(np.angle(H[freq_mask])), 1)
     d_phase = (half_fsr_inv + c * float(slope)) / n_ambient
     if d != 0 and abs(d_phase / d - 1) > 0.01:
-        logger.info(f"Group-delay cross-check: xcorr d={EngFormatter('m')(d)}, phase-slope "
-                    f"d={EngFormatter('m')(d_phase)} ({100*(d_phase/d-1):+.1f}%), possible absorptive/dispersive sample")
+        logger.info(f"Group-delay cross-check: xcorr d={eng('m', d)}, phase-slope "
+                    f"d={eng('m', d_phase)} ({100*(d_phase/d-1):+.1f}%), possible absorptive/dispersive sample")
 
     n_g_mean = c / (2.0 * fsr * d)
-    logger.info(f"Direct thickness (xcorr group delay): {EngFormatter('m')(d)}, n_g={n_g_mean:.3f}")
+    logger.info(f"Direct thickness (xcorr group delay): {eng('m', d)}, n_g={n_g_mean:.3f}")
     return d, n_g_mean
 
 
@@ -638,7 +638,7 @@ def qs_scheller(data: THzData,
     d_min = d_guess * (1 - search_range)
     d_max = d_guess * (1 + search_range)
     rhobeg = first_step(d_guess, windowed_delay(data), f_hi, rhobeg_frac)
-    logger.info(f"First step: {EngFormatter('m')(rhobeg)}.")
+    logger.info(f"First step: {eng('m', rhobeg)}.")
     trials = []
     result = minimize(
         recorded(objective, trials),
@@ -657,14 +657,14 @@ def qs_scheller(data: THzData,
 
     if computed(result) and not at_boundary:
         logger.info(f"Found solution with qs_scheller. "
-                    f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
+                    f"Initial: {eng('m', d_guess)}, Optimized: {eng('m', d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="qs_scheller", trials=trials)
     else:
         reason = edge(d_final) if at_boundary else failure(result)
         if errors and not computed(result):
             reason += f", the last error: {errors[-1]}"
         warn(logger, f"Finding thickness with qs_scheller failed ({reason}). "
-                       f"Initial guess was: {EngFormatter('m')(d_guess)}")
+                       f"Initial guess was: {eng('m', d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="qs_scheller", trials=trials,
                                            reason=reason)
 

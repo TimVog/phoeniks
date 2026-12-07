@@ -1,10 +1,10 @@
 import logging
 
 import numpy as np
-from matplotlib.ticker import EngFormatter
 from scipy.signal import butter, sosfiltfilt
 
 from .._warn import warn
+from .units import eng
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +70,7 @@ def _butter_coeff(
     nyquist_frequency = 0.5 * sampling_frequency
     if highcut is not None and highcut > nyquist_frequency:
         warn(logger,
-            f"{EngFormatter('Hz')(highcut)} > Nyquist-frequency ({EngFormatter('Hz')(nyquist_frequency)}), "
+            f"{eng('Hz', highcut)} > Nyquist-frequency ({eng('Hz', nyquist_frequency)}), "
             "ignoring parameter."
         )
         highcut = None
@@ -78,7 +78,7 @@ def _butter_coeff(
         # Bandpass filter
         if lowcut > highcut:
             raise ValueError(
-                f"Lowcut is bigger than highcut! {EngFormatter('Hz')(lowcut)} > {EngFormatter('Hz')(highcut)}"
+                f"Lowcut is bigger than highcut! {eng('Hz', lowcut)} > {eng('Hz', highcut)}"
             )
         low = lowcut / nyquist_frequency
         high = highcut / nyquist_frequency

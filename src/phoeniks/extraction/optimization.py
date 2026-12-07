@@ -3,10 +3,10 @@ import math
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 from types import SimpleNamespace
 
 import numpy as np
-from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 from scipy.optimize import differential_evolution, minimize
 
@@ -15,6 +15,7 @@ from ..io.result_header import writable
 from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_delay
 from ..types import N_AIR, FoundThickness, Layer, LayerStack, OptimizedResult, THzData
 from ..utils.stage_warnings import stage
+from ..utils.units import eng
 from ..utils.validation import validate_layer_stack
 from .error_functions import duvillaret, duvillaret_grad, zhou
 from .path_builder import PathBuilder, PathBuilderConfig, _per_frequency, known_frequency_range
@@ -402,7 +403,7 @@ def _check_delay(data: THzData, sample: LayerStack, reference: LayerStack | None
     longest = (excess(sample, n_high) - excess(reference, n_high)) / c
     margin = (longest - shortest) / 20 + 20e-15
     delay = windowed_delay(data)
-    fmt = EngFormatter("s")
+    fmt = partial(eng, "s")
     moved = ("did the time zero move between the two measurements: a moved delay line (a time "
              "offset in load), a filter in the probe beam, a change in purging?")
     if delay < shortest - margin:
@@ -520,12 +521,12 @@ def optimize_refractive_index(
         low, high = data.windowed.freq_range
         narrowed = (max(low, known[0]), min(high, known[1]))
         if narrowed[0] >= narrowed[1]:
-            raise ValueError(f"The known materials are given from {EngFormatter('Hz')(known[0])} to "
-                             f"{EngFormatter('Hz')(known[1])}, outside the band.")
+            raise ValueError(f"The known materials are given from {eng('Hz', known[0])} to "
+                             f"{eng('Hz', known[1])}, outside the band.")
         if narrowed != (low, high):
-            warn(logger, f"The known materials are given from {EngFormatter('Hz')(known[0])} to "
-                           f"{EngFormatter('Hz')(known[1])}: the extraction runs from "
-                           f"{EngFormatter('Hz')(narrowed[0])} to {EngFormatter('Hz')(narrowed[1])}.")
+            warn(logger, f"The known materials are given from {eng('Hz', known[0])} to "
+                           f"{eng('Hz', known[1])}: the extraction runs from "
+                           f"{eng('Hz', narrowed[0])} to {eng('Hz', narrowed[1])}.")
             band_data = replace(data, windowed=replace(data.windowed, freq_range=narrowed))
 
     # Run optimization loop

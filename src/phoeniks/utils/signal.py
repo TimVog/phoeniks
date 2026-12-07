@@ -1,10 +1,10 @@
 import logging
 
 import numpy as np
-from matplotlib.ticker import EngFormatter
 from scipy.signal import correlate, hilbert
 
 from .._warn import warn
+from .units import eng
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +62,7 @@ def measure_pulse_width(time: np.ndarray, signal: np.ndarray) -> float:
     if width <= 0:
         warn(logger,
             "Pulse width detection failed. "
-            f"Using minimum width (1 sample = {EngFormatter('s')(dt)})."
+            f"Using minimum width (1 sample = {eng('s', dt)})."
         )
         return dt
     return width
@@ -151,7 +151,7 @@ def find_time_delay(time: np.ndarray,
     if idx_peak in (search_start, search_end):
         warn(logger,
             "The cross-correlation maximum lies on the edge of the search, one pulse width "
-            f"around {EngFormatter('s')(dt_coarse)}. The delay may be wrong."
+            f"around {eng('s', dt_coarse)}. The delay may be wrong."
         )
 
     # Parabolic refinement for sub-grid precision

@@ -2,7 +2,6 @@ import logging
 from dataclasses import replace
 
 import numpy as np
-from matplotlib.ticker import EngFormatter
 from scipy.optimize import curve_fit, differential_evolution, minimize
 
 from .._warn import warn
@@ -12,6 +11,7 @@ from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_de
 from ..types import N_AIR, Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from ..utils.stage_warnings import stage
+from ..utils.units import eng
 from .bounds import compute_search_bounds, first_step
 from .trials import at_wall, computed, edge, failure, recorded
 
@@ -232,7 +232,7 @@ def oe_thickness(data: THzData,
     )
     d_min, d_max, d_guess = bounds.d_min, bounds.d_max, bounds.d_guess
     rhobeg = first_step(d_guess, delta_time, freq_end, rhobeg_frac)
-    logger.info(f"First step: {EngFormatter('m')(rhobeg)}.")
+    logger.info(f"First step: {eng('m', rhobeg)}.")
     if config is None:
         opt_config = OptimizationConfig(
             optimizer="gauss-newton",  # analytic-Jacobian GN (~5.5x faster than TNC numerical optimizer)
@@ -298,13 +298,13 @@ def oe_thickness(data: THzData,
     if computed(result) and not at_wall(result.x[0], d_min, d_max):
         d_final = result.x[0]
         logger.info(f"Found solution with offset_exponential. "
-                    f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
+                    f"Initial: {eng('m', d_guess)}, Optimized: {eng('m', d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="offset_exponential",
                                            trials=trials)
     else:
         reason = failure(result) if not computed(result) else edge(result.x[0])
         warn(logger, f"Finding thickness with offset_exponential failed ({reason}). "
-                       f"Initial guess was: {EngFormatter('m')(d_guess)}")
+                       f"Initial guess was: {eng('m', d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="offset_exponential",
                                            trials=trials, reason=reason)
     return replace(data, thickness=thickness_result)

@@ -2,7 +2,6 @@ import logging
 from dataclasses import replace
 
 import numpy as np
-from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 from scipy.optimize import minimize
 
@@ -13,6 +12,7 @@ from ..preprocessing.windowing import echo_cutoff, echoes_in_window, windowed_de
 from ..types import N_AIR, Layer, LayerStack, ThicknessResult, THzData
 from ..utils.analytical import get_initial_refractive_index
 from ..utils.stage_warnings import stage
+from ..utils.units import eng
 from .bounds import compute_search_bounds, first_step
 from .trials import at_wall, computed, edge, failure, recorded
 
@@ -134,7 +134,7 @@ def tv_pathbuilder(
     )
     d_min, d_max, d_guess = bounds.d_min, bounds.d_max, bounds.d_guess
     rhobeg = first_step(d_guess, delta_time, freq_end, rhobeg_frac)
-    logger.info(f"First step: {EngFormatter('m')(rhobeg)}.")
+    logger.info(f"First step: {eng('m', rhobeg)}.")
     if config is None:
         opt_config = OptimizationConfig(
             freq_step=bounds.freq_step,
@@ -160,8 +160,8 @@ def tv_pathbuilder(
     # TV objective using PathBuilder + the n,k optimizer
     freq_all = data.windowed.frequency
 
-    logger.info(f"Starting tv_pathbuilder: d_guess={EngFormatter('m')(d_guess)}, "
-                f"bounds=[{EngFormatter('m')(d_min)}, {EngFormatter('m')(d_max)}], "
+    logger.info(f"Starting tv_pathbuilder: d_guess={eng('m', d_guess)}, "
+                f"bounds=[{eng('m', d_min)}, {eng('m', d_max)}], "
                 f"freq_step={opt_config.freq_step}")
 
     def objective(d):
@@ -198,12 +198,12 @@ def tv_pathbuilder(
     if computed(result) and not at_wall(result.x[0], d_min, d_max):
         d_final = result.x[0]
         logger.info(f"Found solution with tv_pathbuilder. "
-                    f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
+                    f"Initial: {eng('m', d_guess)}, Optimized: {eng('m', d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_pathbuilder", trials=trials)
     else:
         reason = failure(result) if not computed(result) else edge(result.x[0])
         warn(logger, f"Finding thickness with tv_pathbuilder failed ({reason}). "
-                       f"Initial guess was: {EngFormatter('m')(d_guess)}")
+                       f"Initial guess was: {eng('m', d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_pathbuilder", trials=trials,
                                            reason=reason)
 
@@ -394,18 +394,18 @@ def tv_dorney(data: THzData,
     d_max = delta_time * c / (n_min - n_ambient)
     if not d_min <= d_guess <= d_max:
         if d_min > d_guess:
-            warn(logger, f"Guessed thickness d={EngFormatter('m')(d_guess)} outside boundaries, "
-                           f"set to d={EngFormatter('m')(d_min)}.")
+            warn(logger, f"Guessed thickness d={eng('m', d_guess)} outside boundaries, "
+                           f"set to d={eng('m', d_min)}.")
             d_guess = d_min
         elif d_guess > d_max:
-            warn(logger, f"Guessed thickness d={EngFormatter('m')(d_guess)} outside boundaries, "
-                           f"set to d={EngFormatter('m')(d_max)}.")
+            warn(logger, f"Guessed thickness d={eng('m', d_guess)} outside boundaries, "
+                           f"set to d={eng('m', d_max)}.")
             d_guess = d_max
     # The start: the index the pulse delay implies at the seed, and k = 0. The descent sets n and k
     # at every frequency on its own.
     n_initial = n_ambient + delta_time * c / d_guess
     k_initial = 0.0
-    logger.info(f"Initial values for d={EngFormatter('m')(d_guess)}: n={n_initial:.2f}, k={k_initial:.2f}.")
+    logger.info(f"Initial values for d={eng('m', d_guess)}: n={n_initial:.2f}, k={k_initial:.2f}.")
     # Construct frequency mask. Without 0 Hz, where the descent's step c / (omega * d) is infinite.
     freq_mask = (frequency >= freq_start) & (frequency <= freq_end) & (frequency > 0)
     if np.sum(freq_mask) < 10:
@@ -416,7 +416,7 @@ def tv_dorney(data: THzData,
     # Optimize thickness
     def objective(d):
         n, k = _dorney_gradient_descent(omega_mask, H_mask, d[0], n_initial, k_initial, n_echoes, n_ambient)
-        logger.info(f"Optimizing thickness:\t{EngFormatter('m')(d[0])}\t"
+        logger.info(f"Optimizing thickness:\t{eng('m', d[0])}\t"
                     f"n_mean={np.mean(n):.2f}\tk_mean={np.mean(k):.2f}")
         return _compute_total_variation(n, k, np.ones(len(n), dtype=bool))
     trials = []
@@ -428,11 +428,11 @@ def tv_dorney(data: THzData,
     if computed(result):
         d_final = result.x[0]
         logger.info(f"Found solution with tv_dorney. "
-                    f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
+                    f"Initial: {eng('m', d_guess)}, Optimized: {eng('m', d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_dorney", trials=trials)
     else:
         warn(logger, f"Finding thickness with tv_dorney failed ({failure(result)}). "
-                       f"Initial guess was: {EngFormatter('m')(d_guess)}")
+                       f"Initial guess was: {eng('m', d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_dorney", trials=trials,
                                            reason=failure(result))
     return replace(data, thickness=thickness_result)
@@ -622,12 +622,12 @@ def tv_goumarre(data: THzData,
     d_max = delta_time * c / (n_min - n_ambient)
     if not d_min <= d_guess <= d_max:
         if d_min > d_guess:
-            warn(logger, f"Guessed thickness d={EngFormatter('m')(d_guess)} outside boundaries, "
-                           f"set to d={EngFormatter('m')(d_min)}.")
+            warn(logger, f"Guessed thickness d={eng('m', d_guess)} outside boundaries, "
+                           f"set to d={eng('m', d_min)}.")
             d_guess = d_min
         elif d_guess > d_max:
-            warn(logger, f"Guessed thickness d={EngFormatter('m')(d_guess)} outside boundaries, "
-                           f"set to d={EngFormatter('m')(d_max)}.")
+            warn(logger, f"Guessed thickness d={eng('m', d_guess)} outside boundaries, "
+                           f"set to d={eng('m', d_max)}.")
             d_guess = d_max
     # Construct frequency mask
     freq_mask = (frequency >= freq_start) & (frequency <= freq_end)
@@ -669,11 +669,11 @@ def tv_goumarre(data: THzData,
     if computed(result):
         d_final = result.x[0]
         logger.info(f"Found solution with tv_goumarre. "
-                    f"Initial: {EngFormatter('m')(d_guess)}, Optimized: {EngFormatter('m')(d_final)}")
+                    f"Initial: {eng('m', d_guess)}, Optimized: {eng('m', d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_goumarre", trials=trials)
     else:
         warn(logger, f"Finding thickness with tv_goumarre failed ({failure(result)}). "
-                       f"Initial guess was: {EngFormatter('m')(d_guess)}")
+                       f"Initial guess was: {eng('m', d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_goumarre", trials=trials,
                                            reason=failure(result))
     return replace(data, thickness=thickness_result)

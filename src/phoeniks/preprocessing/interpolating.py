@@ -1,13 +1,13 @@
 import logging
 
 import numpy as np
-from matplotlib.ticker import EngFormatter
 from scipy.interpolate import CubicSpline
 
 from ..io.result_header import writable
 from ..types import InterpolatedData, THzData
 from ..utils.filtering import butter_filter
 from ..utils.stage_warnings import stage
+from ..utils.units import eng
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +59,8 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
         # Info rather than a warning: max_frequency is the caller's choice, and above it only
         # noise is expected
         logger.info(
-            f"Resampled from {EngFormatter('s')(dt_data)} to {EngFormatter('s')(dt)}, keeps "
-            f"frequencies up to {EngFormatter('Hz')(max_frequency)}. Set 'resample'=False or a "
+            f"Resampled from {eng('s', dt_data)} to {eng('s', dt)}, keeps "
+            f"frequencies up to {eng('Hz', max_frequency)}. Set 'resample'=False or a "
             f"higher 'max_frequency' to keep the measured step."
         )
     else:

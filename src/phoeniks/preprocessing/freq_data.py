@@ -1,12 +1,13 @@
 import logging
+from functools import partial
 
 import numpy as np
-from matplotlib.ticker import EngFormatter
 
 from .._warn import warn
 from ..config import FREQ_MIN
 from ..types import InterpolatedData, THzData
 from ..utils.stage_warnings import stage
+from ..utils.units import eng
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +74,8 @@ def _noise_mask(frequency: np.ndarray, noise_start: float | None) -> np.ndarray:
     if noise_start is None:
         noise_start = frequency[-1] / 2
     if not 0 < noise_start < frequency[-1]:
-        raise ValueError(f"noise_start {EngFormatter('Hz')(noise_start)} must lie inside the "
-                         f"spectrum, which ends at {EngFormatter('Hz')(frequency[-1])}.")
+        raise ValueError(f"noise_start {eng('Hz', noise_start)} must lie inside the "
+                         f"spectrum, which ends at {eng('Hz', frequency[-1])}.")
     return frequency >= noise_start
 
 
@@ -238,7 +239,7 @@ def _detect_frequency_band(
                              "times above the noise floor at no frequency. Check that the "
                              "sample trace holds a signal.")
 
-    fmt = EngFormatter('Hz')
+    fmt = partial(eng, "Hz")
     logger.info(f"Detected frequency band: {fmt(start_freq)} to "
                 f"{fmt(stop_freq)} ({fmt(stop_freq - start_freq)} range)")
 
@@ -306,8 +307,8 @@ def calculate_fft(data: THzData,
     start, stop = freq_range
     if freq_min is not None and start < freq_min:
         if freq_min >= stop:
-            raise ValueError(f"The lowest frequency {EngFormatter('Hz')(freq_min)} lies above "
-                             f"the detected band, which ends at {EngFormatter('Hz')(stop)}.")
+            raise ValueError(f"The lowest frequency {eng('Hz', freq_min)} lies above "
+                             f"the detected band, which ends at {eng('Hz', stop)}.")
         start = freq_min
     # The 0 Hz bin carries no information about the sample, and the algorithms divide by frequency
     freq_range = (max(start, frequency[1]), stop)
@@ -329,7 +330,7 @@ def calculate_fft(data: THzData,
         freq_min=None if freq_min is None else float(freq_min),
     )
     df = (frequency[-1] - frequency[0]) / (len(frequency) - 1)
-    logger.info(f"FFT computed with n={n}, df={EngFormatter('Hz')(df)}, range: 0 to {EngFormatter('Hz')(frequency[-1])}")
+    logger.info(f"FFT computed with n={n}, df={eng('Hz', df)}, range: 0 to {eng('Hz', frequency[-1])}")
 
     return THzData(
         raw=data.raw,

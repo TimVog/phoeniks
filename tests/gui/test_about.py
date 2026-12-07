@@ -26,7 +26,7 @@ def test_the_about_answer_names_the_version_and_what_it_is_built_on():
     assert about["phoeniks"]["license"] == "GPL-3.0-or-later"
     assert about["phoeniks"]["texts"], "the GPL text travels with the program"
     names = {entry["name"] for entry in about["packages"]}
-    assert {"Python", "numpy", "scipy", "sympy", "matplotlib", "starlette", "pywebview",
+    assert {"Python", "numpy", "scipy", "sympy", "starlette", "pywebview",
             "plotly.js", "MathJax"} <= names
     assert "phoeniks" not in names, "phoeniks has its own line, above the list"
     # Read from the built manual, which a pip install has without mkdocs-material

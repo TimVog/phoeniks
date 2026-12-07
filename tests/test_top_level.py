@@ -91,3 +91,18 @@ def test_the_library_never_imports_the_gui():
                      else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
             assert not any(name.startswith("phoeniks.gui") or name.startswith("gui")
                            for name in names), module
+
+
+def test_phoeniks_runs_without_matplotlib():
+    """phoeniks draws nothing itself, so a fresh install has no matplotlib, and every module
+    imports without it, the GUI's too."""
+    package = INIT.parent
+    names = sorted(".".join(("phoeniks", *module.relative_to(package).with_suffix("").parts))
+                   .removesuffix(".__init__") for module in package.rglob("*.py")
+                   if module.name != "__main__.py")
+    script = ("import sys, importlib\n"
+              "sys.modules['matplotlib'] = None\n"
+              f"for name in {names!r}:\n"
+              "    importlib.import_module(name)\n")
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-2000:]

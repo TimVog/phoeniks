@@ -1,10 +1,10 @@
 import logging
 
 import numpy as np
-from matplotlib.ticker import EngFormatter
 
 from ..types import THzData, TimeDomainData
 from ..utils.stage_warnings import stage
+from ..utils.units import eng
 
 logger = logging.getLogger(__name__)
 
@@ -16,20 +16,20 @@ def _slice_array(
     new_signal = signal[np.argsort(time)]
     new_time = time[np.argsort(time)]
     if start is not None and stop is not None and start >= stop:
-        raise ValueError(f"start={EngFormatter('s')(start)} of '{name}' has to lie before its "
-                         f"stop={EngFormatter('s')(stop)}.")
+        raise ValueError(f"start={eng('s', start)} of '{name}' has to lie before its "
+                         f"stop={eng('s', stop)}.")
     if start is not None:
         if start < np.min(new_time):
             logger.info(
-                f"start={EngFormatter('s')(start)} is before the data range "
-                f"({EngFormatter('s')(np.min(new_time))}). Clipping to start of data."
+                f"start={eng('s', start)} is before the data range "
+                f"({eng('s', np.min(new_time))}). Clipping to start of data."
             )
             start_idx = np.zeros(1, dtype=int)
         elif start > np.max(new_time):
             raise ValueError(
-                f"start={EngFormatter('s')(start)} is outside the time array of '{name}'\n"
-                f"which is specified from {EngFormatter('s')(np.min(time))} to "
-                f"{EngFormatter('s')(np.max(time))}."
+                f"start={eng('s', start)} is outside the time array of '{name}'\n"
+                f"which is specified from {eng('s', np.min(time))} to "
+                f"{eng('s', np.max(time))}."
             )
         else:
             start_idx = np.array([np.searchsorted(new_time, start, side="left")])
@@ -38,15 +38,15 @@ def _slice_array(
     if stop is not None:
         if stop > np.max(new_time):
             logger.info(
-                f"stop={EngFormatter('s')(stop)} is after the data range "
-                f"({EngFormatter('s')(np.max(new_time))}). Clipping to end of data."
+                f"stop={eng('s', stop)} is after the data range "
+                f"({eng('s', np.max(new_time))}). Clipping to end of data."
             )
             stop_idx = np.array([len(new_time)])
         elif stop < np.min(new_time):
             raise ValueError(
-                f"stop={EngFormatter('s')(stop)} is outside the time array of '{name}'\n"
-                f"which is specified from {EngFormatter('s')(np.min(time))} to "
-                f"{EngFormatter('s')(np.max(time))}."
+                f"stop={eng('s', stop)} is outside the time array of '{name}'\n"
+                f"which is specified from {eng('s', np.min(time))} to "
+                f"{eng('s', np.max(time))}."
             )
         else:
             # Past the last point at or before stop, which may be the last point itself

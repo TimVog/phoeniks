@@ -2,13 +2,13 @@ import logging
 from dataclasses import dataclass
 
 import numpy as np
-from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 
 from phoeniks.types import N_AIR
 from phoeniks.utils.signal import find_time_delay
 
 from .._warn import warn
+from ..utils.units import eng
 
 logger = logging.getLogger(__name__)
 
@@ -50,13 +50,13 @@ def calculate_physical_constraints(time: np.ndarray,
         - Time delay between reference and sample main pulse in (s)
     """
     delta_time, ref_peak_time, _ = find_time_delay(time, ref_time_signal, sam_time_signal)
-    logger.info(f"Measured delay: {EngFormatter('s')(delta_time)}.")
+    logger.info(f"Measured delay: {eng('s', delta_time)}.")
 
     # Time domain geometric constraint: first echo must fit in window
     # t_echo = t_ref + (3n-n_ambient)*d/c <= end_sam  =>  d <= c*(end_sam - t_ref)/(3n-n_ambient)
     end_sam = np.max(time)
     max_thickness_from_window = c * (end_sam - ref_peak_time) / (3 * n_min - n_ambient)
-    logger.info(f"Max thickness (from time window): {EngFormatter('m')(max_thickness_from_window)}.")
+    logger.info(f"Max thickness (from time window): {eng('m', max_thickness_from_window)}.")
 
     # Final bounds on n (start with defaults)
     n_min_final = n_min
@@ -68,13 +68,13 @@ def calculate_physical_constraints(time: np.ndarray,
         n_from_min_thickness = n_ambient + delta_time * c / min_thickness
         if n_from_min_thickness < n_max_final:
             logger.info(
-                f"min_thickness={EngFormatter('m')(min_thickness)} "
+                f"min_thickness={eng('m', min_thickness)} "
                 f"tightens n_max: {n_max_final:.2f} -> {n_from_min_thickness:.2f}."
             )
             n_max_final = n_from_min_thickness
         else:
             logger.info(
-                f"min_thickness={EngFormatter('m')(min_thickness)} implies n <= {n_from_min_thickness:.2f}, "
+                f"min_thickness={eng('m', min_thickness)} implies n <= {n_from_min_thickness:.2f}, "
                 f"but n_max={n_max_final:.2f} is already tighter."
             )
     # Check if max_thickness tightens n_min_final
@@ -83,13 +83,13 @@ def calculate_physical_constraints(time: np.ndarray,
         n_from_max_thickness = n_ambient + delta_time * c / max_thickness
         if n_from_max_thickness > n_min_final:
             logger.info(
-                f"max_thickness={EngFormatter('m')(max_thickness)} "
+                f"max_thickness={eng('m', max_thickness)} "
                 f"tightens n_min: {n_min_final:.2f} -> {n_from_max_thickness:.2f}."
             )
             n_min_final = n_from_max_thickness
         else:
             logger.info(
-                f"max_thickness={EngFormatter('m')(max_thickness)} implies n >= {n_from_max_thickness:.2f}, "
+                f"max_thickness={eng('m', max_thickness)} implies n >= {n_from_max_thickness:.2f}, "
                 f"but n_min={n_min_final:.2f} is already tighter."
             )
     # Check if time window constraint tightens n_min_final
@@ -97,7 +97,7 @@ def calculate_physical_constraints(time: np.ndarray,
     n_from_window = 1 + delta_time * c / max_thickness_from_window
     if n_from_window > n_min_final:
         warn(logger,
-            f"Time window constraint (max_d={EngFormatter('m')(max_thickness_from_window)}) "
+            f"Time window constraint (max_d={eng('m', max_thickness_from_window)}) "
             f"tightens n_min: {n_min_final:.2f} -> {n_from_window:.2f}. "
             f"The thick end of the requested n range does not fit the recorded time window."
         )
@@ -120,7 +120,7 @@ def calculate_physical_constraints(time: np.ndarray,
     # We have to use (seconds), since doing an FFT on frequency domain data is giving us a "spectrum"
     # in quasi space with inverse units. The inverse unit of (Hz) in frequency domain is thus (s) in quasi-space.
     logger.info(
-        f"Quasi-frequency bounds: {EngFormatter('s')(min_quasi_freq)} to {EngFormatter('s')(max_quasi_freq)}."
+        f"Quasi-frequency bounds: {eng('s', min_quasi_freq)} to {eng('s', max_quasi_freq)}."
     )
     return min_quasi_freq, max_quasi_freq, delta_time
 
@@ -266,13 +266,13 @@ def compute_search_bounds(
     # Clamp d_guess
     if not d_min <= d_guess <= d_max:
         warn(logger,
-            f"d_guess={EngFormatter('m')(d_guess)} outside bounds "
-            f"[{EngFormatter('m')(d_min)}, {EngFormatter('m')(d_max)}], clamping.")
+            f"d_guess={eng('m', d_guess)} outside bounds "
+            f"[{eng('m', d_min)}, {eng('m', d_max)}], clamping.")
         d_guess = float(np.clip(d_guess, d_min, d_max))
 
     freq_step = frequency_step(delta_time, frequency, n_low, n_ambient)
 
-    logger.info(f"Search bounds: d in [{EngFormatter('m')(d_min)}, {EngFormatter('m')(d_max)}], "
+    logger.info(f"Search bounds: d in [{eng('m', d_min)}, {eng('m', d_max)}], "
                 f"freq_step={freq_step}")
 
     return ThicknessSearchBounds(

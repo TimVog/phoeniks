@@ -1,7 +1,6 @@
 import logging
 
 import numpy as np
-from matplotlib.ticker import EngFormatter
 from scipy.constants import c
 from scipy.optimize import minimize
 from scipy.signal import correlate, find_peaks, hilbert
@@ -9,6 +8,7 @@ from scipy.signal import correlate, find_peaks, hilbert
 from ..types import N_AIR, EchoAnalysisDebug, EchoAnalysisResult, THzData
 from ..utils.signal import find_time_delay, measure_pulse_width
 from ..utils.stage_warnings import stage
+from ..utils.units import eng
 
 logger = logging.getLogger(__name__)
 
@@ -289,7 +289,7 @@ def _extract_first_echo(
     candidates = peaks[snr > snr_threshold]
 
     logger.info(
-        f"First echo window:\t{EngFormatter('s')(time_window[0])} to {EngFormatter('s')(time_window[-1])}"
+        f"First echo window:\t{eng('s', time_window[0])} to {eng('s', time_window[-1])}"
     )
     logger.debug(f"Noise floor:\t\t{noise_floor:.4f}")
 
@@ -303,7 +303,7 @@ def _extract_first_echo(
         near = candidates[np.abs(time_window[candidates] - sam_peak_time - tau / k) <= pulse_width / 2]
         stronger = near[amplitude_window[near] > amplitude_window[chosen]]
         if len(stronger):
-            logger.info(f"Match at {EngFormatter('s')(time_window[chosen])} is echo {k}, a stronger "
+            logger.info(f"Match at {eng('s', time_window[chosen])} is echo {k}, a stronger "
                         f"match sits at 1/{k} of its delay")
             chosen = stronger[np.argmax(score_window[stronger])]
             break
@@ -318,7 +318,7 @@ def _extract_first_echo(
     max_time = float(np.interp(position, np.arange(len(time_window)), time_window))
     match_score = float(score_window[chosen_shape])
     snr = max_amplitude / noise_floor
-    logger.debug(f"Best match:\t\t{max_amplitude:.4f} at {EngFormatter('s')(max_time)}, "
+    logger.debug(f"Best match:\t\t{max_amplitude:.4f} at {eng('s', max_time)}, "
                  f"score {match_score:.3f}")
     logger.info(f"SNR:\t\t\t{snr:.1f}")
 
@@ -369,9 +369,9 @@ def _extract_first_echo(
     expected_echo_spacing = 2 * n * d / c
     expected_next_echo_amplitude = max_amplitude * r_squared * np.exp(-2 * alpha * d)
 
-    logger.info(f"Valid echo detected at {EngFormatter('s')(max_time)}")
+    logger.info(f"Valid echo detected at {eng('s', max_time)}")
     logger.info(f"Derived n={n:.3f}, d={d * 1e6:.1f} µm, alpha={2 * alpha / 100:.1f} 1/cm")
-    logger.debug(f"Expected echo spacing:\t{EngFormatter('s')(expected_echo_spacing)}")
+    logger.debug(f"Expected echo spacing:\t{eng('s', expected_echo_spacing)}")
 
     return {
         "has_echo": True,
@@ -442,7 +442,7 @@ def _find_all_echoes(
     echoes_t = [first_echo_time]
     echoes_a = [first_echo_amplitude]
     logger.debug(
-        f"Echo 1: {EngFormatter('s')(first_echo_time)}, amplitude {first_echo_amplitude:.4f}"
+        f"Echo 1: {eng('s', first_echo_time)}, amplitude {first_echo_amplitude:.4f}"
     )
     rejected_peaks = []
     current_amplitude = first_echo_amplitude
@@ -480,7 +480,7 @@ def _find_all_echoes(
             reason = f"amplitude not decaying ({max_amplitude:.4f} >= {current_amplitude:.4f})"
 
         if reason:
-            logger.debug(f"Echo {i}: Rejected at {EngFormatter('s')(max_time)} - {reason}")
+            logger.debug(f"Echo {i}: Rejected at {eng('s', max_time)} - {reason}")
             rejected_peaks.append(
                 {
                     "echo_num": i,
@@ -493,7 +493,7 @@ def _find_all_echoes(
             )
             break
         logger.debug(
-            f"Echo {i}: {EngFormatter('s')(max_time)}, amplitude {max_amplitude:.4f}, SNR={snr:.1f}"
+            f"Echo {i}: {eng('s', max_time)}, amplitude {max_amplitude:.4f}, SNR={snr:.1f}"
         )
         echoes_t.append(max_time)
         echoes_a.append(max_amplitude)
@@ -676,7 +676,7 @@ def analyze_echoes(
     sam = data.interpolated.sam_time_signal
 
     pulse_width = measure_pulse_width(time, ref)
-    logger.info(f"Measured pulse width:\t{EngFormatter('s')(pulse_width)}.")
+    logger.info(f"Measured pulse width:\t{eng('s', pulse_width)}.")
 
     delta_time, _, sam_peak_time = find_time_delay(time, ref, sam)
     # Override sam_peak_time with Hilbert-envelope peak (sub-sample, parabolic).
@@ -697,7 +697,7 @@ def analyze_echoes(
         sam_peak_time = float(time[_i])
     # Peak amplitudes as envelope peaks, like the echo amplitudes they are compared with
     sam_peak_amplitude = float(sam_envelope_full[_i])
-    logger.info(f"Delta time between ref peak and sam peak is: {EngFormatter('s')(delta_time)}.")
+    logger.info(f"Delta time between ref peak and sam peak is: {eng('s', delta_time)}.")
     if delta_time < 0:
         raise ValueError(
             "Sample peak should come after reference peak (causality), "
@@ -735,12 +735,12 @@ def analyze_echoes(
         f"(noise floor={sam_slope_noise_floor:.4e}"
         f"{', FLOORED' if floored else ''}), "
         f"patience={patience_samples} samples "
-        f"({EngFormatter('s')(patience_samples * dt)})"
+        f"({eng('s', patience_samples * dt)})"
     )
     logger.info(
-        f"Signal extent (slope walk):\t{EngFormatter('s')(sam_extent_left)} to "
-        f"{EngFormatter('s')(sam_extent_right)} "
-        f"(width: {EngFormatter('s')(sam_extent_right - sam_extent_left)})"
+        f"Signal extent (slope walk):\t{eng('s', sam_extent_left)} to "
+        f"{eng('s', sam_extent_right)} "
+        f"(width: {eng('s', sam_extent_right - sam_extent_left)})"
     )
 
     # Thin = the echo cannot be resolved from the main pulse. The echo (a pulse replica) arrives at
@@ -753,8 +753,8 @@ def analyze_echoes(
     if echo_sep < resolution_factor * pulse_width:
         logger.info(
             f"Thin sample detected: echo separation "
-            f"{EngFormatter('s')(echo_sep)} < {resolution_factor}x "
-            f"pulse_width={EngFormatter('s')(pulse_width)}. "
+            f"{eng('s', echo_sep)} < {resolution_factor}x "
+            f"pulse_width={eng('s', pulse_width)}. "
             f"Echoes unresolvable, assuming n_echoes={max_echoes}."
         )
         debug = EchoAnalysisDebug(
@@ -793,8 +793,8 @@ def analyze_echoes(
 
     main_pulse_mask = (time >= sam_extent_left) & (time <= sam_extent_right)
     logger.info(
-        f"Masked region:\t\t{EngFormatter('s')(sam_extent_left)} to "
-        f"{EngFormatter('s')(sam_extent_right)}"
+        f"Masked region:\t\t{eng('s', sam_extent_left)} to "
+        f"{eng('s', sam_extent_right)}"
     )
     # Fit the reference to the sample's main pulse: shift, scale and the variance of a Gaussian
     # broadening, in picoseconds so the optimizer sees numbers of order one.
@@ -822,9 +822,9 @@ def analyze_echoes(
     optimal_time_shift = opt_result.x[0] * 1e-12  # Convert back to seconds
     optimal_scale = opt_result.x[1]
     optimal_broadening = 2 * np.sqrt(2 * np.log(2) * opt_result.x[2]) * 1e-12  # FWHM in (s)
-    logger.info(f"Optimal time shift:\t\t{EngFormatter('s')(optimal_time_shift)}.")
+    logger.info(f"Optimal time shift:\t\t{eng('s', optimal_time_shift)}.")
     logger.info(f"Optimal scale:\t\t{optimal_scale:.3f}.")
-    logger.info(f"Optimal broadening:\t\t{EngFormatter('s')(optimal_broadening)} FWHM.")
+    logger.info(f"Optimal broadening:\t\t{eng('s', optimal_broadening)} FWHM.")
 
     # Create noise suppressed sam trace, where echoes should be more clear and artifacts suppressed
     residual = sam - _broadened_reference(opt_result.x, ref_spectrum, freq, len(sam))
@@ -863,8 +863,8 @@ def analyze_echoes(
         noise_floor, noise_start, noise_end = noise
         noise_range = (noise_start, noise_end)
         logger.info(
-            f"Noise floor:\t\t{noise_floor:.4g} from {EngFormatter('s')(noise_start)} to "
-            f"{EngFormatter('s')(noise_end)}"
+            f"Noise floor:\t\t{noise_floor:.4g} from {eng('s', noise_start)} to "
+            f"{eng('s', noise_end)}"
         )
     else:
         edge = int(0.02 * len(time))
@@ -911,7 +911,7 @@ def analyze_echoes(
     # runs early. Such a sample is thin, like one whose echo is expected inside the range.
     if echo_result["has_echo"] and echo_result["echo_time"] - sam_peak_time < 2 * main_pulse_half:
         logger.info(
-            f"Thin sample detected: first echo at {EngFormatter('s')(echo_result['echo_time'] - sam_peak_time)} "
+            f"Thin sample detected: first echo at {eng('s', echo_result['echo_time'] - sam_peak_time)} "
             f"overlaps the main pulse (< {2 * main_pulse_half_width}x pulse_width). "
             f"Echoes unresolvable, assuming n_echoes={max_echoes}."
         )
@@ -933,7 +933,7 @@ def analyze_echoes(
             max_echoes=max_echoes,
         )
         logger.info(
-            f"First echo at:\t{EngFormatter('s')(echo_result['echo_time'])}, amplitude: {echo_result['echo_amplitude']:.3f}"
+            f"First echo at:\t{eng('s', echo_result['echo_time'])}, amplitude: {echo_result['echo_amplitude']:.3f}"
         )
         logger.info(
             f"Relative to main pulse:\t{100 * echo_result['echo_amplitude'] / sam_peak_amplitude:.1f}%"
