@@ -144,7 +144,7 @@ def pulse_readings(pulse: dict, echoes, n_max: float) -> list[Reading]:
         value=f"sample {ratio:.2f} x the reference's width",
         short=f"{ratio:.2f} x",
         state="warn" if ratio >= BROADENING_WARN else "ok",
-        better="a sample pulse closer to the reference's width", field="main_pulse_ps",
+        better="a sample pulse closer to the reference's width", field="main_pulse_half_width",
     ))
 
     hi = pulse["extent"][1]
@@ -170,7 +170,7 @@ def pulse_readings(pulse: dict, echoes, n_max: float) -> list[Reading]:
             value=value,
             short=f"{gap * 1e12:.2f} ps",
             state=state,
-            better="a narrower main pulse range or a lower n_max", field="main_pulse_ps",
+            better="a narrower main pulse range or a lower n_max", field="main_pulse_half_width",
         ))
     return out
 

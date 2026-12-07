@@ -122,7 +122,7 @@ so the end of the signal and the start of the noise floor are visible.
 
 | Field | Unit | Meaning |
 |-------|------|---------|
-| main pulse range | ps | The sample's main pulse spans its peak ± this time. The default is ± 2 × FWHM. FWHM is the full width at half maximum of the reference pulse, and the step states it below the field. |
+| main pulse range | × FWHM | The sample's main pulse spans its peak ± this many times the full width at half maximum (FWHM) of the reference pulse. Default ± 2 × FWHM. The step shows the range in ps below the field. |
 | lowest index to look for, \(n_\text{min}\) | | Sets the latest time the first echo can arrive. Default 1.3. |
 | highest index to look for, \(n_\text{max}\) | | Sets the earliest time the first echo can arrive. Default 8.0. |
 
