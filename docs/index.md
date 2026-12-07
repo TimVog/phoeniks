@@ -33,6 +33,12 @@ pip install -e ".[dev,docs]"
   the window and the band, estimating the thickness, extracting \(n\) and \(\alpha\), and saving
   the result. The [checks](app/checks.md) page explains every check the GUI reports.
 
+### Using phoeniks from Python
+
+- **[Using phoeniks from Python](python/index.md)** shows a script's way through the same steps:
+  reading the traces, extracting \(n\) and \(\alpha\) of a slab or a cuvette, an unknown
+  thickness, the settings, and saving the result with its inputs.
+
 ### Theory
 
 - **[The model behind the numbers](theory/model.md)** derives the physics the extraction rests on:

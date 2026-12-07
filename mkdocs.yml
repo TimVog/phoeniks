@@ -45,6 +45,7 @@ nav:
       - Starting and finding your way: app/index.md
       - The steps: app/steps.md
       - Checks: app/checks.md
+  - Using phoeniks from Python: python/index.md
   - Theory:
       - The model behind the numbers: theory/model.md
       - "PathBuilder: modeling the transfer function": theory/path-enumeration.md
