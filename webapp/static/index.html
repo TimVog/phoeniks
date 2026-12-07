@@ -304,12 +304,15 @@
       </section>
 
       <section class="panel" data-panel="signal">
+        <p class="lede say">phoeniks searches the sample trace for echoes of its main pulse. It fits
+          a copy of the reference to the main pulse and subtracts it. What remains is the residual,
+          in the top pane. An echo stands out there as a peak above the noise.</p>
         <div class="split">
           <div>
             <fieldset>
               <legend>echo search</legend>
-              <label><span class="name">echoes searched</span>
-                <span class="var">N</span>
+              <label><span class="name">number of echoes to search for</span>
+                <span class="var"></span>
                 <input id="max_echoes" inputmode="numeric" value="5"><span class="unit"></span></label>
             </fieldset>
           </div>

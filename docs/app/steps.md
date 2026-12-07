@@ -190,9 +190,9 @@ The pane states what the echo analysis made of the echoes with this main pulse r
 - **Thin sample.** A sample counts as thin when its first echo, at the middle of the index
   range, \((n_\text{min} + n_\text{max})/2\), would arrive inside the main pulse range, or
   when the first echo found overlaps with the main pulse: it arrives less than twice the half
-  width of the main pulse range after the peak, 4 pulse widths at the default of 2. The echoes
+  width of the main pulse range after the peak, 4 × FWHM at the default of 2 × FWHM. The echoes
   then cannot be told apart from the main pulse in time, and the model accounts for a
-  fixed number \(N\) of them, the "echoes searched" of the [signal step](#signal). The model
+  fixed number of them, the "number of echoes to search for" of the [signal step](#signal). The model
   adds the echoes path by path, so it needs a finite number in place of the infinite series.
   The default \(N = 5\) comes close to that series, because each echo is weaker than the one
   before by \(r^2\) in field amplitude, with \(r = (n-n_0)/(n+n_0)\). Without absorption, all
@@ -223,7 +223,7 @@ sample trace, and the echoes are searched for in the residual.
 
 | Field | Unit | Meaning |
 |-------|------|---------|
-| echoes searched, \(N\) | | How many echoes are looked for. Default \(N\) = 5. |
+| number of echoes to search for | | How many echoes are looked for. Default 5. |
 
 The search window follows from the main pulse delay and the index range set in the
 [main pulse step](#pulse).

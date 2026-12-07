@@ -71,7 +71,7 @@ main pulse range, or lower \(n_\text{max}\) when the material's index is known t
 
 ### Echoes found { #echo-count }
 
-How many of the [echoes searched](steps.md#signal) were found above the noise. Finding
+How many of the [echoes searched for](steps.md#signal) were found above the noise. Finding
 none carries no verdict (a gray mark): thick or strongly absorbing samples and measurements with
 a low dynamic range can have echoes too weak to find, and the analysis then continues without
 them. Without an echo there is nothing to time, and the window has no echo to place. Widen the
@@ -81,15 +81,15 @@ index range, \(n_\text{min}\) and \(n_\text{max}\), if you expect echoes the sea
 
 Shown instead of the echo count when the sample is too thin for its echoes to separate from
 the main pulse. The analysis detects that echoes are present but cannot place them in time,
-and assumes the number of echoes searched. A thin sample is fine to measure, so this
+and assumes the number of echoes searched for. A thin sample is fine to measure, so this
 reading carries no verdict (a gray mark). Everything that depends on echo timing, the
 [echo index](#echo-index) and the window suggestion, is weaker on such a sample, and the absorption tends to come out high ([absorption on an unresolved-echo
 sample](#alpha-thin)).
 
 ### Echo separation { #echo-separation }
 
-The smallest spacing between two detected echoes, in ps and in pulse widths. The pulse width is
-the full width at half maximum of the reference pulse. Below 3 pulse widths it is a warning:
+The smallest spacing between two detected echoes, in ps and in multiples of the FWHM, the full
+width at half maximum of the reference pulse. Below 3 × FWHM it is a warning:
 neighboring echoes overlap, and their times and heights become less reliable.
 
 ### Index implied by echo timing { #echo-index }
@@ -147,8 +147,8 @@ the echo timing gives the group index. The [thickness step](#thickness-spread) c
 ### Main pulse inside the window { #window-main-pulse }
 
 The main pulse is taken to extend over the main pulse range set in the
-[main pulse step](steps.md#pulse), by default two pulse widths either side of its peak. This
-check measures how far a window edge cuts into that range, in pulse widths: above 0.25 is a warning, above 1
+[main pulse step](steps.md#pulse), by default 2 × FWHM either side of its peak. This
+check measures how far a window edge cuts into that range, in multiples of the FWHM: above 0.25 is a warning, above 1
 is bad. A clipped main pulse changes what is extracted rather than adding noise to it. Move the
 edge named in the reading, \(t_0\) or \(t_1\), outwards.
 
