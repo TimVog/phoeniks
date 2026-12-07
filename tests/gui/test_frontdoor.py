@@ -2164,7 +2164,7 @@ def test_linux_without_a_window_toolkit_goes_to_the_browser(monkeypatch, capsys)
     monkeypatch.setattr(run.sys, "platform", "linux")
     monkeypatch.delenv("DISPLAY", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    assert run.linux_window_missing(), "no display, no window"
+    assert run.linux_window_missing() == run.NO_DISPLAY_NOTE, "no display, no window"
 
     def missing():
         raise RuntimeError("You must have either QT or GTK with Python extensions installed")
@@ -2172,9 +2172,9 @@ def test_linux_without_a_window_toolkit_goes_to_the_browser(monkeypatch, capsys)
     monkeypatch.setenv("DISPLAY", ":0")
     guilib = types.SimpleNamespace(initialize=missing)
     monkeypatch.setitem(sys.modules, "webview.guilib", guilib)
-    assert run.linux_window_missing()
+    assert run.linux_window_missing() == run.LINUX_NOTE
     guilib.initialize = lambda: None
-    assert not run.linux_window_missing()
+    assert run.linux_window_missing() == ""
 
     guilib.initialize = missing
     monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace())
@@ -2189,3 +2189,19 @@ def test_linux_without_a_window_toolkit_goes_to_the_browser(monkeypatch, capsys)
     said = capsys.readouterr().out
     assert "gir1.2-webkit2-4.1" in said and "open in your browser" in said
     assert opened == [f"http://127.0.0.1:{port}"]
+
+
+def test_the_window_keeps_pythons_own_ctrl_c(monkeypatch):
+    """The window's toolkit stops on Ctrl+C through Python's own handler. Replaced by the
+    handler of the serving loops, the window on Linux ignored Ctrl+C."""
+    from phoeniks.gui import run
+
+    def replaced():
+        raise AssertionError("the window path replaced the signal handlers")
+
+    monkeypatch.setattr(run, "stop_on_signal", replaced)
+    opened = {}
+    monkeypatch.setitem(sys.modules, "webview", fake_webview(opened))
+    monkeypatch.setattr(sys, "argv", ["phoeniks-gui", "--port", str(run.free_port())])
+    run.main()
+    assert opened["title"] == "phoeniks"

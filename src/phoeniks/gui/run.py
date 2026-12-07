@@ -118,6 +118,10 @@ def stop_on_signal() -> threading.Event:
     Relying on KeyboardInterrupt alone is not enough. SIGTERM does not raise one at
     all, and the worker process would be left behind: a daemon child is cleaned up
     when the interpreter exits normally, not when it is killed where it stands.
+
+    Only for the paths that wait on the event, the server alone and the browser. The window's
+    toolkit stops on Ctrl+C through Python's own handler, which this one would replace: on Linux
+    the window then ignored Ctrl+C.
     """
     stop = threading.Event()
 
@@ -195,9 +199,13 @@ def window_size(screens: list) -> tuple[int, int]:
 def splash_is_up() -> bool:
     """Whether the splash screen of a Windows build is showing. Its launcher shows it before
     Python runs. From a checkout, or on macOS, there is none and pyi_splash does not exist."""
+    # A macOS build carries pyi_splash without a splash, and importing it there logs a traceback.
+    # The launcher sets the variable for a splash, and the first import removes it again.
+    if "_PYI_SPLASH_IPC" not in os.environ and "pyi_splash" not in sys.modules:
+        return False
     try:
         import pyi_splash
-    except (ImportError, KeyError):  # a macOS build carries the module without a splash
+    except ImportError:
         return False
     return pyi_splash.is_alive()
 
@@ -260,6 +268,9 @@ def ask_to_open_again(url: str, missing_webview2: bool) -> bool:
     return answer == yes
 
 
+# Said in the terminal when Linux has no display to open a window on, over ssh for example
+NO_DISPLAY_NOTE = "phoeniks found no display to open its window on, so it runs in the browser."
+
 # Said in the terminal when Linux has no WebKitGTK for pywebview to draw with
 LINUX_NOTE = ("phoeniks found no WebKitGTK to draw a window of its own with. On Ubuntu or Debian "
               "it comes with\n    sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 "
@@ -267,18 +278,18 @@ LINUX_NOTE = ("phoeniks found no WebKitGTK to draw a window of its own with. On 
               "made with --system-site-packages.")
 
 
-def linux_window_missing() -> bool:
-    """Whether pywebview has nothing to draw a window with on Linux.
+def linux_window_missing() -> str:
+    """Why Linux cannot show a window, as the note to say, or "" where it can.
 
     pywebview installs there without a toolkit, since GTK's Python bindings compile against the
     system's libraries and would break a plain pip install. Asked before the window is made, so
     the program goes to the browser instead of failing inside webview.start.
     """
     if not sys.platform.startswith("linux"):
-        return False
+        return ""
     # Without a display the toolkit imports and then fails to open the window
     if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
-        return True
+        return NO_DISPLAY_NOTE
     import logging
 
     from webview.guilib import initialize
@@ -290,10 +301,10 @@ def linux_window_missing() -> bool:
     try:
         initialize()
     except Exception:
-        return True
+        return LINUX_NOTE
     finally:
         logger.setLevel(level)
-    return False
+    return ""
 
 
 def in_browser(url: str, starter: threading.Thread, outcome: dict, missing_webview2: bool,
@@ -369,9 +380,9 @@ def main() -> None:
 
     port = args.port or free_port()
     url = f"http://127.0.0.1:{port}"
-    stop = stop_on_signal()
 
     if args.no_window:
+        stop = stop_on_signal()
         close_splash()
         try:
             server, thread = serve(port)
@@ -391,7 +402,7 @@ def main() -> None:
     try:
         missing_webview2 = not webview2_installed()
         if args.browser or missing_webview2:
-            in_browser(url, starter, outcome, missing_webview2, stop)
+            in_browser(url, starter, outcome, missing_webview2, stop_on_signal())
             return
         unblock_window_toolkit()
         try:
@@ -418,12 +429,14 @@ def main() -> None:
                 "Install it with 'pip install pywebview' for a window of its own.\n"
                 "Press Ctrl+C to stop.")
             webbrowser.open(url)
+            stop = stop_on_signal()
             while thread.is_alive() and not stop.is_set():
                 stop.wait(0.5)
             return
 
-        if linux_window_missing():
-            in_browser(url, starter, outcome, False, stop, note=LINUX_NOTE)
+        note = linux_window_missing()
+        if note:
+            in_browser(url, starter, outcome, False, stop_on_signal(), note=note)
             return
 
         # The bridge is what the page may ask the operating system for. It exists

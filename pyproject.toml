@@ -13,11 +13,13 @@ authors = [
     { name = "Tim Vogel" },
 ]
 keywords = [
-    "THz",
     "terahertz",
-    "spectroscopy",
-    "refractive index",
+    "THz",
     "THz-TDS",
+    "time-domain spectroscopy",
+    "refractive index",
+    "absorption coefficient",
+    "thickness",
     "optical constants",
 ]
 classifiers = [
@@ -91,7 +93,10 @@ packages = ["src/phoeniks"]
 # manual, and hatch_build.py warns.
 [tool.hatch.build]
 artifacts = ["src/phoeniks/gui/static/manual/"]
-exclude = ["__pycache__", "*.pyc", ".DS_Store"]
+# What the .gitignore keeps out of the folders the sdist takes, named again for a checkout under a
+# path that switches hatchling's reading of the .gitignore off (see the sdist below)
+exclude = ["__pycache__", "*.pyc", ".DS_Store", "/docs/_build", "*.log", "*.bak", "*.swp", "*.swo",
+           "*.h5", "*.hdf5", ".coverage*", "htmlcov", ".pytest_cache"]
 
 # The sdist takes what it names and nothing else. hatchling reads only the project's .gitignore,
 # so a file that only a personal git ignore keeps out, or every ignored file when the checkout
