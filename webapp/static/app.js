@@ -1013,9 +1013,11 @@ function updateRail() {
   // plain and shut: the step is not answered yet. Finish stays plain.
   const unnamed = current === "load" && loaded() && (!materialName() || materialProblem() !== null);
   $("next").classList.toggle("primary", !unnamed && !last);
-  // One thing glows at a time: the step's action until it ran, then next
+  // One thing glows at a time: the step's action until it ran, then next. On the load step,
+  // next once both traces are in and the material named: nothing is left to do there.
   const actionDone = (current === "thickness" && Boolean(treeResult))
-    || (current === "extract" && Boolean(lastResult));
+    || (current === "extract" && Boolean(lastResult))
+    || (current === "load" && SLOTS.every(slotAnswered));
   $("next").classList.toggle("beckon", !$("next").disabled && !running
     && ((current === "geometry" && beckonNext) || actionDone));
 }
@@ -1764,7 +1766,7 @@ function drawPulse() {
     { x: p.time_ps, y: p.sample_envelope, yaxis: "y2", mode: "lines", showlegend: false,
       line: { color: c.ink, width: 1.2 }, hovertemplate: ps("sample |E|") },
   ], Object.assign(base(c, `pulse ${tracesRevision}`), {
-    margin: { l: 70, r: 20, t: 30, b: 50 }, hovermode: "closest",
+    margin: { l: 70, r: 20, t: 30, b: 60 }, hovermode: "closest",
     legend: { orientation: "h", x: 0, y: 1.08, font: { color: c.muted } },
     xaxis: axis(c, { anchor: "y2", range: [-p.view_ps, p.view_ps],
                      title: { text: "Time from the sample peak (ps)" } }),
