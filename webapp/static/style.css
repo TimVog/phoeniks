@@ -447,9 +447,9 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 .grip:hover, .grip.dragging { background: var(--accent); }
 body.resizing { cursor: row-resize; user-select: none; }
-/* Text can be selected and copied, values, messages and the log alike. Controls stay out of a
-   selection, so a click or a drag across them does not mark their labels. */
-button, label, legend, select, .drop { user-select: none; -webkit-user-select: none; }
+/* Text can be selected and copied: labels, section titles, values, messages and the log alike.
+   Where a click is an action, on a button, a dropdown or a drop field, it marks no text. */
+button, select, .drop { user-select: none; -webkit-user-select: none; }
 
 /* The log is what a user copies into a message when something goes wrong, so it is plain
    text and it never carries an absolute path: the worker rewrites them before they leave it. */
