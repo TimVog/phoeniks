@@ -259,6 +259,9 @@
                 <span class="var">f<sub>n</sub></span>
                 <input id="noise_from_thz" inputmode="decimal"><span class="unit">THz</span>
                 <input type="range" id="noise_from_slide" step="0.1"></label>
+              <!-- Below the highest frequency where a spectrum is still above half its peak the
+                   signal is certainly strong: f_n is refused there, said as it is typed -->
+              <p class="about material-say" id="noise-floor-say" hidden></p>
               <div class="label note-row">
                 <span><span class="state" id="noise-from-tag">default value</span><button
                   type="button" class="small" id="noise-auto" hidden>back to the

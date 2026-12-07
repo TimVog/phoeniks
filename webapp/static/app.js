@@ -343,7 +343,7 @@ function timePlot(p, windowPs, rolloffPs) {
     xaxis: axis(c, { title: { text: "Light time (ps)" },
                      unifiedhovertitle: { text: "%{x:.3f} ps" } }),
     yaxis: axis(c, { title: { text: "Amplitude (a.u.)" } }),
-    legend: { orientation: "h", y: 1.1, x: 0, font: { size: LEGEND_SIZE } },
+    legend: { orientation: "h", x: 0, y: 1.02, yanchor: "bottom", font: { size: LEGEND_SIZE } },
     shapes: [],
     hovermode: "x unified",
     dragmode: "zoom",
@@ -454,6 +454,7 @@ function rawSpectrumPlot(p, fnoise) {
   const nyquist = rawTop(p);
   // The dashed line first, then the range it opens, so the legend reads in the same order
   const shapes = [
+    marker(halfPeakTop(p), c.muted, "dot", "spectrum above half its peak up to here"),
     marker(fnoise, c.warn, "dash", "<i>f</i><sub>n</sub>, start of the noise range"),
     band(fnoise, Math.min(fmax, nyquist), tint(c.muted, 0.10),
          "noise level evaluated over this range"),
@@ -467,7 +468,7 @@ function rawSpectrumPlot(p, fnoise) {
     xaxis: axis(c, { title: { text: "Frequency (THz)" }, range: [0, Math.max(nyquist, fmax)],
                      unifiedhovertitle: { text: "%{x:.3f} THz" } }),
     yaxis: axis(c, { title: { text: "Amplitude (dB)" } }),
-    legend: { orientation: "h", y: 1.1, x: 0, font: { size: LEGEND_SIZE } },
+    legend: { orientation: "h", x: 0, y: 1.02, yanchor: "bottom", font: { size: LEGEND_SIZE } },
     shapes,
     hovermode: "x unified",
     dragmode: "zoom",
@@ -491,11 +492,43 @@ function thz(value) {
   return String(Number(value.toPrecision(3)));
 }
 
-// Whether the noise is read from somewhere inside the spectrum
+// Whether the noise is read from somewhere inside the spectrum, above the strong signal
 function noiseFromValid() {
-  const field = $("noise_from_thz").value.trim();
+  const field = ($("noise_from_thz").value || "").trim();
   const value = field === "" ? NaN : Number(field);
-  return lastRawSpectra === null || (value > 0 && value < rawTop(lastRawSpectra));
+  return lastRawSpectra === null
+    || (value >= halfPeakTop(lastRawSpectra) && value < rawTop(lastRawSpectra));
+}
+
+// The highest frequency where a spectrum is still above half its own peak, -6 dB in amplitude,
+// the higher of the two traces. Up to there the signal is certainly strong, whatever the noise
+// floor looks like, so f_n cannot lie below it. No claim where the signal ends: the person
+// chooses f_n above it.
+function halfPeakTop(p) {
+  let top = 0;
+  for (const role of SLOTS) {
+    const db = p[role].db;
+    const peak = Math.max(...db.filter((v) => v !== null));
+    for (let i = db.length - 1; i >= 0; i -= 1) {
+      if (db[i] !== null && db[i] >= peak - 20 * Math.log10(2)) {
+        top = Math.max(top, p[role].freq_thz[i]);
+        break;
+      }
+    }
+  }
+  return top;
+}
+
+// The field red and a sentence under it while f_n lies in the strong signal
+function drawNoiseFloor() {
+  if (lastRawSpectra === null) return;
+  const floor = halfPeakTop(lastRawSpectra);
+  const value = Number($("noise_from_thz").value);
+  const below = ($("noise_from_thz").value || "").trim() !== "" && value < floor;
+  $("noise-floor-say").hidden = !below;
+  $("noise-floor-say").textContent = below ? `Below ${thz(floor)} THz the spectrum is still `
+    + "above half its peak, so the noise cannot be read there. Please choose a higher value." : "";
+  $("noise_from_thz").classList.toggle("is-refused", below);
 }
 
 // f_n set by hand, which a new pair of traces does not override
@@ -506,14 +539,16 @@ let noiseFromTyped = false;
 function noiseFromDefault() {
   const top = rawTop(lastRawSpectra);
   $("noise-top").textContent = `${thz(top)} THz`;
-  $("noise_from_slide").min = "0.1";
+  const floor = halfPeakTop(lastRawSpectra);
+  $("noise_from_slide").min = String(Math.ceil(floor * 10) / 10);
   $("noise_from_slide").max = String(Math.floor(top * 10 - 1) / 10);
   if (!noiseFromTyped || !noiseFromValid()) {
     noiseFromTyped = false;
-    $("noise_from_thz").value = thz(top / 2);
+    $("noise_from_thz").value = thz(Math.max(top / 2, Math.ceil(floor * 10) / 10));
   }
   $("noise_from_slide").value = $("noise_from_thz").value;
   showNoiseOrigin();
+  drawNoiseFloor();
 }
 
 // f_n moved away from the default, halfway up the spectrum
@@ -533,7 +568,10 @@ function noiseFromChanged(from) {
   if (from === "slide") $("noise_from_thz").value = thz(Number($("noise_from_slide").value));
   else $("noise_from_slide").value = $("noise_from_thz").value;
   showNoiseOrigin();
-  tracesRevision += 1;
+  drawNoiseFloor();
+  updateRail();
+  // The traces are the same, only the noise range moves: a zoom and traces hidden in the legend
+  // stay as the person left them
   onFrame(drawRawSpectrum);
   if (from !== "slide" && noiseFromValid()) changed("preprocess");
 }
@@ -541,7 +579,6 @@ function noiseFromChanged(from) {
 function useNoiseDefault() {
   noiseFromTyped = false;
   noiseFromDefault();
-  tracesRevision += 1;
   drawRawSpectrum();
   changed("preprocess");
 }
@@ -930,6 +967,8 @@ function reachable(step) {
   if (!loaded()) return false;
   // The material's name names the result file: nothing ahead while it cannot
   if (!materialName() || materialProblem() !== null) return false;
+  // f_n in the strong signal: nothing after preprocessing until it is moved up
+  if (STEPS.indexOf(step) > STEPS.indexOf("preprocess") && !noiseFromValid()) return false;
   if (step === "save" && !lastResult) return false;
   if (STEPS.indexOf(step) > STEPS.indexOf("thickness") && thicknessInForce() === null) return false;
   return STEPS.slice(STEPS.indexOf("preprocess"), STEPS.indexOf(step)).every((s) => done.has(s));
@@ -1805,7 +1844,7 @@ function drawPulse() {
       line: { color: c.ink, width: 1.2 }, hovertemplate: ps("sample |E|") },
   ], Object.assign(base(c, `pulse ${tracesRevision}`), {
     margin: { l: 70, r: 20, t: 30, b: 66 }, hovermode: "closest",
-    legend: { orientation: "h", x: 0, y: 1.08, font: { size: LEGEND_SIZE } },
+    legend: { orientation: "h", x: 0, y: 1.02, yanchor: "bottom", font: { size: LEGEND_SIZE } },
     xaxis: axis(c, { anchor: "y2", range: [-p.view_ps, p.view_right_ps ?? p.view_ps],
                      title: { text: "Time from the sample peak (ps)" } }),
     yaxis: axis(c, { domain: [0.55, 1], title: { text: "Amplitude (a.u.)" }, exponentformat: "power" }),
