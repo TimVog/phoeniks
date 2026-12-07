@@ -454,7 +454,8 @@ function rawSpectrumPlot(p, fnoise) {
   const nyquist = rawTop(p);
   // The dashed line first, then the range it opens, so the legend reads in the same order
   const shapes = [
-    marker(halfPeakTop(p), c.muted, "dot", "spectrum above half its peak up to here"),
+    marker(halfPeakTop(p), c.muted, "dot",
+           "lowest <i>f</i><sub>n</sub>, where the spectrum falls to half its peak"),
     marker(fnoise, c.warn, "dash", "<i>f</i><sub>n</sub>, start of the noise range"),
     band(fnoise, Math.min(fmax, nyquist), tint(c.muted, 0.10),
          "noise level evaluated over this range"),
