@@ -1,0 +1,48 @@
+"""The top level imports each name on first use. These keep its two lists in step and the import
+itself free of numpy, which is what lets the GUI open its window first."""
+
+import ast
+import subprocess
+import sys
+from pathlib import Path
+
+import phoeniks
+
+INIT = Path(phoeniks.__file__)
+
+
+def test_every_listed_name_resolves():
+    for name in phoeniks.__all__:
+        assert getattr(phoeniks, name) is not None, name
+
+
+def test_the_editor_list_names_the_same_modules_as_the_lazy_one():
+    """The TYPE_CHECKING block is what editors and type checkers read. A name added to one list
+    and not the other would be missing for either the editor or the program."""
+    tree = ast.parse(INIT.read_text(encoding="utf-8"))
+    block = next(node for node in tree.body if isinstance(node, ast.If)
+                 and getattr(node.test, "id", None) == "TYPE_CHECKING")
+    for_editors = {alias.name: "." * node.level + node.module
+                   for node in block.body if isinstance(node, ast.ImportFrom)
+                   for alias in node.names}
+    assert for_editors == phoeniks._EXPORTS
+    assert set(phoeniks.__all__) <= set(phoeniks._EXPORTS) | {"__version__"}
+
+
+def test_importing_phoeniks_loads_no_numpy():
+    script = "import sys, phoeniks\nassert 'numpy' not in sys.modules, 'numpy came with phoeniks'\n"
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_submodule_is_reachable_from_the_top_level():
+    assert phoeniks.io.text.read is phoeniks.read
+
+
+def test_an_unknown_name_is_an_attribute_error():
+    try:
+        phoeniks.no_such_thing  # noqa: B018
+    except AttributeError as missing:
+        assert "no_such_thing" in str(missing)
+    else:
+        raise AssertionError("an unknown name resolved")
