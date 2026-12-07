@@ -96,9 +96,8 @@ filled_trace = phoeniks.read("filled.csv").trace()
 
 gap = phoeniks.cuvette_gap(air, empty_trace, front=1.25e-3, back=1.25e-3,
                            gap_range=(80e-6, 120e-6), config=config)
-air_layer = np.array([[config.ambient.n, 0.0]])  # n and k of the air in the empty gap
 empty = phoeniks.Measurement(empty_trace, layers=[
-    phoeniks.Layer("fused silica", 1.25e-3), phoeniks.Layer("air", gap.thickness, air_layer),
+    phoeniks.Layer("fused silica", 1.25e-3), phoeniks.Layer("air", gap.thickness),
     phoeniks.Layer("fused silica", 1.25e-3)])
 filled = phoeniks.Measurement(filled_trace, layers=[
     phoeniks.Layer("fused silica", 1.25e-3), phoeniks.Layer("water", gap.thickness),
@@ -111,8 +110,9 @@ print(result["water"].n)
 ```
 
 The windows are solved first, and the liquid with them known. Both result files land in one
-run. A layer named after the material a `Solve` names is solved. Every other layer has values,
-like the air in the empty gap, or was solved by an earlier `Solve`.
+run. A layer named after the material a `Solve` names is solved. A layer named like the ambient
+medium, air unless the configuration names another, takes its values: the air in the empty gap.
+Every other layer has values, or was solved by an earlier `Solve`.
 
 Windows measured before are given by their result file, and one `Solve` is enough:
 

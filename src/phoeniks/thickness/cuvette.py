@@ -63,7 +63,7 @@ def cuvette_gap(reference, sample, front: float, back: float, gap_range: tuple[f
                 points: int = 200, coarse: int = 16, max_echoes: int = 3) -> CuvetteGap:
     """The gap of a cuvette from |H| of the empty cuvette (sample) against the ambient medium alone
     (reference), which also fills the gap. Found before the measurements are described with their
-    layers, which need it: Layer("air", gap.thickness, ...).
+    layers, which need it: Layer("air", gap.thickness), the ambient medium filling the gap.
 
     Parameters
     ----------

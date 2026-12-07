@@ -206,7 +206,10 @@ def _material_name(sample: Measurement) -> str:
 
 def _known_layers(solve: Solve, known: dict[str, Material]) -> tuple[list[Layer], list[Layer]]:
     """The sample's and the reference's layers, the solved ones marked, every other one with
-    values: its own, or those of a material an earlier Solve solved."""
+    values: its own, those of a material an earlier Solve solved, or, for a layer named like the
+    ambient medium (the air in an empty cuvette's gap), the ambient's."""
+    ambient = (solve.config or ExtractionConfig()).ambient
+
     def resolve(layer: Layer, role: str) -> Layer:
         unknown = isinstance(layer.material, str) and layer.material == "solve"
         if layer.name == solve.material:
@@ -218,6 +221,8 @@ def _known_layers(solve: Solve, known: dict[str, Material]) -> tuple[list[Layer]
             return layer
         if not unknown:
             return layer
+        if layer.name == ambient.name and layer.name not in known:
+            return replace(layer, material=np.array([[ambient.n, 0.0]]))
         if layer.name not in known:
             raise ValueError(f"{role}: {layer.name} is not known. Give its values, or solve it "
                              "in a Solve before this one.")

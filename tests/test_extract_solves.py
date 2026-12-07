@@ -104,3 +104,14 @@ def test_a_found_gap_says_how_it_was_found():
             "# reference_layer2_thickness_method = gap fringe in |H| of the empty cuvette against vacuum\n") in text
     assert ("# sample_layer2_thickness_source = algorithm\n"
             "# sample_layer2_thickness_method = gap fringe in |H| of the empty cuvette against vacuum\n") in text
+
+
+def test_a_layer_named_like_the_ambient_medium_takes_its_values():
+    """The empty cuvette's gap holds the ambient medium: a layer named like it needs no values."""
+    air_trace, empty_trace, _ = _traces()
+    air = Measurement(air_trace, name="air")
+    def solved(gap_layer):
+        empty = Measurement(empty_trace, name="empty",
+                            layers=[Layer("glass", D_WINDOW), gap_layer, Layer("glass", D_WINDOW)])
+        return extract(Solve("glass", reference=air, sample=empty, config=_config())).n
+    np.testing.assert_array_equal(solved(Layer("vacuum", GAP)), solved(Layer("vacuum", GAP, VACUUM)))
