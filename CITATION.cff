@@ -2,16 +2,19 @@ cff-version: 1.2.0
 message: "If you use phoeniks in your research, please cite it as below."
 type: software
 title: "phoeniks"
-abstract: "Extraction of the complex refractive index from terahertz time-domain spectroscopy (THz-TDS) measurements."
+abstract: "Extracts the refractive index, the absorption coefficient and the sample thickness from terahertz time-domain spectroscopy (THz-TDS) measurements, with a graphical user interface and a Python library."
 authors:
   - family-names: Vogel
     given-names: Tim
     orcid: "https://orcid.org/0000-0002-0539-4331"
 license: GPL-3.0-or-later
 repository-code: "https://github.com/TimVog/phoeniks"
+url: "https://timvog.github.io/phoeniks"
 keywords:
   - terahertz
   - THz-TDS
-  - spectroscopy
+  - time-domain spectroscopy
   - refractive index
+  - absorption coefficient
+  - thickness
   - optical constants

@@ -1,4 +1,4 @@
-"""The examples of the manual's page "Using phoeniks from Python" run as written.
+"""The examples of the manual's page "Using phoeniks from Python" and of the README run as written.
 
 Every Python block on the page runs, in order and in one namespace, in a folder holding the COC
 example as reference.csv and sample.csv, and a cuvette computed with the page's geometry as
@@ -16,6 +16,7 @@ from phoeniks.types import Layer, LayerStack
 
 ROOT = Path(__file__).parents[1]
 PAGE = ROOT / "docs" / "python" / "index.md"
+README = ROOT / "README.md"
 EXAMPLE = ROOT / "src" / "phoeniks" / "gui" / "sample_data" / "coc"
 # The page's cuvette: 1.25 mm windows around a 100 um gap
 WINDOW, GAP = 1.25e-3, 100e-6
@@ -50,8 +51,8 @@ def _write_cuvette(folder: Path) -> None:
                                             encoding="utf-8")
 
 
-def _blocks():
-    text = PAGE.read_text(encoding="utf-8")
+def _blocks(page: Path = PAGE):
+    text = page.read_text(encoding="utf-8")
     return re.findall(r"```python\n(.*?)\n```", text, re.S)
 
 
@@ -72,3 +73,15 @@ def test_the_python_page_runs_as_written(tmp_path, monkeypatch):
     water = namespace["result"]["water"]
     band = (water.frequency >= 0.5e12) & (water.frequency <= 2.0e12)
     assert abs(np.nanmedian(water.n[band]) - N_WATER) < 0.01
+
+
+def test_the_readme_example_runs_as_written(tmp_path, monkeypatch):
+    for role in ("reference", "sample"):
+        shutil.copyfile(EXAMPLE / f"{role}.csv", tmp_path / f"{role}.csv")
+    monkeypatch.chdir(tmp_path)
+    blocks = _blocks(README)
+    assert blocks, "the README lost its example"
+    namespace = {}
+    for code in blocks:
+        exec(compile(code, str(README), "exec"), namespace)
+    assert (tmp_path / "COC.zip").is_file()
