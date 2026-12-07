@@ -37,28 +37,28 @@
     <div class="steps">
       <ol>
         <li><button type="button" class="step is-on" data-step="geometry">
-          <span class="num">1</span><span class="what">geometry</span></button><button type="button" class="manual" data-manual="step.geometry" title="What this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">1</span><span class="what">geometry</span></button><button type="button" class="manual" data-manual="step.geometry" title="What this step is for" aria-label="explain this step" hidden>i</button></li>
         <li><button type="button" class="step" data-step="load">
-          <span class="num">2</span><span class="what">load traces</span></button><button type="button" class="manual" data-manual="step.load" title="What this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">2</span><span class="what">load traces</span></button><button type="button" class="manual" data-manual="step.load" title="What this step is for" aria-label="explain this step" hidden>i</button></li>
         <li><button type="button" class="step" data-step="preprocess">
-          <span class="num">3</span><span class="what">preprocessing</span></button><button type="button" class="manual" data-manual="step.preprocess" title="What this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">3</span><span class="what">preprocessing</span></button><button type="button" class="manual" data-manual="step.preprocess" title="What this step is for" aria-label="explain this step" hidden>i</button></li>
         <li><button type="button" class="step" data-step="pulse">
-          <span class="num">4</span><span class="what">main pulse</span></button><button type="button" class="manual" data-manual="step.pulse" title="What this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">4</span><span class="what">main pulse</span></button><button type="button" class="manual" data-manual="step.pulse" title="What this step is for" aria-label="explain this step" hidden>i</button></li>
         <li><button type="button" class="step" data-step="signal">
-          <span class="num">5</span><span class="what">signal and echoes</span></button><button type="button" class="manual" data-manual="step.signal" title="What this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">5</span><span class="what">signal and echoes</span></button><button type="button" class="manual" data-manual="step.signal" title="What this step is for" aria-label="explain this step" hidden>i</button></li>
         <li><button type="button" class="step" data-step="window">
-          <span class="num">6</span><span class="what">window and band</span></button><button type="button" class="manual" data-manual="step.window" title="What this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">6</span><span class="what">window and band</span></button><button type="button" class="manual" data-manual="step.window" title="What this step is for" aria-label="explain this step" hidden>i</button></li>
         <li><button type="button" class="step" data-step="thickness">
-          <span class="num">7</span><span class="what">thickness</span></button><button type="button" class="manual" data-manual="step.thickness" title="What this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">7</span><span class="what">thickness</span></button><button type="button" class="manual" data-manual="step.thickness" title="What this step is for" aria-label="explain this step" hidden>i</button></li>
         <li><button type="button" class="step" data-step="extract">
-          <span class="num">8</span><span class="what">extraction</span></button><button type="button" class="manual" data-manual="step.extract" title="What this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">8</span><span class="what">extraction</span></button><button type="button" class="manual" data-manual="step.extract" title="What this step is for" aria-label="explain this step" hidden>i</button></li>
         <li><button type="button" class="step" data-step="save">
-          <span class="num">9</span><span class="what">save</span></button><button type="button" class="manual" data-manual="step.save" title="What this step is for" aria-label="explain this step" hidden>?</button></li>
+          <span class="num">9</span><span class="what">save</span></button><button type="button" class="manual" data-manual="step.save" title="What this step is for" aria-label="explain this step" hidden>i</button></li>
       </ol>
     </div>
 
     <div class="readings">
-      <h3>checks<button type="button" class="manual" data-manual="app.checks" title="What these mean" aria-label="explain the checks" hidden>?</button></h3>
+      <h3>checks<button type="button" class="manual" data-manual="app.checks" title="What these mean" aria-label="explain the checks" hidden>i</button></h3>
       <ul id="check-list"></ul>
     </div>
   </nav>
@@ -363,9 +363,9 @@
         <div class="tree-wrap">
           <div class="tree" id="tree">
             <svg class="wires" id="tree-wires" aria-hidden="true"></svg>
-            <h3 class="col-seed">seed<button type="button" class="manual" data-manual="tree.seed" title="What this means" aria-label="explain this in the manual" hidden>?</button></h3>
-            <h3 class="col-algs">local algorithms<button type="button" class="manual" data-manual="tree.local" title="What this means" aria-label="explain this in the manual" hidden>?</button></h3>
-            <h3 class="col-used">thickness used<button type="button" class="manual" data-manual="tree.median" title="What this means" aria-label="explain this in the manual" hidden>?</button></h3>
+            <h3 class="col-seed">seed<button type="button" class="manual" data-manual="tree.seed" title="What this means" aria-label="explain this in the manual" hidden>i</button></h3>
+            <h3 class="col-algs">local algorithms<button type="button" class="manual" data-manual="tree.local" title="What this means" aria-label="explain this in the manual" hidden>i</button></h3>
+            <h3 class="col-used">thickness used<button type="button" class="manual" data-manual="tree.median" title="What this means" aria-label="explain this in the manual" hidden>i</button></h3>
             <div class="col col-seed">
               <div class="node" id="node-qs"><input type="radio" id="thickness_from_data"
                   name="thickness_source" value="spectrum" checked>
@@ -471,7 +471,7 @@
               <label class="check"><input type="checkbox" id="save-k"> Extinction coefficient <i>k</i></label>
             </fieldset>
             <fieldset class="file-options grid-options">
-              <legend>frequency grid<button type="button" class="manual" data-manual="save.grid" title="What this means" aria-label="explain this in the manual" hidden>?</button></legend>
+              <legend>frequency grid<button type="button" class="manual" data-manual="save.grid" title="What this means" aria-label="explain this in the manual" hidden>i</button></legend>
               <label class="check"><input type="radio" name="save-grid" id="save-grid-adapted"
                   value="adapted" checked><span>Adapted</span><span class="about" id="grid-adapted"></span></label>
               <label class="check"><input type="radio" name="save-grid" id="save-grid-full"
@@ -497,7 +497,7 @@
         <!-- The thickness step's plots, one row per layer of the tree, divided by a line -->
         <div class="layer-plots" id="thickness-plots" hidden>
           <section class="layer-row" id="row-seed">
-            <h3>seed: quasi-space<button type="button" class="manual" data-manual="tree.gates" title="What this means" aria-label="explain this in the manual" hidden>?</button></h3>
+            <h3>seed: quasi-space<button type="button" class="manual" data-manual="tree.gates" title="What this means" aria-label="explain this in the manual" hidden>i</button></h3>
             <div class="small-plot wide" id="plot-quasi-space"></div>
           </section>
           <section class="layer-row" id="row-algs">

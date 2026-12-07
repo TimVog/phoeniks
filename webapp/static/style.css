@@ -184,18 +184,21 @@ main.folded { grid-template-columns: 3.4rem minmax(0, 1fr); }
  * takes you to the field that moves it. Reading about a check and fixing one are different
  * intentions and a single click can only carry one of them.
  *
- * **Quiet until wanted.** It sits at the muted end of the palette and takes the accent only on
- * hover, so a rail of ten steps and eight readings does not turn into a column of question
- * marks competing with the verdict dots beside them. The dot is the thing worth finding at a
+ * **Found, then quiet.** An "i" in a thin circle of the accent color: information, which a
+ * newcomer has to notice (a pale "?" went unseen). Only an outline, filled on hover, so a rail
+ * of ten steps and eight readings does not turn into a column of dots competing with the verdict
+ * dots beside them. The dot is the thing worth finding at a
  * glance; this is the thing worth finding when you have a question. */
 .manual {
-  flex: none; margin-left: 0.3rem; padding: 0 0.28rem;
-  border: 1px solid transparent; border-radius: 999px;
-  background: transparent; color: var(--muted);
-  font: 600 0.68rem/1.5 inherit; cursor: pointer; opacity: 0.55;
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 1.05rem; height: 1.05rem; margin-left: 0.35rem; padding: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 50%;
+  background: transparent; color: var(--accent);
+  font: italic 700 0.72rem/1 Georgia, "Times New Roman", serif; cursor: pointer;
+  align-self: center;
 }
 .manual:hover, .manual:focus-visible {
-  color: var(--accent); border-color: var(--line); background: var(--bg); opacity: 1;
+  color: #fff; border-color: var(--accent); background: var(--accent);
 }
 
 /* The rows that carry a mark become flex, so the mark sits at the end of the line rather than

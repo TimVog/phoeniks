@@ -78,6 +78,6 @@ reason does not apply to the measurement at hand.
 
 ## This manual { #manual }
 
-The "?" next to a step or a check opens this manual beside the GUI, at the section that
+The "i" in a circle next to a step or a check opens this manual beside the GUI, at the section that
 explains it. The manual opens in its own window, and later clicks move that window to the new
 section.

@@ -2444,7 +2444,7 @@ function mountGrip() {
 }
 
 /* The manual. The page holds topic names, the server says once at load which page and anchor
- * each one is and whether the manual is built. A "?" is drawn only where a topic has a
+ * each one is and whether the manual is built. A mark is drawn only where a topic has a
  * destination, so none offers an explanation it cannot open. */
 let manualTopics = {};
 let manualBuilt = false;
@@ -2472,8 +2472,9 @@ function manualUrl(topic) {
   return manualTopics[topic] || null;
 }
 
-// The "?" for a topic, or null when the manual has nothing behind it. Its own target beside
-// the row: clicking a check goes to the field that moves it, the "?" explains it.
+// The mark for a topic, an "i" in a circle, or null when the manual has nothing behind it. Its
+// own target beside the row: clicking a check goes to the field that moves it, the mark explains
+// it.
 function manualButton(topic) {
   if (!manualUrl(topic)) return null;
   const button = document.createElement("button");
@@ -2482,7 +2483,7 @@ function manualButton(topic) {
   button.dataset.manual = topic;
   button.title = "What this means";
   button.setAttribute("aria-label", "explain this in the manual");
-  button.textContent = "?";
+  button.textContent = "i";
   return button;
 }
 
