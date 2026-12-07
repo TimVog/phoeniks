@@ -1939,6 +1939,23 @@ def test_a_session_of_other_traces_refuses_the_save(tmp_path):
         main.save(save_request(tmp_path, "plain", job))
 
 
+def test_a_suggested_name_taken_by_other_traces_moves_on_and_reruns_find_it(tmp_path):
+    """Many setups name every sample file alike, so the suggested name of a second measurement
+    is often taken. It moves on to the next free name, a rerun of these traces lands there as
+    the next run, and a typed name is still refused."""
+    from zipfile import ZipFile
+    job = finished_job()
+    with ZipFile(tmp_path / "coc_sample.zip", "w") as z:
+        z.writestr("coc_sample/raw/other.csv", "0,1\n")
+    first = main.save(save_request(tmp_path, "coc_sample", job, suggested=True))
+    assert (first["name"], first["file"], first["run"]) == ("coc_sample (2)", "coc_sample (2).zip", "run-001")
+    # The field reset to the plain suggestion: the search finds the session of these traces
+    again = main.save(save_request(tmp_path, "coc_sample", job, suggested=True))
+    assert (again["file"], again["run"]) == ("coc_sample (2).zip", "run-002")
+    with pytest.raises(main.HTTPException, match="holds other traces"):
+        main.save(save_request(tmp_path, "coc_sample", job))
+
+
 def test_a_save_that_fails_halfway_leaves_the_last_good_zip(tmp_path, monkeypatch):
     import pathlib
     job = finished_job()

@@ -10,6 +10,11 @@ hold any number of measurements. The GUI keeps one per session, one reference an
 a zip holding other traces refuses the save rather than mixing runs of different measurements.
 That also lets a session be continued after the program was closed: load the same files, choose
 the same folder and name, or the zip itself, and the next run lands beside the others.
+
+A name phoeniks suggested, from the sample's file name, is not the person's choice. When its zip
+holds other traces, the save goes on to "<name> (2)", "<name> (3)" and so on, and lands in the
+first that holds these traces or does not exist yet. Many setups name every sample file alike,
+so the second measurement of a day would otherwise be refused. A typed name is kept, and refused.
 """
 
 from __future__ import annotations
@@ -26,23 +31,37 @@ DEFAULT_NAME = "session"
 
 
 def save(folder: str, name: str, data, material: str, columns: tuple[str, ...],
-         full_grid: bool, extra: dict[str, str], log: str) -> dict:
+         full_grid: bool, extra: dict[str, str], log: str, suggested: bool = False) -> dict:
     """Save one run of data into its session, creating the session's zip on the first save.
 
-    folder is where the zip goes, or the zip itself. Returns the session's folder, its file, the
-    run, whether the session was new and the result file's name, for the screen to report.
+    folder is where the zip goes, or the zip itself. suggested says the name is phoeniks's
+    suggestion, which moves on to the next free name rather than being refused. Returns the
+    session's name and folder, its file, the run, whether the session was new and the result
+    file's name, for the screen to report.
     """
     name = name.strip() or DEFAULT_NAME
     why = check_name(name)
     if why is not None:
         raise ValueError(f"the session's name cannot be a file name: {why}")
-    archive = _archive(Path(folder).expanduser(), name)
-    new = not archive.exists()
-    top = archive.stem if new else _same_measurement(archive, data)
+    target = Path(folder).expanduser()
+    chosen = name
+    for number in range(2, 1000):
+        archive = _archive(target, name)
+        new = not archive.exists()
+        try:
+            top = archive.stem if new else _same_measurement(archive, data)
+            break
+        except ValueError:
+            # A zip chosen itself, or a name the person typed, is theirs: refused as it is
+            if not suggested or archive == target:
+                raise
+            name = f"{chosen} ({number})"
+    else:
+        raise ValueError(f"{chosen} (2) to {chosen} (999) are all taken here. Type another name")
     saved = save_result(data, archive, material=material, columns=columns, full_grid=full_grid,
                         _extra=extra, _log=log)
     result = next(file for file in saved.files if file.endswith(".csv"))
-    return {"session": top, "file": archive.name, "run": saved.run, "new": new,
+    return {"name": name, "session": top, "file": archive.name, "run": saved.run, "new": new,
             "result": PurePosixPath(result).name}
 
 

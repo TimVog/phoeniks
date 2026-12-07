@@ -2277,14 +2277,21 @@ async function save() {
   const choice = fileChoice();
   try {
     // The server holds the finished result with the files it was computed from, and writes them
+    // A name phoeniks suggested, or none, moves on to a free one when its zip holds other traces
+    const suggested = nameFrom !== "user" || name.trim() === "";
     const out = await call("POST", "/api/save", Object.assign({
-      job: lastResult.job, folder, name, log: `${logHeading()}\n${runLog(lines, logMarks)}`,
+      job: lastResult.job, folder, name, suggested,
+      log: `${logHeading()}\n${runLog(lines, logMarks)}`,
     }, fileOptions()));
+    if (out.name !== name.trim()) {
+      $("save-name").value = out.name;
+      if (name.trim()) say(`${name.trim()}.zip holds other traces, saved as ${out.name}.zip instead`);
+    }
     lastResult.savedWith = choice;
     lastResult.savedAs = `${out.session}/runs/${out.run}`;
     Object.assign(lastResult, { savedFolder: folder, savedFile: out.file });
     logMarks.savedRuns.push(lastResult.savedAs);
-    savedSession = { folder, name };
+    savedSession = { folder, name: out.name };
     try { localStorage.setItem(FOLDER_KEY, folder); } catch { /* remembered or not */ }
     // The session name only. The folder was chosen by a person and the log is written to be
     // pasted into a message.

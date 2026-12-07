@@ -178,6 +178,8 @@ class SaveRequest(ResultFileRequest):
     folder: str
     name: str
     log: str
+    # The name is phoeniks's suggestion, which moves on to a free one rather than being refused
+    suggested: bool = False
 
 
 def _key(spec: TraceSpec) -> tuple:
@@ -534,7 +536,8 @@ def save(request: SaveRequest) -> dict:
     with _reported():
         return session.save(request.folder, request.name, data, params["material"],
                             columns=tuple(request.columns), full_grid=request.full_grid,
-                            extra=results.file_extras(params), log=request.log)
+                            extra=results.file_extras(params), log=request.log,
+                            suggested=request.suggested)
 
 
 @route("GET", "/api/jobs/{job_id}")
