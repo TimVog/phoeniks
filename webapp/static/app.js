@@ -1000,7 +1000,13 @@ function updateRail() {
   if (toCompute) $("next").hidden = true;
   $("next").disabled = following === undefined || !reachable(following)
     || (!["geometry", "load", "extract"].includes(current) && !done.has(current));
-  $("next").classList.toggle("beckon", current === "geometry" && beckonNext && !$("next").disabled);
+  // Next asks to be pressed only once the step is answered: with the material's name still
+  // empty it stays plain, and can still be pressed, the sample file's name fills the field later.
+  // With a name that cannot name a file it is plain and shut.
+  const unnamed = current === "geometry" && (!materialName() || materialProblem() !== null);
+  $("next").classList.toggle("primary", !unnamed);
+  $("next").classList.toggle("beckon", current === "geometry" && beckonNext && !unnamed
+                                       && !$("next").disabled);
 }
 
 // Shown in the slot it belongs to, and written to the log as well, because a log pasted
@@ -2056,7 +2062,7 @@ function suggestMaterial(name) {
 }
 
 function materialName() {
-  return $("material").value.trim() || null;
+  return ($("material").value || "").trim() || null;
 }
 
 // The material's name also names its result file, <material>.csv, so it has to be a file name on
