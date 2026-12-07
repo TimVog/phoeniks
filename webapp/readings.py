@@ -219,7 +219,7 @@ def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
         value, state = ", ".join([f"interpolated onto one common time axis, {span}", *filled]), "ok"
     grid_reading = Reading(
         id="preprocess.grid", kind="value",
-        label="Common time grid",
+        label="Common time axis",
         value=value,
         state=state,
         better="",

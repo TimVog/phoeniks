@@ -113,7 +113,7 @@ faster. Data sampled more coarsely stays as measured.
     usable band too narrow.
 
 The [main pane](index.md#layout) lists two values, the [sampling](checks.md#preprocess-sampling) and the
-[common grid](checks.md#preprocess-grid). The plot shows the amplitude spectra of both traces,
+[common time axis](checks.md#preprocess-grid). The plot shows the amplitude spectra of both traces,
 so the end of the signal and the start of the noise floor are visible.
 
 ## 4. Main pulse { #pulse }

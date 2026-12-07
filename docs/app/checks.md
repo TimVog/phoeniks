@@ -26,7 +26,7 @@ time steps that hold frequencies up to \(2 f_\text{n}\). The signal is not affec
 whose Nyquist frequency lies below \(2 f_\text{n}\) stay as measured. The reading shows the
 measured time step and (after resampling) the new time step.
 
-### Common time grid { #preprocess-grid }
+### Common time axis { #preprocess-grid }
 
 A value, shown in the preprocessing pane.
 
