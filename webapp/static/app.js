@@ -970,6 +970,8 @@ function reachable(step) {
   if (!materialName() || materialProblem() !== null) return false;
   // f_n in the strong signal: nothing after preprocessing until it is moved up
   if (STEPS.indexOf(step) > STEPS.indexOf("preprocess") && !noiseFromValid()) return false;
+  // A flat region narrower than one FWHM: nothing after the window until it is widened
+  if (STEPS.indexOf(step) > STEPS.indexOf("window") && !windowFieldsValid()) return false;
   if (step === "save" && !lastResult) return false;
   if (STEPS.indexOf(step) > STEPS.indexOf("thickness") && thicknessInForce() === null) return false;
   return STEPS.slice(STEPS.indexOf("preprocess"), STEPS.indexOf(step)).every((s) => done.has(s));
@@ -1595,12 +1597,48 @@ function showWindow(windowPs) {
 
 // Moving either control is what takes the window off the suggestion. A control that
 // has to be unlocked before it answers is a control that looks broken.
-function windowChanged(from) {
+// The flat region holds at least one FWHM of the reference pulse, the narrowest that can hold a
+// pulse. A slider stops there, before the other one. A typed value closer than that is refused
+// at the field, and the steps after wait.
+function windowGap() {
+  return lastEchoPayload ? lastEchoPayload.pulse_width_ps : 0;
+}
+
+function windowFieldsValid() {
+  const start = Number($("window_start_ps").value);
+  const end = Number($("window_end_ps").value);
+  return !lastEchoPayload || end - start >= windowGap() - 1e-9;
+}
+
+function drawWindowGap() {
+  const ok = windowFieldsValid();
+  $("window-gap-say").hidden = ok;
+  $("window-gap-say").textContent = ok ? "" : `The flat region needs at least `
+    + `${windowGap().toFixed(2)} ps, one FWHM of the reference pulse. Please move start or end apart.`;
+  for (const id of ["window_start_ps", "window_end_ps"]) $(id).classList.toggle("is-refused", !ok);
+}
+
+// which is "start" or "end", the bound moved
+function windowChanged(from, which) {
   windowOverridden = true;
-  const start = Number(from === "slide" ? $("window_start_slide").value : $("window_start_ps").value);
-  const end = Number(from === "slide" ? $("window_end_slide").value : $("window_end_ps").value);
-  showWindow([start, end]);
+  // The bound not moved keeps its field's exact value: a slider snaps to its steps
+  const slid = (bound) => from === "slide" && which === bound;
+  let start = Number(slid("start") ? $("window_start_slide").value : $("window_start_ps").value);
+  let end = Number(slid("end") ? $("window_end_slide").value : $("window_end_ps").value);
+  if (from === "slide") {
+    // The slider moved stops one FWHM before the other
+    if (which === "start") start = Math.min(start, end - windowGap());
+    else end = Math.max(end, start + windowGap());
+    showWindow([start, end]);
+  } else {
+    // A typed value stays as typed, the other bound's slider follows the fields
+    $("window_start_slide").value = start;
+    $("window_end_slide").value = end;
+  }
   showWindowOrigin();
+  drawWindowGap();
+  updateRail();
+  if (!windowFieldsValid()) return;
   onFrame(() => previewWindow([Number($("window_start_ps").value), Number($("window_end_ps").value)],
                               Number($("t_rolloff_ps").value)));
   if (from !== "slide") changed("window");
@@ -2783,8 +2821,8 @@ function mount() {
     $(id).addEventListener("change", treeChanged);
   }
   $("n_guess").addEventListener("input", treeChanged);
-  for (const id of ["window_start_ps", "window_end_ps"]) {
-    $(id).addEventListener("input", () => windowChanged("field"));
+  for (const [id, which] of [["window_start_ps", "start"], ["window_end_ps", "end"]]) {
+    $(id).addEventListener("input", () => windowChanged("field", which));
   }
   $("main_pulse_half_width").addEventListener("input", () => pulseChanged("field"));
   $("main_pulse_half_width").addEventListener("change", () => {
@@ -2795,8 +2833,8 @@ function mount() {
     if (pulseFieldsValid()) changed("pulse");
   });
   $("pulse-auto").addEventListener("click", usePulseDefault);
-  for (const id of ["window_start_slide", "window_end_slide"]) {
-    $(id).addEventListener("input", () => windowChanged("slide"));
+  for (const [id, which] of [["window_start_slide", "start"], ["window_end_slide", "end"]]) {
+    $(id).addEventListener("input", () => windowChanged("slide", which));
     $(id).addEventListener("change", () => changed("window"));
   }
   $("window-auto").addEventListener("click", useSuggestedWindow);

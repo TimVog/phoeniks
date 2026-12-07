@@ -250,7 +250,7 @@ trusted.**
 | Field | Unit | Meaning |
 |-------|------|---------|
 | start, \(t_0\) | ps | Start of the region where the window is fully transmissive (100 %), in the sample's time. |
-| end, \(t_1\) | ps | End of the fully transmissive region. |
+| end, \(t_1\) | ps | End of the fully transmissive region. Start and end stay at least one FWHM of the reference pulse apart: a slider stops there, and a value typed closer is refused. |
 | roll-off, \(t_r\) | ps | Width of the cosine taper on each side of the fully transmissive region. Default \(t_r\) = 5 ps. |
 | lowest frequency, \(f_\text{min}\) | THz | The usable band starts no lower than this. Default \(f_\text{min}\) = 0.2 THz. |
 
