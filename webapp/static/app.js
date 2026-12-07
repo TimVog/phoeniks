@@ -166,7 +166,8 @@ let runRevision = 0;
 function base(colors, revision) {
   return {
     uirevision: revision,
-    font: { family: "system-ui, sans-serif", size: 12, color: colors.ink },
+    // A pixel below the page's 14 px, so axes and legends read as part of the same text
+    font: { family: "system-ui, sans-serif", size: 13, color: colors.ink },
     // The paper transparent, so the pane behind it decides. The plot area the page's own
     // ground, not transparent: Plotly outlines the hover spike line in the plot and paper
     // colors combined, and two transparent ones combine onto white, a white border round
@@ -407,7 +408,7 @@ function echoPlot(p, windowPs, rolloffPs, c) {
   });
   // A legend sits just above the pane it names
   const legendAbove = (top) => ({ orientation: "h", x: 0, y: top + 0.005, yanchor: "bottom",
-                                  font: { size: 11 }, bgcolor: "rgba(0,0,0,0)" });
+                                  bgcolor: "rgba(0,0,0,0)" });
   // A thin sample is never searched, so it has no residual pane and the other two take its room
   const searched = Boolean(p.residual || p.envelope);
   const [sampleDomain, referenceDomain] = searched
