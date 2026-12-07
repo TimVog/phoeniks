@@ -26,7 +26,12 @@ from a file, or from a measurement of the empty cuvette.
 **Load one reference and one sample measurement. Each measurement should have a time column and an
 amplitude column.**
 
-A measurement file, reference or sample, can be loaded in three ways: dropped onto its slot,
+Each measurement has its own section, headed by a small drawing of what the beam passed
+through: air for the reference, the slab for the sample. A section folds to one line once its
+trace is read with a known time unit, and for the sample once the material is named. The line
+says what was taken. A click opens it again, and a file dropped on the line replaces the trace.
+
+A measurement file, reference or sample, can be loaded in three ways: dropped onto its section,
 selected in the file dialog, or pasted as columns, for example straight from a spreadsheet.
 With "one column at a time", the time and the amplitude are pasted into two separate boxes.
 Every route ends in the same text reader, so a file and its pasted content give the same trace.
@@ -36,7 +41,7 @@ example in an HDF5 file, average them first with [flamingo](https://github.com/T
 or [Correct@TDS](https://github.com/THzbiophotonics/Correct-TDS). Both also correct the small
 time shifts between the traces, which a plain mean would smear out.
 
-After reading, the slot shows the first rows and which column was taken as time and which as
+After reading, the section shows the first rows and which column was taken as time and which as
 amplitude. The **time unit** is read from the file's header when the header states one. phoeniks does not
 guess the unit: without one in the header the field is required, and it pulses until a unit is
 chosen.
@@ -44,7 +49,7 @@ chosen.
 The time column has to run in one direction. A time column that decreases throughout, as from a
 scan run backwards, is read in reverse order. When a time value repeats, for example because
 the delay stage's encoder is coarser than the step, the first row with that time is kept. The
-slot names both under the file. A time column that changes direction, as in a scan back and
+section names both under the file. A time column that changes direction, as in a scan back and
 forth, is refused: split or average the two directions first.
 
 A sample file whose header states a thickness fills the entered thickness in the
@@ -54,11 +59,11 @@ The two traces keep their own time axes here. Putting them on one grid is the ne
 
 ### The material's name
 
-Once the sample is loaded, its slot shows the **material** field, filled from the file: the material its header names, else the file's name. Pasted columns have neither and give "material". A name typed into the field is kept when another sample file is loaded.
+Once the sample is loaded, its section shows the **material** field, filled from the file: the material its header names, else the file's name. Pasted columns have neither and give "material". A name typed into the field is kept when another sample file is loaded.
 
 | Field | Meaning |
 |-------|---------|
-| material | The result is saved as `<material>.csv`, and the name is also written to the header of `<material>.csv`. So the name has to be a file name on every system: no characters such as `/`, `:`, `?` or `*`, and no dot at its start. The slot says so as the name is typed and offers a name that can, with `_` for each such character, to use with one click. **next** waits until the name can be used. |
+| material | The result is saved as `<material>.csv`, and the name is also written to the header of `<material>.csv`. So the name has to be a file name on every system: no characters such as `/`, `:`, `?` or `*`, and no dot at its start. The section says so as the name is typed and offers a name that can, with `_` for each such character, to use with one click. **next** waits until the name can be used. |
 
 The material field asks for the name of a material. "Reference" and "sample" are the names of the two
 measurements. A material is what one layer of the sample is made of, and \(n\) and \(k\) are

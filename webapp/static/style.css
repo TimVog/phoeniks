@@ -851,8 +851,30 @@ button.small[hidden] { display: inline-block; visibility: hidden; }
   background: color-mix(in srgb, var(--accent) 9%, var(--panel));
 }
 .example-banner select { width: auto; display: inline-block; }
-.slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 0 1.6rem; }
-.slot { min-width: 0; }
+/* One column, one section per measurement in beam order, so more measurements add rows and
+   never squeeze columns. A section folds to its head once answered. */
+.slots { display: flex; flex-direction: column; gap: 0.7rem; }
+.slot { min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 0 0.9rem; }
+.slot[open] { padding-bottom: 0.9rem; }
+.slot-head {
+  display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0; cursor: pointer;
+  list-style: none;
+}
+.slot-head::-webkit-details-marker { display: none; }
+.slot-head::before {
+  content: "▸"; color: var(--muted); font-size: 0.8rem; width: 0.8rem;
+}
+.slot[open] > .slot-head::before { transform: rotate(90deg); }
+.slot-head.over { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.slot-drawing { width: 4.2rem; height: auto; flex: none; }
+.slot-drawing .beam { stroke: var(--muted); stroke-width: 1.5; }
+.slot-drawing .beam-head { fill: var(--muted); }
+/* The layer whose material this section names */
+.slot-drawing .slab { stroke: var(--ink); stroke-width: 1; fill: color-mix(in srgb, var(--accent) 28%, transparent); }
+.slot-title { font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.85rem;
+              color: var(--muted); }
+.slot-summary { color: var(--muted); font-size: 0.88rem; overflow-wrap: anywhere; }
+.slot-summary .done { color: var(--good); }
 .slot .drop { padding: 1.2rem 1rem; }
 .paste-box { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.6rem; }
 .paste-box textarea, .paste-pair textarea {

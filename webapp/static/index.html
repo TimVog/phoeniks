@@ -127,8 +127,17 @@
         <p class="lede say">Load one reference and one sample trace, each from a file (e.g. .csv,
           .txt, ...) or pasted, and name the material of the sample.</p>
         <div class="slots">
-          <fieldset class="slot" id="reference-slot" data-slot="reference">
-            <legend>reference</legend>
+          <details class="slot" id="reference-slot" data-slot="reference" open>
+            <!-- What the beam passed through, drawn as on the geometry cards. Answered, the
+                 section folds to this line, and a file dropped on it replaces the trace. -->
+            <summary class="slot-head" title="reference, the beam through air">
+              <svg class="slot-drawing" viewBox="0 0 74 28" aria-hidden="true">
+                <line class="beam" x1="2" y1="14" x2="64" y2="14"/>
+                <path class="beam-head" d="M64 10 L71 14 L64 18 Z"/>
+              </svg>
+              <span class="slot-title">reference</span>
+              <span class="slot-summary" id="reference-summary"></span>
+            </summary>
             <div class="drop" id="reference-drop">
               <p class="drop-say">drop the reference file here</p>
               <p class="drop-or"><button type="button" class="linky" id="reference-open">open a file</button>
@@ -164,9 +173,19 @@
                 <span class="about" id="reference-unit-say"></span>
               </div>
             </div>
-          </fieldset>
-          <fieldset class="slot" id="sample-slot" data-slot="sample">
-            <legend>sample</legend>
+          </details>
+          <details class="slot" id="sample-slot" data-slot="sample" open>
+            <!-- What the beam passed through, drawn as on the geometry cards. Answered, the
+                 section folds to this line, and a file dropped on it replaces the trace. -->
+            <summary class="slot-head" title="sample, the beam through the slab">
+              <svg class="slot-drawing" viewBox="0 0 74 28" aria-hidden="true">
+                <line class="beam" x1="2" y1="14" x2="64" y2="14"/>
+                <path class="beam-head" d="M64 10 L71 14 L64 18 Z"/>
+                <rect class="slab" x="30" y="3" width="11" height="22"/>
+              </svg>
+              <span class="slot-title">sample</span>
+              <span class="slot-summary" id="sample-summary"></span>
+            </summary>
             <div class="drop" id="sample-drop">
               <p class="drop-say">drop the sample file here</p>
               <p class="drop-or"><button type="button" class="linky" id="sample-open">open a file</button>
@@ -213,7 +232,7 @@
                 text, for example PTFE.</p>
               <p class="about material-say" id="material-file" hidden></p>
             </div>
-          </fieldset>
+          </details>
         </div>
         <input type="file" id="file-input" hidden>
       </section>

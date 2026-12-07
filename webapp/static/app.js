@@ -1195,6 +1195,52 @@ function loadChanged() {
   if (loaded()) showLoaded();
 }
 
+// One section per measurement, in beam order. A section folds to its head once it is answered:
+// the trace read, its columns and time unit said, and for the sample a usable material name.
+// The head then says what was taken. The next section still to answer opens by itself, so the
+// open one is the one that asks for something. A section is folded only as it becomes answered,
+// so one the person opened again stays open.
+const answeredBefore = {};
+
+function slotAnswered(role) {
+  return slotReady(role) && (role !== "sample" || (materialName() !== null && materialProblem() === null));
+}
+
+function drawFolds() {
+  let opened = false;
+  for (const role of SLOTS) {
+    const answered = slotAnswered(role);
+    const s = slots[role];
+    const summary = $(`${role}-summary`);
+    if (summary) {
+      summary.textContent = "";
+      if (s) {
+        const parts = [s.preview.name, `${s.preview.rows} rows`];
+        if (s.confirmed) parts.push(`time in ${s.unit}`);
+        if (role === "sample" && materialName()) parts.push(`material ${materialName()}`);
+        summary.append(parts.join(" · "));
+        if (answered) {
+          const mark = document.createElement("span");
+          mark.className = "done";
+          mark.textContent = " ✓";
+          summary.append(mark);
+        }
+      }
+    }
+    const section = $(`${role}-slot`);
+    // Never while someone types in it: the section folds once the field is left
+    const typing = section && section.contains && section.contains(document.activeElement)
+      && document.activeElement.tagName === "INPUT";
+    if (typing) continue;
+    if (section && answered && !answeredBefore[role]) section.open = false;
+    if (section && !answered && !opened) {
+      section.open = true;
+      opened = true;
+    }
+    answeredBefore[role] = answered;
+  }
+}
+
 function drawSlot(role) {
   const s = slots[role];
   const p = s.preview;
@@ -1267,7 +1313,7 @@ function drawSlot(role) {
   unit.classList.toggle("wants-answer", !s.confirmed);
   $(`${role}-unit-say`).textContent = !s.confirmed ? "not stated in the file, please choose"
     : p.time_unit === s.unit ? "as the file states" : "confirmed";
-  alignNotes();
+  drawFolds();
 }
 
 // A value in the column preview, to six significant digits, with an exponent when the number
@@ -1277,15 +1323,6 @@ function previewNumber(x) {
   const size = Math.abs(x);
   if (size !== 0 && (size < 1e-3 || size >= 1e5)) return x.toExponential(5);
   return String(Number(x.toPrecision(6)));
-}
-
-// The two files rarely carry the same header, and the column tables below their notes should
-// still start level, so both notes lists take the height of the taller one.
-function alignNotes() {
-  const lists = SLOTS.map((role) => $(`${role}-notes`));
-  for (const list of lists) list.style.minHeight = "";
-  const tallest = Math.max(...lists.map((list) => list.offsetHeight || 0));
-  for (const list of lists) list.style.minHeight = `${tallest}px`;
 }
 
 // A role taken by one column is given up by the column that had it, so there is always at
@@ -1449,18 +1486,21 @@ function mountLoad() {
     $(`${role}-read`).addEventListener("click", () => readPasted(role));
     $(`${role}-unit`).addEventListener("change", () => confirmUnit(role));
 
-    const drop = $(`${role}-drop`);
-    drop.addEventListener("dragover", (event) => {
-      event.preventDefault();
-      drop.classList.add("over");
-    });
-    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-    drop.addEventListener("drop", (event) => {
-      event.preventDefault();
-      drop.classList.remove("over");
-      const file = event.dataTransfer.files[0];
-      if (file) readFile(role, file);
-    });
+    // The drop field, and the section's head, so a file dropped on a folded section replaces it
+    for (const drop of [$(`${role}-drop`), document.querySelector(`#${role}-slot > .slot-head`)]) {
+      if (!drop) continue;
+      drop.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        drop.classList.add("over");
+      });
+      drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+      drop.addEventListener("drop", (event) => {
+        event.preventDefault();
+        drop.classList.remove("over");
+        const file = event.dataTransfer.files[0];
+        if (file) readFile(role, file);
+      });
+    }
   }
   $("file-input").addEventListener("change", () => {
     const file = $("file-input").files[0];
@@ -2099,6 +2139,7 @@ function materialCompatible(name) {
 }
 
 function drawMaterialCheck() {
+  drawFolds();
   const problem = materialProblem();
   $("material-file").hidden = problem === null;
   $("material-file").textContent = problem || "";
@@ -2576,6 +2617,7 @@ function mount() {
     drawSave();
   });
   $("material").addEventListener("change", () => {
+    drawFolds();
     if ($("material").value.trim() !== "") return;
     materialFrom = null;
     suggestMaterial(materialSuggested);
