@@ -916,7 +916,10 @@ function clearAfter(step) {
 // A step can be chosen once every step before it has run, and the save step once there is
 // a result to save.
 function reachable(step) {
-  if (step === "geometry" || step === "load") return true;
+  if (step === "geometry") return true;
+  // The material's name names the result file: nothing ahead while it cannot
+  if (materialProblem() !== null) return false;
+  if (step === "load") return true;
   if (!loaded()) return false;
   if (step === "save" && !lastResult) return false;
   if (STEPS.indexOf(step) > STEPS.indexOf("thickness") && thicknessInForce() === null) return false;
@@ -997,7 +1000,7 @@ function updateRail() {
   if (toCompute) $("next").hidden = true;
   $("next").disabled = following === undefined || !reachable(following)
     || (!["geometry", "load", "extract"].includes(current) && !done.has(current));
-  $("next").classList.toggle("beckon", current === "geometry" && beckonNext);
+  $("next").classList.toggle("beckon", current === "geometry" && beckonNext && !$("next").disabled);
 }
 
 // Shown in the slot it belongs to, and written to the log as well, because a log pasted
@@ -2049,6 +2052,7 @@ function suggestMaterial(name) {
   $("material").value = materialSuggested;
   materialFrom = materialSuggested ? "input" : null;
   drawMaterialCheck();
+  updateRail();
 }
 
 function materialName() {

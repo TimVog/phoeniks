@@ -1146,3 +1146,8 @@ button.link {
 /* A field whose value cannot be used, said beside it, and what waits for it stays shut */
 input.is-refused { border-color: var(--bad); }
 #material-file { color: var(--bad); }
+/* The one click that makes the material's name usable, breathing like next on the first step */
+#material-fix { margin-left: 0.4rem; white-space: nowrap; animation: beckon 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  #material-fix { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+}
