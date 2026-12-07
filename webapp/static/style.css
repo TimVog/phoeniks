@@ -197,6 +197,8 @@ main.folded { grid-template-columns: 3.4rem minmax(0, 1fr); }
   font: italic 700 0.72rem/1 Georgia, "Times New Roman", serif; cursor: pointer;
   align-self: center;
 }
+/* In the left pane the mark keeps clear of the pane's edge */
+.rail .manual { margin-right: 0.6rem; }
 .manual:hover, .manual:focus-visible {
   color: #fff; border-color: var(--accent); background: var(--accent);
 }
