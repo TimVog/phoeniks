@@ -134,7 +134,7 @@ def test_signal_stage_is_fast_and_sane():
     assert out["elapsed_ms"] < 500
     by_id = {r["id"]: r for r in out["readings"]}
     assert by_id["echo.count"]["state"] == "ok"
-    assert by_id["echo.count"]["value"] == "2 of 5 searched", "found against the field, not itself"
+    assert by_id["echo.count"]["value"] == "2 of up to 5 detected", "found against the field, not itself"
     assert by_id["echo.separation"]["state"] == "ok"
     json.dumps(out)  # the payload has to survive the trip
 

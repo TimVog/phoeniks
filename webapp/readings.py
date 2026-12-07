@@ -251,7 +251,7 @@ def signal_readings(data: THzData) -> list[Reading]:
         out.append(Reading(
             id="echo.count",
             label="Echoes found",
-            value=f"{resolved} of {searched} searched",
+            value=f"{resolved} of up to {searched} detected",
             # No echo is a legitimate outcome (strong absorption, low dynamic range), so it
             # carries no verdict
             state="ok" if resolved >= 1 else "unknown",
