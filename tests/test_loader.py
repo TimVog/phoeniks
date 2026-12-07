@@ -7,9 +7,10 @@ from phoeniks.types import THzData
 
 def test_load_with_valid_arrays():
     # Arrange - set up inputs
-    reference_light_time = np.arange(0,10, 1)
+    # A time axis in seconds, ten steps of 1 ps
+    reference_light_time = np.arange(0, 10, 1) * 1e-12
     reference_signal = np.zeros(10)
-    sample_light_time = np.arange(0,10, 1)
+    sample_light_time = np.arange(0, 10, 1) * 1e-12
     sample_signal = np.zeros(10)
     # Act - call your function
     data = load((reference_light_time, reference_signal), (sample_light_time, sample_signal))
@@ -85,3 +86,13 @@ def test_a_trace_pickles_with_its_origin():
     trace = loads("# columns = time (ps), amplitude\n0,1\n1,2\n").trace()
     again = pickle.loads(pickle.dumps(trace))
     assert again.origin == trace.origin and list(again[1]) == [1.0, 2.0]
+
+
+@pytest.mark.parametrize("unit, scale", [("ps", 1e12), ("fs", 1e15), ("a delay in mm", 1.5e11)])
+def test_a_time_axis_not_in_seconds_is_refused(unit, scale):
+    """Times given in ps, fs or a delay in mm span far more than any THz trace, so they are
+    refused with what to do, rather than computed into nonsense."""
+    time = np.linspace(-75e-12, 75e-12, 500)
+    signal = np.exp(-(time / 1e-12) ** 2)
+    with pytest.raises(ValueError, match="in seconds"):
+        load((time * scale, signal), (time, signal))

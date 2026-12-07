@@ -96,9 +96,10 @@ class Input:
                 f"{role}_time_unit": self.time_unit, f"{role}_time_unit_source": self.time_unit_source}
 
 
-def as_input(trace, name: str | None) -> Input:
+def as_input(trace, name: str | None, role: str | None = None) -> Input:
     """How raw/ keeps a trace: a trace read from a file as that file, byte for byte; one given as
-    arrays as a text file of its own, named name, time in (s) and amplitude at full precision."""
+    arrays as a text file of its own, named name, else after its role (reference.csv), time in
+    (s) and amplitude at full precision."""
     origin = getattr(trace, "origin", None)
     if origin is not None:
         why = check_name(origin.file)
@@ -106,6 +107,7 @@ def as_input(trace, name: str | None) -> Input:
             raise ValueError(f"the input file cannot be kept in a session: {why}. Rename the file.")
         return Input(origin.file, origin.data, origin.time_column, origin.amplitude_column,
                      origin.time_unit, origin.time_unit_source)
+    name = name or role
     if name is None:
         raise ValueError("a trace given as arrays needs a name to be kept in raw/: "
                          "Measurement(trace, name=...)")
@@ -248,7 +250,7 @@ def save_result(result, path: str | Path, *, material: str | None = None,
     written: list[tuple[tuple[str, str], str, bytes]] = []  # (input checksums, path, bytes)
     log: list[str] = []
     for name, data, reference, sample, fixed, notes in entries:
-        inputs = {role: as_input(measurement.trace, measurement.name)
+        inputs = {role: as_input(measurement.trace, measurement.name, role)
                   for role, measurement in (("reference", reference), ("sample", sample))}
         extra = dict(_extra or {})
         for role, given in inputs.items():

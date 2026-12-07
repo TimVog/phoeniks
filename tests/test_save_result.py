@@ -49,19 +49,22 @@ def test_a_slab_is_saved_with_its_inputs_and_derives_again(tmp_path):
     assert not any(name.startswith("runs/run-002") for name in _members(tmp_path / "COC.zip"))
 
 
-def test_a_trace_given_as_arrays_needs_a_name_and_is_kept_at_full_precision(tmp_path):
+def test_traces_given_as_arrays_are_kept_under_their_role_at_full_precision(tmp_path):
+    """Arrays without a name are kept as raw/reference.csv and raw/sample.csv, as a script with
+    its own reading code gives them. A name given wins."""
     ref, sam = (read(EXAMPLE / f"{role}.csv").trace() for role in ("reference", "sample"))
-    arrays = (np.asarray(ref[0]), np.asarray(ref[1]))
-    result = extract(arrays, sam, thickness=1.5177e-3, material="COC")
-    with pytest.raises(ValueError, match="needs a name"):
-        save_result(result, tmp_path / "x.zip")
-    named = extract(Measurement(arrays, name="air"), sam, thickness=1.5177e-3, material="COC")
-    save_result(named, tmp_path / "COC.zip")
+    arrays = {role: (np.asarray(t[0]), np.asarray(t[1])) for role, t in (("reference", ref), ("sample", sam))}
+    result = extract(arrays["reference"], arrays["sample"], thickness=1.5177e-3, material="COC")
+    save_result(result, tmp_path / "COC.zip")
     folder = _unpacked(tmp_path / "COC.zip", tmp_path / "unpacked")
-    kept = read(folder / "raw" / "air.csv").trace()
-    np.testing.assert_array_equal(kept[0], arrays[0])
-    np.testing.assert_array_equal(kept[1], arrays[1])
+    for role in ("reference", "sample"):
+        kept = read(folder / "raw" / f"{role}.csv").trace()
+        np.testing.assert_array_equal(kept[0], arrays[role][0])
+        np.testing.assert_array_equal(kept[1], arrays[role][1])
     assert_rederived(folder / "runs/run-001/COC.csv", folder)
+    named = extract(Measurement(arrays["reference"], name="air"), sam, thickness=1.5177e-3, material="COC")
+    save_result(named, tmp_path / "named.zip")
+    assert "raw/air.csv" in _members(tmp_path / "named.zip")
 
 
 def test_a_cuvette_is_one_run_with_both_materials(tmp_path):

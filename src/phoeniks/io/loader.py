@@ -77,11 +77,25 @@ def load(
     )
     data = THzData(raw=raw_data)
     _check_min_length(data.raw.ref_time, "reference_light_time")
+    _check_seconds(data.raw.ref_time, "reference")
     _check_duration(data.raw.ref_time, "reference_light_time")
 
     _check_min_length(data.raw.sam_time, "sample_light_time")
+    _check_seconds(data.raw.sam_time, "sample")
     _check_duration(data.raw.sam_time, "sample_light_time")
     return data
+
+
+def _check_seconds(light_time: np.ndarray, role: str, max_duration: float = 1e-6) -> None:
+    """Refuses a time axis that cannot be in seconds. A THz trace spans picoseconds to a few
+    nanoseconds; times given in ps or fs, or a delay in mm, span seconds or more when read as
+    seconds, and would be computed into nonsense."""
+    total_duration = float(np.max(light_time) - np.min(light_time))
+    if total_duration > max_duration:
+        raise ValueError(
+            f"the {role}'s time axis spans {total_duration:g} s, far longer than any THz trace. "
+            "phoeniks takes the time in seconds: multiply times in ps by 1e-12 and in fs by 1e-15, "
+            "and convert a delay in mm to light time first.")
 
 
 def _check_duration(light_time: np.ndarray, name: str, max_duration: float = 2e-9) -> None:

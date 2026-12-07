@@ -366,7 +366,7 @@ def extract(*solves, thickness: float | str | None = None, material: str | None 
                 measurement = getattr(solve, role)
                 # Unnamed arrays: save_result says what to do, should it come to that
                 with contextlib.suppress(ValueError):
-                    inputs |= as_input(measurement.trace, measurement.name).keys(role)
+                    inputs |= as_input(measurement.trace, measurement.name, role).keys(role)
             content = result._to_csv(None, material=solve.material, columns=("alpha", "k"),
                                     full_grid=True, header_extra=inputs, notes=solve.notes)
             name = f"{solve.material}.csv"
