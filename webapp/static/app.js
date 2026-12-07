@@ -2068,7 +2068,8 @@ function drawSave() {
     && savedSession.name === $("save-name").value;
   // Another choice of columns or grid is another file, which can be saved as a run of its own
   const done = lastResult && lastResult.savedAs && lastResult.savedWith === fileChoice();
-  $("save").disabled = !lastResult || Boolean(done);
+  // A session needs a name, and none is made up: the field waits until one is typed
+  $("save").disabled = !lastResult || Boolean(done) || !$("save-name").value.trim();
   $("save").textContent = done ? "saved" : same ? "save this run" : "save";
   // Until there is a folder, choosing one is the way on, in the footer where save will be
   const onSave = current === "save";
@@ -2140,12 +2141,10 @@ async function save() {
   const name = $("save-name").value;
   const choice = fileChoice();
   try {
-    const file = await call("POST", "/api/result_file",
-                            Object.assign({ job: lastResult.job }, fileOptions()));
-    const out = await call("POST", "/api/save", {
-      folder, name, reference: lastResult.reference, sample: lastResult.sample,
-      result: file.csv, log: `${logHeading()}\n${runLog(lines, logMarks)}`,
-    });
+    // The server holds the finished result with the files it was computed from, and writes them
+    const out = await call("POST", "/api/save", Object.assign({
+      job: lastResult.job, folder, name, log: `${logHeading()}\n${runLog(lines, logMarks)}`,
+    }, fileOptions()));
     lastResult.savedWith = choice;
     lastResult.savedAs = `${out.session}/runs/${out.run}`;
     Object.assign(lastResult, { savedFolder: folder, savedFile: out.file });

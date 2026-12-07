@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import tempfile
 import time as timer
+import zipfile
 from pathlib import Path
 
 import readings as readings_module
@@ -25,6 +26,7 @@ from pipeline import (
     window_override,
 )
 
+from phoeniks import save_result
 from phoeniks.thickness import LOCAL_ALGORITHMS
 
 
@@ -89,15 +91,13 @@ def signal_result(traces: tuple, params: dict, data=None) -> dict:
     }
 
 
-def extraction_result(traces: tuple, params: dict, data=None, report=None,
-                      header: dict | None = None, on_frequency=None, on_band=None,
-                      keep: bool = False) -> dict:
+def extraction_result(traces: tuple, params: dict, data=None, report=None, on_frequency=None,
+                      on_band=None, keep: bool = False) -> dict:
     """The extraction step: n and alpha at the given thickness, and the file to save.
 
-    traces is (reference time, reference, sample time, sample), used when data is not
-    given. A thickness has to be in force, typed or taken from the data. header holds what
-    the result file says about the inputs, which only the server knows. The file is written
-    here, right after the fit, so what is saved is always the result on the screen.
+    traces is (reference, sample), each carrying its file, used when data is not given. A
+    thickness has to be in force, typed or taken from the data. The file is written here, right
+    after the fit, so what is saved is always the result on the screen.
 
     `report` is called with a stage name as the work moves through the pipeline. In
     a request there is nobody to tell, and in the worker it goes down the queue.
@@ -129,13 +129,13 @@ def extraction_result(traces: tuple, params: dict, data=None, report=None,
     announce("done")
     out = {
         "plot": serialize.extraction_payload(data),
-        "csv": result_file(data, params, header or {}),
+        "csv": result_file(data, params),
         "grid": grid_summary(data),
         "readings": readings_module.as_dicts(readings_module.extraction_readings(data)),
         "elapsed_ms": round(1e3 * (timer.perf_counter() - started), 1),
     }
     if keep:
-        out["kept"] = {"data": data, "params": params, "header": header or {}}
+        out["kept"] = {"data": data, "params": params}
     return out
 
 
@@ -148,26 +148,30 @@ def grid_summary(data) -> dict:
             "full_ghz": float(data.frequency[1] - data.frequency[0]) / 1e9, "full_rows": rows}
 
 
-def result_file(data, params: dict, header: dict, columns: tuple[str, ...] = ("alpha",),
-                full_grid: bool = False) -> str:
-    """The result as phoeniks writes it, with what the screen knows added."""
-    # The library says user for a provided thickness and algorithm for one it found. Only a
-    # value read from the sample file's header needs saying here.
-    extra = ({"sample_layer1_thickness_source": "file"}
-             if params.get("thickness_origin") == "sample file header" else {}) | header
+def file_extras(params: dict) -> dict[str, str]:
+    """What the screen adds to the result file, which only it knows: that it wrote the file,
+    where noise_from came from, and a thickness read from the sample file's header. Every other
+    key comes from the result itself, the inputs' from the files the result carries."""
     noise = params.get("noise_from_thz")
-    # The settings are the ones the data records, _to_csv writes them. The screen adds that it
-    # wrote the file, and where noise_from came from, which only it knows.
-    extra |= {
-        "interface": "GUI",
-        "noise_from_source": ("default" if noise is None or params.get("noise_from_default")
-                              else "user"),
-    }
+    extra = {"interface": "GUI",
+             "noise_from_source": ("default" if noise is None or params.get("noise_from_default")
+                                   else "user")}
+    # The library says user for a provided thickness and algorithm for one it found
+    if params.get("thickness_origin") == "sample file header":
+        extra["sample_layer1_thickness_source"] = "file"
+    return extra
+
+
+def result_file(data, params: dict, columns: tuple[str, ...] = ("alpha",),
+                full_grid: bool = False) -> str:
+    """The result file as the save step writes it into a new session: written by
+    phoeniks.save_result, the one writer, into a zip of its own and read back."""
     with tempfile.TemporaryDirectory() as folder:
-        path = data._to_csv(Path(folder) / "results.csv", material=params.get("material")
-                           or "material", columns=columns, full_grid=full_grid,
-                           header_extra=extra)
-        return path.read_text(encoding="utf-8")
+        saved = save_result(data, Path(folder) / "session.zip", material=params.get("material")
+                            or "material", columns=columns, full_grid=full_grid,
+                            _extra=file_extras(params))
+        with zipfile.ZipFile(saved.path) as archive:
+            return archive.read(f"session/{saved.files[0]}").decode("utf-8")
 
 
 def thickness_result(traces: tuple, params: dict, data=None) -> dict:

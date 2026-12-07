@@ -59,9 +59,14 @@ def extract(payload: dict[str, Any], report: Any) -> dict[str, Any]:
         report(STAGES.index("transforming") + 1, len(STAGES), "",
                replace={"band_thz": [low / 1e12, high / 1e12]})
 
-    return results.extraction_result(tuple(payload["traces"]), payload["params"],
-                                     report=announce, header=payload.get("header"),
-                                     on_frequency=on_frequency, on_band=on_band, keep=True)
+    result = results.extraction_result(tuple(payload["traces"]), payload["params"],
+                                       report=announce, on_frequency=on_frequency,
+                                       on_band=on_band, keep=True)
+    # What phoeniks warned of while computing the result goes into the log, so the person reads
+    # it and a saved log.txt holds it, as a script's does
+    for warning in result["kept"]["data"].warnings:
+        report(len(STAGES), len(STAGES), f"phoeniks warns: {warning}")
+    return result
 
 
 def thickness(payload: dict[str, Any], report: Any) -> dict[str, Any]:

@@ -28,7 +28,7 @@ import dataclasses
 import numpy as np
 
 from phoeniks.io.result_header import check_entry
-from phoeniks.io.text import TIME_UNITS, TraceFile, input_keys, length, loads
+from phoeniks.io.text import TIME_UNITS, Trace, TraceFile, length, loads
 
 SLOTS = ("reference", "sample")
 
@@ -40,13 +40,9 @@ HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
 
 @dataclasses.dataclass
 class Loaded:
-    """One slot's content: the parsed file, the bytes it came from, and whether it was pasted.
-
-    The bytes are kept so that saving copies exactly what arrived, and their checksum is the
-    one the parsed file carries.
-    """
+    """One slot's content: the parsed file and whether it was pasted. The file holds the bytes
+    it came from, so saving copies exactly what arrived."""
     file: TraceFile
-    raw: bytes
     pasted: bool
 
 
@@ -72,45 +68,31 @@ def parse(slot: str, name: str, *, data: str | None = None, text: str | None = N
         if problems:
             raise ValueError(f"{name!r} cannot stand in the result file: {problems[0]}. Rename "
                              "the file and load it again")
-        raw = base64.b64decode(data)
-        text = _decode(raw, name)
-    else:
-        if time_text is not None or signal_text is not None:
-            text = _side_by_side(time_text or "", signal_text or "")
-        raw = text.encode("utf-8")
+        text = _decode(base64.b64decode(data), name)
+    elif time_text is not None or signal_text is not None:
+        text = _side_by_side(time_text or "", signal_text or "")
 
     # Decoding and re-encoding valid UTF-8 is the identity, so loads() gives the checksum of
     # the file's own bytes, the same one phoeniks.io.text.read() would report.
     tf = loads(text, name)
-    _SLOTS[slot] = Loaded(tf, raw, pasted=data is None)
+    _SLOTS[slot] = Loaded(tf, pasted=data is None)
     return preview(tf) | {"material": _material_of(_SLOTS[slot])}
 
 
-def trace(spec: dict) -> tuple[np.ndarray, np.ndarray]:
-    """Time in seconds and the signal, for a loaded file named by its checksum."""
-    return _loaded(spec).file.trace(spec["time"], spec["signal"], spec["time_unit"])
+def trace(spec: dict) -> Trace:
+    """Time in seconds and the signal, for a loaded file named by its checksum. The trace carries
+    its file, so a saved result keeps it in raw/: a file under its own name, pasted text as
+    <role>.txt, having none."""
+    slot, loaded = _slot(spec)
+    read = loaded.file.trace(spec["time"], spec["signal"], spec["time_unit"])
+    if not loaded.pasted:
+        return read
+    return Trace(read[0], read[1], dataclasses.replace(read.origin, file=f"{slot}.txt"))
 
 
 def name_of(spec: dict) -> str:
     loaded = _find(spec)
     return loaded.file.name if loaded is not None else "an unloaded trace"
-
-
-def raw_copy(role: str, spec: dict) -> tuple[str, bytes]:
-    """The file name to save a slot's input under, and its bytes exactly as they arrived.
-
-    A file keeps its own name. Pasted text has none, so it is named by its role.
-    """
-    loaded = _loaded(spec)
-    name = f"{role}.txt" if loaded.pasted else loaded.file.name.rsplit("/", 1)[-1]
-    return name, loaded.raw
-
-
-def header_lines(role: str, spec: dict) -> dict[str, str]:
-    """What a result file says about one input: which file, which columns, which unit."""
-    loaded = _loaded(spec)
-    return input_keys(role, loaded.file, spec["time"], spec["signal"], spec["time_unit"],
-                      file=f"{role}.txt (pasted)" if loaded.pasted else None)
 
 
 def material_name(spec: dict) -> str:
@@ -134,10 +116,14 @@ def _find(spec: dict) -> Loaded | None:
 
 
 def _loaded(spec: dict) -> Loaded:
-    loaded = _find(spec)
-    if loaded is None:
+    return _slot(spec)[1]
+
+
+def _slot(spec: dict) -> tuple[str, Loaded]:
+    found = next(((slot, x) for slot, x in _SLOTS.items() if x.file.sha256 == spec["sha256"]), None)
+    if found is None:
         raise LookupError("this trace is no longer loaded, load the file again")
-    return loaded
+    return found
 
 
 def preview(tf: TraceFile) -> dict:

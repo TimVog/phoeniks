@@ -155,9 +155,14 @@ class _Session:
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
             for inner, content in {**self.existing, **self.added}.items():
                 archive.writestr(f"{self.folder}/{inner}", content)
+        # Written beside the zip and moved over it complete, so a save that fails halfway leaves
+        # the last good zip, and no partial file
         partial = self.path.with_name(self.path.name + ".partial")
-        partial.write_bytes(buffer.getvalue())
-        partial.replace(self.path)
+        try:
+            partial.write_bytes(buffer.getvalue())
+            partial.replace(self.path)
+        finally:
+            partial.unlink(missing_ok=True)
 
 
 def save_result(result, path: str | Path, *, material: str | None = None,
@@ -195,6 +200,10 @@ def save_result(result, path: str | Path, *, material: str | None = None,
                     result.files.get(f"{solve.material}.csv"), solve.notes) for solve in result.solves]
     else:
         raise ValueError(f"save_result takes what extract() returned, got {type(result).__name__}")
+    for name, *_ in entries:
+        why = check_name(f"{name}.csv")
+        if why is not None:
+            raise ValueError(f"the material's name cannot name its result file: {why}")
     session = _Session(path, overwrite)
     run = f"runs/{session.run}"
     saved = Saved(path, session.run)

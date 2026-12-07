@@ -525,8 +525,7 @@ def test_an_optimizer_that_returns_nan_breaks_neither_the_live_plot_nor_the_resu
 
     request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
     messages = []
-    result = work.extract({"traces": main._traces(request), "params": request.model_dump(),
-                           "header": main._header(request)},
+    result = work.extract({"traces": main._traces(request), "params": request.model_dump()},
                           lambda *message, **extra: messages.append((message, extra)))
     streamed = [extra.get("extend") for _, extra in messages if extra.get("extend")]
     json.dumps(streamed, allow_nan=False)
@@ -540,6 +539,29 @@ def test_an_optimizer_that_returns_nan_breaks_neither_the_live_plot_nor_the_resu
     assert "nan" in result["csv"].lower()
     converged = next(r for r in result["readings"] if r["id"] == "optimize.converged")
     assert converged["state"] == "warn" and "left as gaps" in converged["value"]
+
+
+def test_what_phoeniks_warns_of_reaches_the_log(monkeypatch, tmp_path):
+    """A warning the library keeps for the result goes into the job's log, which the screen
+    shows and the save step writes as log.txt."""
+    import phoeniks.extraction.optimization as optimization
+    from phoeniks._warn import warn
+    real = optimization._gauss_newton
+    warned = []
+
+    def warning_once(*args, **kwargs):
+        if not warned:
+            warned.append(True)
+            warn(optimization.logger, "a warning for the test")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(optimization, "_gauss_newton", warning_once)
+    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
+    notes = []
+    result = work.extract({"traces": main._traces(request), "params": request.model_dump()},
+                          lambda done, total, note, **extra: notes.append(note))
+    kept = result["kept"]["data"].warnings
+    assert len(kept) == 1 and kept[0].endswith("a warning for the test")
+    assert f"phoeniks warns: {kept[0]}" in notes
 
 
 def test_a_result_the_gui_wrote_is_derived_again_from_its_header(tmp_path):
@@ -556,33 +578,42 @@ def test_a_result_the_gui_wrote_is_derived_again_from_its_header(tmp_path):
                                               for role in ("reference", "sample")})
 
 
-def test_the_gui_and_the_library_write_the_same_file(tmp_path):
-    """One measurement with the same settings, through the GUI and through phoeniks.extract() and
-    save_result(), as a script would: the same numbers and the same header, apart from who wrote
-    it, when, and where the inputs are kept."""
-    import zipfile
-
+def test_the_gui_and_the_library_save_the_same_session(tmp_path):
+    """One measurement with the same settings, saved by the GUI and by a script with
+    phoeniks.extract() and save_result(): the same raw/ bytes under the same names, the same
+    result file apart from who wrote it and when, and every warning phoeniks gave in both logs."""
     from phoeniks import extract, save_result
     from phoeniks.config import ExtractionConfig, OptimizeConfig
     from phoeniks.io.text import read
-    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
-    job = wait_for_job(main.submit_job(request)["id"])
-    gui = main.result_file(main.ResultFileRequest(job=job["id"]))["csv"]
+    job = finished_job()
+    (tmp_path / "gui").mkdir()
+    # The log the screen shows, which the page sends with the save
+    screen_log = "\n".join(main.job_status(job)["log"])
+    main.save(main.SaveRequest(job=job, folder=str(tmp_path / "gui"), name="COC", log=screen_log))
+    gui = zipped(tmp_path / "gui" / "COC.zip")
 
     example = WEBAPP / "sample_data" / "coc"
-    files = {role: read(example / f"{role}.csv") for role in ("reference", "sample")}
+    # Under the names the GUI loads the example with, as a person's own files keep theirs
+    files = {}
+    for role in ("reference", "sample"):
+        named = tmp_path / f"coc_{role}.csv"
+        named.write_bytes((example / f"{role}.csv").read_bytes())
+        files[role] = read(named)
     result = extract(files["reference"].trace(), files["sample"].trace(), thickness=SAMPLE_MM * 1e-3,
                      material="COC", config=ExtractionConfig(optimize=OptimizeConfig(n_bounds=(1.4, 1.7))))
-    save_result(result, tmp_path / "COC.zip")
-    with zipfile.ZipFile(tmp_path / "COC.zip") as archive:
-        library = archive.read("COC/runs/run-001/COC.csv").decode("utf-8")
+    save_result(result, tmp_path / "script" / "COC.zip")
+    library = zipped(tmp_path / "script" / "COC.zip")
 
-    differ = ("created", "interface", "reference_file", "sample_file")
-    def lines(text):
-        return [line for line in text.splitlines()
-                if not any(line.startswith(f"# {key} = ") for key in differ)]
-    assert lines(gui) == lines(library)
-    assert "# interface = GUI\n" in gui and "# interface = Python\n" in library
+    def raw(held):
+        return {n: b for n, b in held.items() if "/raw/" in n}
+    assert raw(gui) == raw(library) and len(raw(gui)) == 2
+    gui_file, library_file = (held["COC/runs/run-001/COC.csv"].decode() for held in (gui, library))
+    assert without(gui_file, "created", "interface") == without(library_file, "created", "interface")
+    assert "# interface = GUI\n" in gui_file and "# interface = Python\n" in library_file
+    gui_log = gui["COC/runs/run-001/log.txt"].decode()
+    for warning in result.warnings:
+        assert warning in gui_log
+    assert "phoeniks warns" in gui_log or not result.warnings
 
 
 def test_the_save_step_writes_the_chosen_columns_on_the_chosen_grid():
@@ -786,8 +817,7 @@ def test_a_spare_worker_takes_the_next_job_and_is_replaced():
     import work
 
     request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
-    payload = {"traces": main._traces(request), "params": request.model_dump(),
-               "header": main._header(request)}
+    payload = {"traces": main._traces(request), "params": request.model_dump()}
     runner = jobs.JobRunner(warm=("work",))
     try:
         runner.warm_up()
@@ -1787,9 +1817,20 @@ def test_the_material_comes_from_the_request_or_else_the_sample_input():
     measurement()  # the example back in the slots, for the tests after this one
 
 
-def save_request(folder, name, specs, csv) -> main.SaveRequest:
-    return main.SaveRequest(folder=str(folder), name=name, reference=specs["reference"],
-                            sample=specs["sample"], result=csv, log="12:00:00  a log line\n")
+LOG = "12:00:00  a log line\n"
+
+
+def finished_job(**fields) -> str:
+    """An extraction of whatever the slots hold, run as the screen runs it, its result kept."""
+    request = main.ExtractRequest(**fields.pop("specs", None) or measurement(),
+                                  thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7, **fields)
+    job = wait_for_job(main.submit_job(request)["id"])
+    assert job["status"] == "done", job
+    return job["id"]
+
+
+def save_request(folder, name, job, **fields) -> main.SaveRequest:
+    return main.SaveRequest(job=job, folder=str(folder), name=name, log=LOG, **fields)
 
 
 def zipped(archive) -> dict[str, bytes]:
@@ -1798,10 +1839,16 @@ def zipped(archive) -> dict[str, bytes]:
         return {n: z.read(n) for n in z.namelist()}
 
 
-def test_the_first_save_writes_the_zip_and_later_ones_add_runs(coc_result, tmp_path):
-    """One zip per session, one folder inside it, raw/ byte for byte, and a run per save."""
-    specs, csv, _ = coc_result
-    first = main.save(save_request(tmp_path, "COC 80", specs, csv))
+def without(text: str, *keys: str) -> list[str]:
+    return [line for line in text.splitlines()
+            if not any(line.startswith(f"# {key} = ") for key in keys)]
+
+
+def test_the_first_save_writes_the_zip_and_later_ones_add_runs(tmp_path):
+    """One zip per session, one folder inside it, raw/ byte for byte, and a run per save, the
+    result as the save step's file shows it and the screen's log."""
+    job = finished_job()
+    first = main.save(save_request(tmp_path, "COC 80", job))
     assert first == {"session": "COC 80", "file": "COC 80.zip", "run": "run-001", "new": True,
                      "result": "COC.csv"}
     held = zipped(tmp_path / "COC 80.zip")
@@ -1811,16 +1858,20 @@ def test_the_first_save_writes_the_zip_and_later_ones_add_runs(coc_result, tmp_p
         assert held[f"COC 80/raw/coc_{role}.csv"] == original.read_bytes()
     # The result is named after its material, and names each input where raw/ keeps it
     saved = held["COC 80/runs/run-001/COC.csv"].decode()
-    assert saved == csv.replace("# reference_file = coc_reference.csv",
-                                "# reference_file = raw/coc_reference.csv").replace(
-        "# sample_file = coc_sample.csv", "# sample_file = raw/coc_sample.csv")
-    assert b"a log line" in held["COC 80/runs/run-001/log.txt"]
+    assert "# reference_file = raw/coc_reference.csv\n" in saved
+    assert "# sample_file = raw/coc_sample.csv\n" in saved
+    shown = main.result_file(main.ResultFileRequest(job=job))["csv"]
+    assert without(saved, "created") == without(shown, "created")
+    assert held["COC 80/runs/run-001/log.txt"] == LOG.encode() + b"\n"
 
-    second = main.save(save_request(tmp_path, "COC 80", specs, csv))
+    second = main.save(save_request(tmp_path, "COC 80", job, columns=["k", "alpha"]))
     assert second["run"] == "run-002" and second["new"] is False
     held = zipped(tmp_path / "COC 80.zip")
     assert "COC 80/runs/run-001/COC.csv" in held, "an added run must keep the ones before"
-    assert "COC 80/runs/run-002/log.txt" in held
+    assert "# columns = frequency (THz), n, alpha (1/cm), k\n" in held[
+        "COC 80/runs/run-002/COC.csv"].decode()
+    assert sorted(n for n in held if "/raw/" in n) == ["COC 80/raw/coc_reference.csv",
+                                                       "COC 80/raw/coc_sample.csv"]
     assert [p.name for p in tmp_path.iterdir()] == ["COC 80.zip"], "no scratch file left behind"
 
 
@@ -1840,83 +1891,91 @@ def test_the_examples_are_listed_by_their_material():
 
 
 def test_inputs_of_the_same_name_are_named_by_their_place_in_the_session(tmp_path):
-    """Two files called trace.csv from two folders land in raw/ under their role, and every
-    run's header names them there, the first save's and a later one's alike."""
-    import session
-    inputs = [("reference", "trace.csv", b"0,1\n"), ("sample", "trace.csv", b"0,2\n")]
-    result = ("# format = 1\n# material = PE-300\n# reference_file = day1/trace.csv\n"
-              "# sample_file = day2/trace.csv\n")
-    first = session.save_run(str(tmp_path), "pe", inputs, result, "")
-    again = session.save_run(str(tmp_path), "pe", inputs, result, "")
+    """Two files called trace.csv from two folders: raw/ keeps the first under its name, the
+    second with its role in front, and every run's header names them there."""
+    import base64
+    example = WEBAPP / "sample_data" / "coc"
+    specs = {}
+    for role in ("reference", "sample"):
+        loaded = traces.parse(role, "trace.csv", data=base64.b64encode(
+            (example / f"{role}.csv").read_bytes()).decode())
+        specs[role] = {k: loaded[k] for k in ("sha256", "time", "signal", "time_unit")}
+    job = finished_job(specs=specs, material="COC")
+    runs = [main.save(save_request(tmp_path, "pe", job))["run"] for _ in range(2)]
     held = zipped(tmp_path / "pe.zip")
-    assert held["pe/raw/reference_trace.csv"] == b"0,1\n"
-    for run in (first, again):
-        assert run["result"] == "PE-300.csv"
-        saved = held[f"pe/runs/{run['run']}/PE-300.csv"].decode()
-        assert "# reference_file = raw/reference_trace.csv\n" in saved
+    assert held["pe/raw/trace.csv"] == (example / "reference.csv").read_bytes()
+    assert held["pe/raw/sample_trace.csv"] == (example / "sample.csv").read_bytes()
+    for run in runs:
+        saved = held[f"pe/runs/{run}/COC.csv"].decode()
+        assert "# reference_file = raw/trace.csv\n" in saved
         assert "# sample_file = raw/sample_trace.csv\n" in saved
+    measurement()  # the example back in the slots, for the tests after this one
 
 
-def test_choosing_the_zip_itself_adds_a_run_to_it(coc_result, tmp_path):
+def test_choosing_the_zip_itself_adds_a_run_to_it(tmp_path):
     """Choosing the session's own zip continues it. Under another name it is refused, with
-    the way out, and a zip of other traces refuses just as it does by name."""
-    specs, csv, _ = coc_result
-    main.save(save_request(tmp_path, "coc_sample", specs, csv))
+    the way out."""
+    job = finished_job()
+    main.save(save_request(tmp_path, "coc_sample", job))
     archive = tmp_path / "coc_sample.zip"
-    again = main.save(save_request(archive, "coc_sample", specs, csv))
+    again = main.save(save_request(archive, "coc_sample", job))
     assert again["run"] == "run-002" and again["new"] is False
     with pytest.raises(main.HTTPException, match="Choose the folder it is in"):
-        main.save(save_request(archive, "other", specs, csv))
+        main.save(save_request(archive, "other", job))
 
 
-def test_a_session_of_other_traces_refuses_the_save(coc_result, tmp_path):
+def test_a_session_of_other_traces_refuses_the_save(tmp_path):
+    """The GUI keeps one measurement per session, and leaves any other zip alone."""
     from zipfile import ZipFile
-    specs, csv, _ = coc_result
+    job = finished_job()
     with ZipFile(tmp_path / "taken.zip", "w") as z:
         z.writestr("taken/raw/other.csv", "0,1\n")
         z.writestr("taken/runs/run-001/log.txt", "")
     before = (tmp_path / "taken.zip").read_bytes()
     with pytest.raises(main.HTTPException, match="holds other traces"):
-        main.save(save_request(tmp_path, "taken", specs, csv))
+        main.save(save_request(tmp_path, "taken", job))
     assert (tmp_path / "taken.zip").read_bytes() == before, "a refused save must touch nothing"
     (tmp_path / "plain.zip").write_bytes(b"not a zip")
     with pytest.raises(main.HTTPException, match="is not a phoeniks session"):
-        main.save(save_request(tmp_path, "plain", specs, csv))
+        main.save(save_request(tmp_path, "plain", job))
 
 
-def test_a_save_that_fails_halfway_leaves_the_last_good_zip(coc_result, tmp_path, monkeypatch):
-    import session
-    specs, csv, _ = coc_result
-    main.save(save_request(tmp_path, "coc", specs, csv))
+def test_a_save_that_fails_halfway_leaves_the_last_good_zip(tmp_path, monkeypatch):
+    import pathlib
+    job = finished_job()
+    main.save(save_request(tmp_path, "coc", job))
     before = (tmp_path / "coc.zip").read_bytes()
 
     def broken(*args, **kwargs):
         raise OSError("disk full")
-    monkeypatch.setattr(session.os, "replace", broken)
-    with pytest.raises(main.HTTPException):
-        main.save(save_request(tmp_path, "coc", specs, csv))
+    monkeypatch.setattr(pathlib.Path, "replace", broken)
+    with pytest.raises(main.HTTPException, match="disk full"):
+        main.save(save_request(tmp_path, "coc", job))
     assert (tmp_path / "coc.zip").read_bytes() == before
     assert [p.name for p in tmp_path.iterdir()] == ["coc.zip"]
 
 
-def test_a_result_from_other_traces_is_not_saved_beside_these(coc_result, tmp_path):
-    specs, csv, _ = coc_result
-    stale = csv.replace(specs["sample"]["sha256"], "0" * 64)
-    with pytest.raises(Exception) as raised:
-        main.save(save_request(tmp_path, "coc", specs, stale))
-    assert raised.value.status_code == 409
-    assert not (tmp_path / "coc.zip").exists()
+def test_names_that_cannot_be_files_are_refused_and_a_paste_is_kept_by_its_role(tmp_path):
+    """The session's name and the material's are refused, never changed behind the person's
+    back. Pasted text has no file name, so raw/ keeps it as <role>.txt."""
+    job = finished_job()
+    with pytest.raises(main.HTTPException, match="type a name"):
+        main.save(save_request(tmp_path, "  ", job))
+    with pytest.raises(main.HTTPException, match="cannot be a file name"):
+        main.save(save_request(tmp_path, "../etc", job))
+    with pytest.raises(main.HTTPException, match="cannot name its result file"):
+        main.save(save_request(tmp_path, "coc", job, material="COC 1/2"))
+    assert list(tmp_path.iterdir()) == []
 
-
-def test_an_empty_name_saves_as_sample_and_a_paste_by_its_role(tmp_path):
-    import session
-    assert session.clean_name("  ") == "sample"
-    assert session.clean_name("../../etc") == "etc"
-    out = session.save_run(str(tmp_path), "", [("reference", "data.csv", b"0,1\n"),
-                                              ("sample", "data.csv", b"0,2\n")], "x\n", "")
-    assert out["session"] == "sample"
-    assert sorted(n for n in zipped(tmp_path / "sample.zip") if "/raw/" in n) == \
-        ["sample/raw/reference_data.csv", "sample/raw/sample_data.csv"]
+    text = (WEBAPP / "sample_data" / "coc" / "reference.csv").read_text(encoding="utf-8")
+    specs = measurement()
+    pasted = traces.parse("reference", "pasted reference", text=text)
+    specs["reference"] = {k: pasted[k] for k in ("sha256", "time", "signal", "time_unit")}
+    main.save(save_request(tmp_path, "pasted", finished_job(specs=specs)))
+    held = zipped(tmp_path / "pasted.zip")
+    assert held["pasted/raw/reference.txt"] == text.encode("utf-8")
+    assert "# reference_file = raw/reference.txt\n" in held["pasted/runs/run-001/COC.csv"].decode()
+    measurement()  # the example back in the slots, for the tests after this one
 
 
 def test_back_never_sits_where_a_forward_action_appears():

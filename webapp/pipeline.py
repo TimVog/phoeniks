@@ -34,6 +34,7 @@ from phoeniks.config import (
     WindowConfig,
 )
 from phoeniks.extraction.optimization import OptimizationConfig
+from phoeniks.io.text import Trace
 from phoeniks.thickness import refine as thickness_refine
 from phoeniks.thickness.extraction import extract_thickness
 from phoeniks.thickness.refine import median_thickness, refine_single
@@ -42,19 +43,15 @@ from phoeniks.utils.analytical import get_initial_refractive_index
 from phoeniks.utils.signal import find_time_delay, measure_pulse_width
 
 
-def preprocess_stage(t_ref: np.ndarray,
-                     ref: np.ndarray,
-                     t_sam: np.ndarray,
-                     sam: np.ndarray,
-                     max_frequency: float = 30e12) -> THzData:
+def preprocess_stage(reference: Trace, sample: Trace, max_frequency: float = 30e12) -> THzData:
     """Both traces on one equidistant grid, the first thing done to what was loaded.
 
     Each trace keeps its own time axis, one file per measurement as an oscilloscope saves
     them, and interpolate() puts both on one grid. Data sampled finer than max_frequency
     needs is low-pass filtered and resampled. cut_time() without bounds keeps the traces
-    whole.
+    whole. A trace read from a file carries it, so the result can be saved with its inputs.
     """
-    data = phoeniks.load((t_ref, ref), (t_sam, sam))
+    data = phoeniks.load(reference, sample)
     data = phoeniks.cut_time(data)
     return phoeniks.interpolate(data, max_frequency=max_frequency)
 
@@ -71,14 +68,10 @@ def echo_stage(data: THzData, cfg: ExtractionConfig) -> THzData:
     return data
 
 
-def signal_stage(t_ref: np.ndarray,
-                 ref: np.ndarray,
-                 t_sam: np.ndarray,
-                 sam: np.ndarray,
-                 cfg: ExtractionConfig,
+def signal_stage(reference: Trace, sample: Trace, cfg: ExtractionConfig,
                  max_frequency: float = 30e12) -> THzData:
-    """Everything up to and including the echo analysis, for a caller holding raw traces."""
-    return echo_stage(preprocess_stage(t_ref, ref, t_sam, sam, max_frequency), cfg)
+    """Everything up to and including the echo analysis, for a caller holding the two traces."""
+    return echo_stage(preprocess_stage(reference, sample, max_frequency), cfg)
 
 
 def main_pulse(data: THzData, cfg: ExtractionConfig) -> dict:

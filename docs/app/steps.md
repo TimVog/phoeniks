@@ -451,7 +451,7 @@ the run, the checks are the [usable band](checks.md#band-extent),
 | Field | Meaning |
 |-------|---------|
 | folder | Where the zip goes. "change" opens a folder dialog, or type a path. |
-| session name | The zip's name. Filled in with the sample file's name, "sample" when there is none. |
+| session name | The zip's name. Filled in with the sample file's name. A pasted sample has none: type one, save waits until there is a name. |
 | columns | Frequency and \(n\) always, the absorption coefficient \(\alpha\) by default, the extinction coefficient \(k\) on request. |
 | frequency grid | Adapted (default) or full, see [frequency grid](#save-grid). |
 

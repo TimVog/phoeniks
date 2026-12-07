@@ -171,24 +171,16 @@ class ResultFileRequest(BaseModel):
     material: str | None = None
 
 
-class SaveRequest(BaseModel):
-    """One run to save: where, under which name, the two traces, the result and the log."""
+class SaveRequest(ResultFileRequest):
+    """One run to save: the finished job's result with the columns and grid chosen, the folder
+    or the session's zip, the session's name and the log."""
     folder: str
     name: str
-    reference: TraceSpec
-    sample: TraceSpec
-    result: str
     log: str
 
 
 def _key(spec: TraceSpec) -> tuple:
     return (spec.sha256, spec.time, spec.signal, spec.time_unit)
-
-
-def _header(request: SignalRequest) -> dict[str, str]:
-    """What the result file says about the two inputs."""
-    return (traces.header_lines("reference", request.reference.model_dump())
-            | traces.header_lines("sample", request.sample.model_dump()))
 
 
 def _extract_params(request: ExtractRequest) -> dict:
@@ -200,10 +192,8 @@ def _extract_params(request: ExtractRequest) -> dict:
 
 
 def _traces(request: SignalRequest) -> tuple:
-    """(reference time, reference, sample time, sample) for the request's two traces."""
-    t_ref, ref = traces.trace(request.reference.model_dump())
-    t_sam, sam = traces.trace(request.sample.model_dump())
-    return t_ref, ref, t_sam, sam
+    """(reference, sample), the request's two traces, each carrying its file."""
+    return traces.trace(request.reference.model_dump()), traces.trace(request.sample.model_dump())
 
 
 def _preprocess_stage(request: SignalRequest):
@@ -223,9 +213,9 @@ def _cached_preprocess_stage(reference: tuple, sample: tuple, max_frequency_thz:
     """Preprocessing, memoised on the traces. The traces are keyed by content, so loading
     the same file again hits the same entry."""
     names = ("sha256", "time", "signal", "time_unit")
-    t_ref, ref = traces.trace(dict(zip(names, reference, strict=True)))
-    t_sam, sam = traces.trace(dict(zip(names, sample, strict=True)))
-    return preprocess_stage(t_ref, ref, t_sam, sam, max_frequency_thz * 1e12)
+    return preprocess_stage(traces.trace(dict(zip(names, reference, strict=True))),
+                            traces.trace(dict(zip(names, sample, strict=True))),
+                            max_frequency_thz * 1e12)
 
 
 @lru_cache(maxsize=8)
@@ -405,7 +395,8 @@ def _examples() -> list[str]:
 def loaded(request: SignalRequest) -> dict:
     """The Load step's plot: both traces as they were read, before any processing."""
     with _reported():
-        return {"plot": serialize.loaded_payload(*_traces(request))}
+        (t_ref, ref), (t_sam, sam) = _traces(request)
+        return {"plot": serialize.loaded_payload(t_ref, ref, t_sam, sam)}
 
 
 @route("POST", "/api/bounds")
@@ -431,8 +422,8 @@ def raw_spectra(request: SignalRequest) -> dict:
 @lru_cache(maxsize=8)
 def _cached_raw_spectra(reference: tuple, sample: tuple) -> dict:
     names = ("sha256", "time", "signal", "time_unit")
-    t_ref, ref = traces.trace(dict(zip(names, reference, strict=True)))
-    t_sam, sam = traces.trace(dict(zip(names, sample, strict=True)))
+    (t_ref, ref), (t_sam, sam) = (traces.trace(dict(zip(names, key, strict=True)))
+                                  for key in (reference, sample))
     return serialize.raw_spectra_payload(t_ref, ref, t_sam, sam)
 
 
@@ -472,9 +463,9 @@ def thickness(request: SignalRequest) -> dict:
 def submit_thickness_job(request: SignalRequest) -> dict:
     """The thickness step's local algorithms in a worker: seconds each, so not in a request."""
     with _reported():
-        arrays = _traces(request)
+        pair = _traces(request)
     job = RUNNER.submit("thickness refinement", work.thickness,
-                        {"traces": arrays, "params": request.model_dump()},
+                        {"traces": pair, "params": request.model_dump()},
                         preamble=[f"{', '.join(request.thickness_algorithms)}"])
     return {"id": job.id}
 
@@ -488,8 +479,7 @@ def extract(request: ExtractRequest) -> dict:
     """
     with _reported():
         return results.extraction_result(None, _extract_params(request),
-                                         data=copy.deepcopy(_signal_stage(request)),
-                                         header=_header(request))
+                                         data=copy.deepcopy(_signal_stage(request)))
 
 
 @route("POST", "/api/jobs")
@@ -499,12 +489,12 @@ def submit_job(request: ExtractRequest) -> dict:
         raise HTTPException(status_code=422, detail="no thickness in force: type the measured "
                                                     "one, or take it from the data")
     with _reported():
-        arrays, header, params = _traces(request), _header(request), _extract_params(request)
-    # The arrays travel with the job rather than a path: the worker reads no file, and
-    # about 100 kB pickles without effort.
+        pair, params = _traces(request), _extract_params(request)
+    # The traces travel with the job, each with its file's bytes, rather than a path: the worker
+    # reads no file, and a few 100 kB pickle without effort.
     job = RUNNER.submit(
         "extraction", work.extract,
-        {"traces": arrays, "params": params, "header": header},
+        {"traces": pair, "params": params},
         preamble=[f"{traces.name_of(request.reference.model_dump())} and "
                   f"{traces.name_of(request.sample.model_dump())} at "
                   f"{readings.length(request.thickness_mm * 1e-3)}, "
@@ -513,40 +503,35 @@ def submit_job(request: ExtractRequest) -> dict:
     return {"id": job.id}
 
 
-@route("POST", "/api/result_file")
-def result_file(request: ResultFileRequest) -> dict:
-    """The save step's file: the last extraction written with the columns and grid chosen."""
+def _kept(request: ResultFileRequest) -> tuple:
+    """The finished job's result and the settings it ran with, the material renamed when the
+    name was changed after the run: the name only heads the file, so it needs no new run."""
     job = RUNNER.get(request.job)
     if job is None or job.kept is None:
         raise HTTPException(status_code=409, detail="this result is no longer held. Run the "
                                                     "extraction again, then save")
-    kept = job.kept
-    # The name only heads the file, so a new one needs no new run
-    params = kept["params"] | ({"material": request.material.strip()}
-                               if request.material and request.material.strip() else {})
+    renamed = (request.material or "").strip()
+    return job.kept["data"], job.kept["params"] | ({"material": renamed} if renamed else {})
+
+
+@route("POST", "/api/result_file")
+def result_file(request: ResultFileRequest) -> dict:
+    """The file the save step writes for the last extraction, with the columns and grid chosen."""
+    data, params = _kept(request)
     with _reported():
-        return {"csv": results.result_file(kept["data"], params, kept["header"],
-                                           columns=tuple(request.columns),
+        return {"csv": results.result_file(data, params, columns=tuple(request.columns),
                                            full_grid=request.full_grid)}
 
 
 @route("POST", "/api/save")
 def save(request: SaveRequest) -> dict:
-    """The save step: the inputs into the session's raw/, the result and log into a new run.
-
-    The result must name both loaded traces by checksum, so a result computed from other
-    traces than the ones in the slots cannot be saved beside them.
-    """
-    specs = {"reference": request.reference.model_dump(), "sample": request.sample.model_dump()}
-    for role, spec in specs.items():
-        if f"# {role}_sha256 = {spec['sha256']}\n" not in request.result:
-            raise HTTPException(status_code=409, detail=f"the result was not computed from the "
-                                                        f"{role} that is loaded now. Run the "
-                                                        "extraction again, then save")
+    """The save step: the result of the finished job into a new run of the session, the files it
+    was computed from into the session's raw/, with the screen's log."""
+    data, params = _kept(request)
     with _reported():
-        inputs = [(role, *traces.raw_copy(role, spec)) for role, spec in specs.items()]
-        return session.save_run(request.folder, request.name, inputs, request.result,
-                                request.log)
+        return session.save(request.folder, request.name, data, params["material"],
+                            columns=tuple(request.columns), full_grid=request.full_grid,
+                            extra=results.file_extras(params), log=request.log)
 
 
 @route("GET", "/api/jobs/{job_id}")
