@@ -692,8 +692,9 @@ h1 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px;
    this and the two were reading as one block, with the heading almost touching the last row. */
 #roles-box { margin-top: 1.4rem; }
 /* The step's own instruction, which the muted lede weight had made skippable: it is one
-   sentence and it has to be read once, so it is set in the body color at the body size. */
-.lede.say { color: var(--ink); font-size: 0.95rem; max-width: 48rem; margin-bottom: 0.7rem; }
+   sentence and it has to be read once, so it is set in the body color at the body size. It
+   spans the main pane, as what stands below it does. */
+.lede.say { color: var(--ink); font-size: 0.95rem; margin-bottom: 0.7rem; }
 .column-lead {
   display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap;
   font-size: 0.9rem; margin: 0 0 0.7rem;
