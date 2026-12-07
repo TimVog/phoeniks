@@ -469,44 +469,47 @@ def window_readings(data: THzData,
         state = "bad"
     elif worst > MAIN_PULSE_CLIP_WARN:
         state = "warn"
+    # Judged in FWHM, said in ps: the window's own fields are in ps
+    cut_ps = worst * debug.pulse_width * 1e12
+    edge = "leading" if into_left >= into_right else "trailing"
     out.append(Reading(
         id="window.main_pulse",
-        label="Main pulse inside the window",
-        value=("fully covered" if worst <= 0 else
-               f"{worst:.2f} × FWHM into the {'leading' if into_left >= into_right else 'trailing'} edge"),
-        short="covered" if worst <= 0 else f"{worst:.2f} × FWHM into it",
+        label="Main pulse coverage",
+        value="fully covered" if worst <= 0 else f"the {edge} edge cuts {cut_ps:.2f} ps into it",
+        short="covered" if worst <= 0 else f"cut by {cut_ps:.2f} ps",
         state=state,
         better="both edges outside the main pulse",
         field="window_start_ps" if into_left >= into_right else "window_end_ps",
     ))
 
     # Counted as the model counts them, up to the middle of the trailing roll-off. An echo the
-    # window leaves out entirely is left out of the model too, which may well be the intent. An
-    # echo in the roll-off is only partly in the data, which is the warning.
+    # window leaves out entirely is left out of the model too, which may well be the intent, so
+    # it carries no verdict: gray. An echo in the roll-off is only partly in the data, which is
+    # the warning.
     echo_times = data.echoes.echo_times
     if len(echo_times):
         limit = AppliedWindow(window_start, window_end, t_rolloff).echo_limit
         inside = int(np.count_nonzero((echo_times >= window_start) & (echo_times <= limit)))
         damped = int(np.count_nonzero((echo_times > window_end)
                                       & (echo_times <= window_end + t_rolloff)))
-        value = f"{inside} of {len(echo_times)} detected"
+        value = f"{inside} of {len(echo_times)} echoes in the window."
         if inside < len(echo_times):
-            value += f", {len(echo_times) - inside} left out"
+            value += " The model includes only these."
         if damped:
-            value += f", {damped} in the roll-off"
+            value += f" {damped} in the roll-off, partly damped by the window."
         out.append(Reading(
             id="window.echoes",
-            label="Echoes inside the window",
+            label="Echoes in the window",
             value=value,
             short=f"{inside} of {len(echo_times)}",
-            state="warn" if damped else "ok",
-            better="every detected echo inside the window",
+            state="warn" if damped else "unknown" if inside < len(echo_times) else "ok",
+            better="every detected echo in the window",
             field="window_end_ps",
         ))
     else:
         out.append(Reading(
             id="window.echoes",
-            label="Echoes inside the window",
+            label="Echoes in the window",
             value="no resolved echo to place",
             state="unknown",
             better="",

@@ -144,19 +144,20 @@ the echo timing gives the group index. The [thickness step](#thickness-spread) c
 
 ## Window and band { #checks-window }
 
-### Main pulse inside the window { #window-main-pulse }
+### Main pulse coverage { #window-main-pulse }
 
 The main pulse is taken to extend over the main pulse range set in the
 [main pulse step](steps.md#pulse), by default 2 × FWHM either side of its peak. This
-check measures how far a window edge cuts into that range, in multiples of the FWHM: above 0.25 is a warning, above 1
-is bad. A clipped main pulse changes what is extracted rather than adding noise to it. Move the
+check states how far a window edge cuts into that range, in ps. Above 0.25 × FWHM is a warning,
+above 1 × FWHM is bad. A clipped main pulse changes what is extracted rather than adding noise to it. Move the
 edge named in the reading, \(t_0\) or \(t_1\), outwards.
 
-### Echoes inside the window { #window-echoes }
+### Echoes in the window { #window-echoes }
 
 How many of the detected echoes the model includes: those up to the middle of the roll-off,
 \(t_1 + t_r/2\), see the [window step](steps.md#window). Echoes the window leaves out entirely
-are named as left out, without a warning, since the model leaves them out as well. An echo
+are left out of the model as well. Whether that was intended only the person knows, so the
+check then carries a gray dot, no verdict. An echo
 inside the roll-off, between \(t_1\) and \(t_1 + t_r\), is a warning: it is only partly in the
 data and leaves a ripple in \(n\) and \(\alpha\). Move \(t_1\) past the whole of the last echo
 you want, or so far before an echo that the whole roll-off ends before it. With no resolved

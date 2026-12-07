@@ -285,8 +285,8 @@ the detection starts below it.
 At the lowest frequencies the wavelength is comparable to the beam and the sample, and the
 transfer function there is rarely trustworthy.
 
-The checks for this step are [main pulse inside the window](checks.md#window-main-pulse),
-[echoes inside the window](checks.md#window-echoes) and
+The checks for this step are [main pulse coverage](checks.md#window-main-pulse),
+[echoes in the window](checks.md#window-echoes) and
 [range for the roll-off](checks.md#window-rolloff).
 
 ## 7. Thickness { #thickness }
