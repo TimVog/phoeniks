@@ -163,8 +163,9 @@ function axis(colors, extra) {
 let tracesRevision = 0;
 let runRevision = 0;
 
-// Legends at the page's text size: they name what is drawn and are read like the text around
-const LEGEND_SIZE = 14;
+// Legends as large as the axis titles, which Plotly draws at 1.2 x its base font (16 px at 13):
+// a legend names what is drawn and reads like the text around the plot
+const LEGEND_SIZE = 16;
 
 function base(colors, revision) {
   return {
