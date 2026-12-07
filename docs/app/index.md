@@ -20,9 +20,9 @@ and its version, the top left pane lists the steps, and the top right pane, the 
 the current step. Below the steps, the checks pane grows with every step completed. The log at
 the bottom right can be made taller or shorter by dragging the line above it.
 
-To zoom into a plot, drag a box over it with the mouse. A line dragged along one axis zooms only
-that axis, the time axis for example. A double-click on the plot, or the house at its top right,
-shows all of it again.
+To zoom into a plot, drag a box over it with the mouse. To zoom only one axis, drag a line along
+that axis. A double-click on the plot shows all of it again. The house at the plot's top right
+does the same.
 
 ## The steps { #rail }
 
