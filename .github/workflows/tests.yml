@@ -1,0 +1,73 @@
+# The tests on every push and pull request: Windows, macOS (Apple silicon) and Linux on the oldest
+# and the newest Python phoeniks supports, the Python versions between on Linux, and one job on
+# the oldest versions of the packages phoeniks depends on, which pyproject.toml promises.
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: ${{ matrix.os }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+        python: ["3.12", "3.15"]
+        include:
+          - {os: ubuntu-24.04, python: "3.13"}
+          - {os: ubuntu-24.04, python: "3.14"}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the version comes from the date-shaped tags
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e ".[dev,docs]"
+      # The manual is built into the GUI, and the about window reads licenses from it
+      - run: mkdocs build --strict
+        env:
+          PYTHONUTF8: "1"
+      - run: python -m pytest
+
+  oldest-versions:
+    name: oldest versions of the dependencies
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+      # The manual with current tools in an environment of its own, the tests read it
+      - run: |
+          python -m venv ../docs-env
+          ../docs-env/bin/python -m pip install -e ".[docs]"
+          ../docs-env/bin/mkdocs build --strict
+      # phoeniks's own requirements at the lowest versions it allows, pytest at its newest
+      - run: |
+          uv venv ../oldest --python 3.12
+          uv pip install --python ../oldest --resolution lowest-direct -e .
+          uv pip install --python ../oldest pytest
+          uv pip list --python ../oldest
+      - run: ../oldest/bin/python -m pytest
+
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+      - run: python -m pip install ruff cffconvert
+      - run: ruff check src tests standalone overrides hatch_build.py docs/figures
+      - run: cffconvert --validate

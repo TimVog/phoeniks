@@ -1,0 +1,227 @@
+# A release, started by hand from the Actions tab. The version is the UTC date of the commit, as
+# year.month.day without leading zeros (pyproject.toml), and at most one release a day.
+#
+#   target testpypi: the dry run. Builds the wheel, the sdist and the programs, uploads the wheel
+#                    and the sdist to test.pypi.org. No tag, no GitHub release, no manual online.
+#   target pypi:     the release. Tags the commit, builds everything from the tag, uploads to PyPI,
+#                    makes the GitHub release with the programs and the notes, publishes the manual.
+#
+# The release notes are the "## Unreleased" section of CHANGELOG.md. After a release, the next
+# commit renames that heading to the version and opens a new empty section.
+#
+# Needs, once, in the repository settings: environments "pypi" and "testpypi", the trusted
+# publishers on pypi.org and test.pypi.org for this workflow and those environments, and Pages
+# set to deploy from GitHub Actions.
+#
+# Not here yet (release step A3.3): the Linux program, waiting for the decisions on how it finds
+# WebKitGTK and what it shows when started without a terminal.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "testpypi for the dry run, pypi for the release"
+        required: true
+        default: testpypi
+        type: choice
+        options: [testpypi, pypi]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.date.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: the version from the commit's date in UTC
+        id: date
+        run: |
+          test "$GITHUB_REF" = "refs/heads/main" || { echo "releases come from main"; exit 1; }
+          seconds=$(git show -s --format=%at HEAD)
+          version=$(date -u -d "@$seconds" +%Y.%-m.%-d)
+          if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
+            echo "$version is already released, one release a day"; exit 1
+          fi
+          git diff --quiet HEAD -- || { echo "the checkout is not clean"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "phoeniks $version"
+      - name: release notes present
+        run: |
+          python3 - <<'EOF'
+          import re, sys
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          section = re.search(r"^## Unreleased\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+          if not section or not section.group(1).strip():
+              sys.exit('CHANGELOG.md has no "## Unreleased" section with notes')
+          open("notes.md", "w", encoding="utf-8").write(section.group(1).strip() + "\n")
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
+
+  tag:
+    if: inputs.target == 'pypi'
+    needs: version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git tag "${{ needs.version.outputs.version }}"
+          git push origin "${{ needs.version.outputs.version }}"
+
+  dist:
+    needs: [version, tag]
+    if: always() && needs.version.result == 'success' && needs.tag.result != 'failure'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # The dry run has no tag, so the version is set the way the tag would set it
+      - if: inputs.target == 'testpypi'
+        run: echo "SETUPTOOLS_SCM_PRETEND_VERSION=${{ needs.version.outputs.version }}" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+      - run: python -m pip install -e ".[docs]" build twine
+      - run: mkdocs build --strict
+      - run: python -m build
+      - name: a release, with its manual
+        run: |
+          python3 - "${{ needs.version.outputs.version }}" <<'EOF'
+          import glob, re, sys, zipfile
+          version = sys.argv[1]
+          wheel = glob.glob("dist/*.whl")
+          assert len(wheel) == 1, wheel
+          assert re.fullmatch(r"\d{4}\.\d{1,2}\.\d{1,2}", version), version
+          assert f"phoeniks-{version}-" in wheel[0], f"{wheel[0]} is not version {version}"
+          names = zipfile.ZipFile(wheel[0]).namelist()
+          assert "phoeniks/gui/static/manual/index.html" in names, "the wheel has no manual"
+          print(wheel[0], len(names), "files")
+          EOF
+      - run: twine check --strict dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: src/phoeniks/gui/static/manual
+
+  programs:
+    needs: [version, tag]
+    if: always() && needs.version.result == 'success' && needs.tag.result != 'failure'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The single exe, see standalone/phoeniks.spec
+          - {os: windows-latest, options: "-- --onefile"}
+          # Apple silicon. Built here and not on a desk Mac, whose Python decides the oldest macOS
+          # the app starts on
+          - {os: macos-latest, options: ""}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - if: inputs.target == 'testpypi'
+        run: echo "SETUPTOOLS_SCM_PRETEND_VERSION=${{ needs.version.outputs.version }}" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -e ".[docs]" pyinstaller pillow
+      - run: mkdocs build --strict
+        env:
+          PYTHONUTF8: "1"
+      - run: python -m pip freeze > "build-environment-${{ runner.os }}.txt"
+      - run: pyinstaller standalone/phoeniks.spec --distpath dist --workpath build ${{ matrix.options }}
+      - name: one file to download
+        run: |
+          version="${{ needs.version.outputs.version }}"
+          mkdir out
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            mv dist/phoeniks-onefile.exe "out/phoeniks-$version-windows.exe"
+          else
+            # ditto keeps the app's links and its signature, a plain zip breaks them
+            ditto -c -k --keepParent dist/phoeniks.app "out/phoeniks-$version-macos.zip"
+          fi
+          mv "build-environment-${{ runner.os }}.txt" out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: program-${{ runner.os }}
+          path: out/
+
+  testpypi:
+    if: inputs.target == 'testpypi'
+    needs: [dist, programs]
+    runs-on: ubuntu-24.04
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  pypi:
+    if: inputs.target == 'pypi'
+    needs: [version, dist, programs]
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    if: inputs.target == 'pypi'
+    needs: [version, pypi]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts/
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${{ needs.version.outputs.version }}"
+          gh release create "$version" --repo "$GITHUB_REPOSITORY" --title "phoeniks $version" \
+            --notes-file artifacts/notes/notes.md \
+            artifacts/dist/* artifacts/program-*/phoeniks-*
+
+  manual:
+    if: inputs.target == 'pypi'
+    needs: [pypi]
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
