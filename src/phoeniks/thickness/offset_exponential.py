@@ -302,7 +302,7 @@ def oe_thickness(data: THzData,
         thickness_result = ThicknessResult(value=d_final, method="offset_exponential",
                                            trials=trials)
     else:
-        reason = failure(result) if not computed(result) else edge(result.x[0])
+        reason = failure(result, trials) if not computed(result) else edge(result.x[0])
         warn(logger, f"Finding thickness with offset_exponential failed ({reason}). "
                        f"Initial guess was: {eng('m', d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="offset_exponential",

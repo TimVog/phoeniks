@@ -25,9 +25,13 @@ def computed(result) -> bool:
     return bool(result.success) and np.isfinite(result.fun) and result.fun < FAILED_COST
 
 
-def failure(result) -> str:
-    """Why a search returned no thickness, for a result that was not computed."""
-    return "no trial could be computed" if result.success else "optimizer did not converge"
+def failure(result, trials: list) -> str:
+    """Why a search returned no thickness, for a result that was not computed. Told from the
+    recorded trials: the optimizer's own success flag for a cost that never could be computed
+    differs between scipy versions (COBYLA before and after scipy 1.16)."""
+    if not any(np.isfinite(cost) and cost < FAILED_COST for _, cost in trials):
+        return "no trial could be computed"
+    return "optimizer did not converge"
 
 
 def at_wall(d: float, d_min: float, d_max: float) -> bool:

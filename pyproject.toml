@@ -29,12 +29,13 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Scientific/Engineering :: Physics",
 ]
 dependencies = [
     "numpy>=2.0",
     "scipy>=1.13",
-    "sympy>=1.12",
+    "sympy>=1.13",  # 1.12 cannot read numpy 2 scalars
     # The GUI, phoeniks-gui. Part of every install, so a plain "pip install phoeniks" starts it.
     # pywebview brings its window toolkit on Windows and macOS. On Linux it needs the system's
     # WebKitGTK, which pip cannot install, and without it the GUI opens in the browser.
@@ -111,6 +112,7 @@ include = [
     "/mkdocs.yml",
     "/hatch_build.py",
     "/README.md",
+    "/CHANGELOG.md",
     "/LICENSE",
     "/CITATION.cff",
     "/.git_archival.txt",

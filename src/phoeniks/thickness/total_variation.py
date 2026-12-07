@@ -201,7 +201,7 @@ def tv_pathbuilder(
                     f"Initial: {eng('m', d_guess)}, Optimized: {eng('m', d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_pathbuilder", trials=trials)
     else:
-        reason = failure(result) if not computed(result) else edge(result.x[0])
+        reason = failure(result, trials) if not computed(result) else edge(result.x[0])
         warn(logger, f"Finding thickness with tv_pathbuilder failed ({reason}). "
                        f"Initial guess was: {eng('m', d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_pathbuilder", trials=trials,
@@ -431,10 +431,10 @@ def tv_dorney(data: THzData,
                     f"Initial: {eng('m', d_guess)}, Optimized: {eng('m', d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_dorney", trials=trials)
     else:
-        warn(logger, f"Finding thickness with tv_dorney failed ({failure(result)}). "
+        warn(logger, f"Finding thickness with tv_dorney failed ({failure(result, trials)}). "
                        f"Initial guess was: {eng('m', d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_dorney", trials=trials,
-                                           reason=failure(result))
+                                           reason=failure(result, trials))
     return replace(data, thickness=thickness_result)
 
 
@@ -672,8 +672,8 @@ def tv_goumarre(data: THzData,
                     f"Initial: {eng('m', d_guess)}, Optimized: {eng('m', d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="tv_goumarre", trials=trials)
     else:
-        warn(logger, f"Finding thickness with tv_goumarre failed ({failure(result)}). "
+        warn(logger, f"Finding thickness with tv_goumarre failed ({failure(result, trials)}). "
                        f"Initial guess was: {eng('m', d_guess)}")
         thickness_result = ThicknessResult(value=np.nan, method="tv_goumarre", trials=trials,
-                                           reason=failure(result))
+                                           reason=failure(result, trials))
     return replace(data, thickness=thickness_result)

@@ -660,7 +660,7 @@ def qs_scheller(data: THzData,
                     f"Initial: {eng('m', d_guess)}, Optimized: {eng('m', d_final)}")
         thickness_result = ThicknessResult(value=d_final, method="qs_scheller", trials=trials)
     else:
-        reason = edge(d_final) if at_boundary else failure(result)
+        reason = edge(d_final) if at_boundary else failure(result, trials)
         if errors and not computed(result):
             reason += f", the last error: {errors[-1]}"
         warn(logger, f"Finding thickness with qs_scheller failed ({reason}). "

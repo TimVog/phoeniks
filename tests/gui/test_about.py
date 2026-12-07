@@ -51,9 +51,11 @@ def test_the_named_scripts_are_the_versions_that_are_fetched():
 
 
 def test_the_walk_follows_extras_and_skips_what_is_not_installed():
+    # pytest comes only with phoeniks's dev extra, and wherever the tests run it is installed
     found = {dist.metadata["Name"].lower() for dist in
-             licenses.closure(["uvicorn[standard]", "no-such-package-anywhere"])}
-    assert {"uvicorn", "h11", "websockets"} <= found
+             licenses.closure(["phoeniks[dev]", "no-such-package-anywhere"])}
+    assert {"phoeniks", "numpy", "pytest"} <= found
+    assert "pytest" not in {dist.metadata["Name"].lower() for dist in licenses.closure(["phoeniks"])}
 
 
 def test_a_packaged_program_reads_the_list_the_build_wrote(tmp_path, monkeypatch):
