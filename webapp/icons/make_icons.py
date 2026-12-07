@@ -9,6 +9,7 @@ than made at build time because the Windows build has no SVG renderer.
 Writes, beside this file:
     phoeniks.ico     Windows: the executable, and through it the window and the taskbar
     phoeniks.icns    macOS: the application in the Dock and the Finder
+    phoeniks.png     Linux: the window and the taskbar, 256 px (GTK reads no .ico with PNG inside)
     splash_logo.png  the logo on the splash screen of the Windows build
 and docs/assets/logo.svg, a copy for the manual's favicon, since the manual only reads
 files inside docs/.
@@ -58,9 +59,10 @@ def main() -> None:
                        check=True)
 
     render(SPLASH_SIZE, HERE / "splash_logo.png")
+    render(256, HERE / "phoeniks.png")
     DOCS_COPY.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(LOGO, DOCS_COPY)
-    print("written: phoeniks.ico, phoeniks.icns, splash_logo.png, docs/assets/logo.svg")
+    print("written: phoeniks.ico, phoeniks.icns, phoeniks.png, splash_logo.png, docs/assets/logo.svg")
 
 
 if __name__ == "__main__":

@@ -288,8 +288,9 @@ def program_icon() -> str | None:
     """The icon for the Dock or the taskbar when running from a checkout, where they would
     show the Python interpreter's. A build carries its own, in the executable or the app, and
     has no icons folder beside it, so there this is None."""
-    icon = Path(__file__).resolve().parent / "icons" / (
-        "phoeniks.icns" if sys.platform == "darwin" else "phoeniks.ico")
+    # GTK on Linux reads no .ico whose images are PNG, so it gets a PNG of its own
+    name = {"darwin": "phoeniks.icns", "win32": "phoeniks.ico"}.get(sys.platform, "phoeniks.png")
+    icon = Path(__file__).resolve().parent / "icons" / name
     return str(icon) if icon.is_file() else None
 
 
