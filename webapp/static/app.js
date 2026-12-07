@@ -2065,18 +2065,30 @@ function materialProblem(name = ($("material").value || "").trim()) {
   if (forbidden) {
     const shown = forbidden[0] < " " || forbidden[0] === "\x7f" ? "a control character" : `"${forbidden[0]}"`;
     return `A file name cannot hold ${shown}, and the result file is named after the material. `
-      + "Name the material otherwise.";
+      + "Please give a material name without this symbol.";
   }
   if (name.startsWith(".")) {
     return "A file name starting with a dot is hidden on macOS and Linux, and the result file is "
-      + "named after the material. Name the material otherwise.";
+      + "named after the material. Please give a material name that does not start with a dot.";
   }
   if (RESERVED.test(name.split(".")[0])) {
     return `Windows keeps ${name.split(".")[0]} for a device, and the result file is named after `
-      + "the material. Name the material otherwise.";
+      + "the material. Please give another material name.";
   }
-  if (name.length > 96) return "The name is too long for a file name, 96 characters at most.";
+  if (name.length > 96) {
+    return "A file name holds 100 characters at most, and the result file is named after the "
+      + "material. Please give a material name of 96 characters at most.";
+  }
   return null;
+}
+
+// The name the button offers: each symbol a file name cannot hold replaced by "_", a leading dot
+// as well, a device name of Windows with "_" after it, cut to 96 characters. Offered, never put
+// in by itself: the person decides what the material is called.
+function materialCompatible(name) {
+  let fixed = name.replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, "_").replace(/^\./, "_");
+  if (RESERVED.test(fixed.split(".")[0])) fixed = fixed.replace(/^[^.]*/, (stem) => `${stem}_`);
+  return fixed.slice(0, 96).trim();
 }
 
 function drawMaterialCheck() {
@@ -2084,6 +2096,17 @@ function drawMaterialCheck() {
   $("material-file").hidden = problem === null;
   $("material-file").textContent = problem || "";
   $("material").classList.toggle("is-refused", problem !== null);
+  const offer = problem === null ? "" : materialCompatible($("material").value.trim());
+  $("material-fix").hidden = !offer || materialProblem(offer) !== null;
+  $("material-fix").textContent = `use "${offer}"`;
+}
+
+function useCompatibleMaterial() {
+  $("material").value = materialCompatible($("material").value.trim());
+  materialFrom = "user";
+  drawMaterialCheck();
+  updateRail();
+  drawSave();
 }
 
 // The sample file's name without its extension, "coc_sample.csv" giving "coc_sample". A
@@ -2538,6 +2561,7 @@ function mount() {
     nameFrom = "user";
     drawSave();
   });
+  $("material-fix").addEventListener("click", useCompatibleMaterial);
   $("material").addEventListener("input", () => {
     materialFrom = "user";
     drawMaterialCheck();

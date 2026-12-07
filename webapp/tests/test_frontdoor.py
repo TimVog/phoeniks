@@ -1997,6 +1997,14 @@ def test_the_page_refuses_a_material_name_as_the_library_does():
     page = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
     said = [line == "true" for line in page.stdout.split()]
     assert said == [check_name(f"{n}.csv") is None for n in names]
+    # The name the button offers is one the library takes
+    start = source.index("function materialCompatible")
+    offer = source[start:source.index("function drawMaterialCheck", start)]
+    script = check + offer + f"console.log(JSON.stringify({json.dumps(names)}.map(materialCompatible)));"
+    offered = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True,
+                                        check=True).stdout)
+    assert offered[names.index("PE/PP")] == "PE_PP" and offered[names.index("CON")] == "CON_"
+    assert all(check_name(f"{n}.csv") is None for n in offered), offered
 
 
 def test_back_never_sits_where_a_forward_action_appears():
