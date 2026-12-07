@@ -20,7 +20,7 @@ from phoeniks.utils.analytical import get_initial_refractive_index
 sys.path.insert(0, str(Path(__file__).parent))
 from replay import assert_rederived
 
-EXAMPLE = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
+EXAMPLE = Path(__file__).parents[1] / "src" / "phoeniks" / "gui" / "sample_data" / "coc"
 
 
 def _inputs():

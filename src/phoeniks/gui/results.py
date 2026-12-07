@@ -12,9 +12,12 @@ import time as timer
 import zipfile
 from pathlib import Path
 
-import readings as readings_module
-import serialize
-from pipeline import (
+from phoeniks.io.session import write_session
+from phoeniks.thickness import LOCAL_ALGORITHMS
+
+from . import readings as readings_module
+from . import serialize
+from .pipeline import (
     config_from,
     estimate_thickness,
     extraction_stage,
@@ -25,9 +28,6 @@ from pipeline import (
     signal_stage,
     window_override,
 )
-
-from phoeniks.io.session import write_session
-from phoeniks.thickness import LOCAL_ALGORITHMS
 
 
 def preprocess_result(data, params: dict) -> dict:

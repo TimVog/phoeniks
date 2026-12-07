@@ -6,9 +6,7 @@ markup that no longer exists, a field a reading points at that was renamed) all
 leave the Python tests passing, ruff quiet and the endpoint answering 200, while
 the page silently does nothing.
 
-Run from the webapp directory so that `main` and its siblings are importable:
-
-    cd webapp && pytest tests -v
+    pytest tests/gui -v
 """
 
 from __future__ import annotations
@@ -31,21 +29,17 @@ import pytest
 from pydantic import ValidationError
 from scipy.constants import c
 
+from phoeniks.gui import bridge, jobs, main, readings, traces, work
+
 HERE = Path(__file__).resolve().parent
-WEBAPP = HERE.parent
-sys.path.insert(0, str(WEBAPP))
+ROOT = HERE.parents[1]
+GUI = ROOT / "src" / "phoeniks" / "gui"
 
-import bridge  # noqa: E402
-import jobs  # noqa: E402
-import main  # noqa: E402
-import readings  # noqa: E402
-import traces  # noqa: E402
-import work  # noqa: E402
 
-INDEX = (WEBAPP / "static" / "index.html").read_text(encoding="utf-8")
-APP_JS = (WEBAPP / "static" / "app.js").read_text(encoding="utf-8")
-READINGS_PY = (WEBAPP / "readings.py").read_text(encoding="utf-8")
-STYLE = (WEBAPP / "static" / "style.css").read_text(encoding="utf-8")
+INDEX = (GUI / "static" / "index.html").read_text(encoding="utf-8")
+APP_JS = (GUI / "static" / "app.js").read_text(encoding="utf-8")
+READINGS_PY = (GUI / "readings.py").read_text(encoding="utf-8")
+STYLE = (GUI / "static" / "style.css").read_text(encoding="utf-8")
 
 SAMPLE_MM = 1.5177          # the caliper thickness of the bundled COC example
 SAMPLE_N = 1.527            # its published index near 1 THz
@@ -56,7 +50,7 @@ def webview2_present(monkeypatch):
     """Every test sees a Windows with WebView2, unless it says otherwise. Without it run.main
     takes the browser path with a real message box, which on a machine lacking WebView2
     would stop a test that meant to open a window."""
-    import run
+    from phoeniks.gui import run
 
     monkeypatch.setattr(run, "webview2_installed", lambda: True)
 
@@ -81,7 +75,7 @@ def test_app_js_parses():
     node = shutil.which("node")
     if node is None:
         pytest.skip("node not installed")
-    subprocess.run([node, "--check", str(WEBAPP / "static" / "app.js")], check=True)
+    subprocess.run([node, "--check", str(GUI / "static" / "app.js")], check=True)
 
 
 def test_element_ids_asked_for_exist():
@@ -185,7 +179,7 @@ def test_the_spectra_as_loaded_reach_their_own_nyquist_frequency():
 def test_uneven_steps_are_splined_onto_the_smallest_one():
     """A trace with uneven steps goes onto its smallest step, which oversamples the rest, and a
     tone inside the band comes out where it was put."""
-    import serialize
+    from phoeniks.gui import serialize
     rng = np.random.default_rng(0)
     t = np.cumsum(rng.uniform(40e-15, 60e-15, 3000))
     x = np.sin(2 * np.pi * 2e12 * t)
@@ -567,13 +561,12 @@ def test_what_phoeniks_warns_of_reaches_the_log(monkeypatch, tmp_path):
 def test_a_result_the_gui_wrote_is_derived_again_from_its_header(tmp_path):
     """The header and the two raw files re-derive every number, as phoeniks's own tests do for a
     file written from Python (tests/replay.py)."""
-    sys.path.insert(0, str(WEBAPP.parent / "tests"))
-    from replay import assert_rederived
+    from tests.replay import assert_rederived
     request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
     job = wait_for_job(main.submit_job(request)["id"])
     result = tmp_path / "COC.csv"
     result.write_text(main.result_file(main.ResultFileRequest(job=job["id"]))["csv"], encoding="utf-8")
-    example = WEBAPP / "sample_data" / "coc"
+    example = GUI / "sample_data" / "coc"
     assert_rederived(result, tmp_path, files={role: example / f"{role}.csv"
                                               for role in ("reference", "sample")})
 
@@ -592,7 +585,7 @@ def test_the_gui_and_the_library_save_the_same_session(tmp_path):
     main.save(main.SaveRequest(job=job, folder=str(tmp_path / "gui"), name="COC", log=screen_log))
     gui = zipped(tmp_path / "gui" / "COC.zip")
 
-    example = WEBAPP / "sample_data" / "coc"
+    example = GUI / "sample_data" / "coc"
     # Under the names the GUI loads the example with, as a person's own files keep theirs
     files = {}
     for role in ("reference", "sample"):
@@ -813,12 +806,11 @@ def test_a_spare_worker_takes_the_next_job_and_is_replaced():
     """A worker started ahead, with the imports done, takes the next job, gives the same
     answer as the request, and the runner starts the next spare. Stop and shutdown still
     terminate what they should."""
-    import jobs
-    import work
+    from phoeniks.gui import jobs, work
 
     request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, n_min=1.4, n_max=1.7)
     payload = {"traces": main._traces(request), "params": request.model_dump()}
-    runner = jobs.JobRunner(warm=("work",))
+    runner = jobs.JobRunner(warm=("phoeniks.gui.work",))
     try:
         runner.warm_up()
         spare = spare_of(runner)
@@ -850,7 +842,7 @@ def test_no_animation_is_named_after_a_keyword_of_the_shorthand():
                 "alternate-reverse", "forwards", "backwards", "both", "linear", "ease",
                 "ease-in", "ease-out", "ease-in-out", "step-start", "step-end", "initial",
                 "inherit", "unset", "revert", "auto"}
-    css = (WEBAPP / "static" / "style.css").read_text(encoding="utf-8")
+    css = (GUI / "static" / "style.css").read_text(encoding="utf-8")
     names = set(re.findall(r"@keyframes\s+([\w-]+)", css))
     assert names, "the stylesheet has keyframes"
     assert not names & keywords, names & keywords
@@ -861,9 +853,8 @@ def test_a_program_with_an_idle_spare_still_exits():
     runner ends it first. That has to hold without anyone calling shutdown, as in a script
     or this test run, which hung at exit when the order of the exit handlers was wrong."""
     script = ("import sys, time\n"
-              f"sys.path.insert(0, {str(WEBAPP)!r})\n"
-              "import jobs\n"
-              "runner = jobs.JobRunner(warm=('work',))\n"
+              "from phoeniks.gui import jobs\n"
+              "runner = jobs.JobRunner(warm=('phoeniks.gui.work',))\n"
               "runner.warm_up()\n"
               "while runner._spare is None:\n"
               "    time.sleep(0.05)\n"
@@ -877,10 +868,9 @@ def test_a_program_that_stopped_a_job_at_once_still_exits():
     """A job stopped before the spare had read all of it left the thread that hands it over
     waiting, and multiprocessing waited for that thread at exit."""
     script = ("import sys, time\n"
-              f"sys.path.insert(0, {str(WEBAPP)!r})\n"
               "import numpy as np\n"
-              "import jobs, work\n"
-              "runner = jobs.JobRunner(warm=('work',))\n"
+              "from phoeniks.gui import jobs, work\n"
+              "runner = jobs.JobRunner(warm=('phoeniks.gui.work',))\n"
               "runner.warm_up()\n"
               "while runner._spare is None:\n"
               "    time.sleep(0.05)\n"
@@ -923,18 +913,18 @@ def wait_for(url: str, timeout_s: float = 30.0) -> bool:
 
 
 def test_the_shell_serves_and_leaves_nothing_behind():
-    """`run.py --no-window` is a whole program, and it has to stop like one.
+    """`phoeniks-gui --no-window` is a whole program, and it has to stop like one.
 
     The part worth testing is the ending. A daemon child is only cleaned up when the
     interpreter exits normally, so before the signal handler existed a SIGTERM left
     the worker process running with the server already gone.
     """
-    import run
+    from phoeniks.gui import run
 
     port = run.free_port()
-    shell = subprocess.Popen([sys.executable, str(WEBAPP / "run.py"),
+    shell = subprocess.Popen([sys.executable, "-m", "phoeniks.gui",
                               "--no-window", "--port", str(port)],
-                             cwd=WEBAPP, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True, encoding="utf-8")
     try:
         assert wait_for(f"http://127.0.0.1:{port}/api/build"), "the shell never started serving"
@@ -977,8 +967,7 @@ def test_a_missing_window_toolkit_is_reported_differently_once_frozen(monkeypatc
     import threading
     import webbrowser
 
-    import resources
-    import run
+    from phoeniks.gui import resources, run
 
     monkeypatch.setitem(sys.modules, "webview", None)  # makes "import webview" raise
     opened = []
@@ -1065,7 +1054,7 @@ def test_the_window_path_is_taken_and_gets_the_served_url(monkeypatch):
     the window. A real window would prove the same three things and leave a window
     on the screen.
     """
-    import run
+    from phoeniks.gui import run
 
     opened = {}
     port = run.free_port()
@@ -1109,7 +1098,7 @@ def test_behind_a_splash_the_window_waits_for_the_program(monkeypatch):
     starting. The window stays hidden until the program has loaded, so the start is announced
     once, and then the window shows and the splash closes together. The worker processes,
     which start the same executable, must not show the splash again."""
-    import run
+    from phoeniks.gui import run
 
     opened = {}
     splash = fake_splash(opened)
@@ -1122,12 +1111,12 @@ def test_behind_a_splash_the_window_waits_for_the_program(monkeypatch):
     assert opened["program_there_at_close"], "the start line alone must not end the splash"
     assert opened["shows_at_close"] == 1 and opened["shows"] == 1, "shown once, despite a reload"
     assert not splash.alive
-    source = (WEBAPP / "run.py").read_text(encoding="utf-8")
+    source = (GUI / "run.py").read_text(encoding="utf-8")
     assert 'os.environ["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] = "1"' in source
 
 
 def test_behind_a_splash_a_failed_start_is_shown_too(monkeypatch):
-    import run
+    from phoeniks.gui import run
 
     def broken(_port):
         raise RuntimeError("no server today")
@@ -1169,7 +1158,7 @@ def opened_in_browser(monkeypatch) -> list:
 def test_browser_flag_serves_to_the_browser_without_a_window(monkeypatch, capsys):
     """The path with a terminal, as on macOS and Linux. Windows shows a message box instead,
     which the test after this one covers with the box stood in for."""
-    import run
+    from phoeniks.gui import run
 
     monkeypatch.setattr(run.sys, "platform", "linux")
     opened = opened_in_browser(monkeypatch)
@@ -1190,7 +1179,7 @@ def test_windows_without_webview2_goes_to_the_browser_with_a_box(monkeypatch):
     """Without WebView2, pywebview would fall back to the Internet Explorer engine, which cannot
     run the page. The browser gets it instead, and a message box keeps the program in sight:
     Yes opens the tab again, No quits."""
-    import run
+    from phoeniks.gui import run
 
     answers = [True, False]
     asked = []
@@ -1214,7 +1203,7 @@ def test_windows_without_webview2_goes_to_the_browser_with_a_box(monkeypatch):
 
 
 def test_the_box_names_webview2_only_when_it_is_missing():
-    import run
+    from phoeniks.gui import run
 
     url = "http://127.0.0.1:8765"
     assert "WebView2" in run.browser_note(url, missing_webview2=True)
@@ -1228,7 +1217,7 @@ def test_a_port_in_use_is_named_in_the_window(monkeypatch):
     rather than that a server thread stopped."""
     import socket
 
-    import run
+    from phoeniks.gui import run
 
     with socket.socket() as other:
         other.bind(("127.0.0.1", 0))
@@ -1251,7 +1240,7 @@ def test_a_port_in_use_is_named_in_the_window(monkeypatch):
 
 def test_a_server_that_cannot_start_says_so_in_the_window(monkeypatch):
     """A windowed build has no console, so the window is the only place left to say it."""
-    import run
+    from phoeniks.gui import run
 
     def broken(_port):
         raise RuntimeError("no server today")
@@ -1272,7 +1261,7 @@ def test_bundled_paths_follow_the_unpack_directory(monkeypatch, tmp_path):
     A path built from __file__ points at nothing inside a bundle, and nothing in a
     test suite that runs from a checkout would ever notice.
     """
-    import resources
+    from phoeniks.gui import resources
 
     assert not resources.is_frozen()
     assert resources.bundled("static").is_dir()
@@ -1292,8 +1281,9 @@ def test_an_unresolved_echo_sample_gets_an_absorption_caveat():
     material is nearer 0.3, and every other reading is content.
     """
     import numpy as np
-    import pipeline
-    import readings as reading_rules
+
+    from phoeniks.gui import pipeline
+    from phoeniks.gui import readings as reading_rules
 
 
     params = {"thickness_mm": SAMPLE_MM, "n_min": 1.4, "n_max": 1.7}
@@ -1595,7 +1585,7 @@ def test_a_file_is_read_by_the_library_with_its_own_checksum():
     import base64
 
     from phoeniks.io.text import read
-    path = WEBAPP / "sample_data" / "coc" / "sample.csv"
+    path = GUI / "sample_data" / "coc" / "sample.csv"
     preview = main.parse(main.ParseRequest(
         slot="sample", name="sample.csv", data=base64.b64encode(path.read_bytes()).decode("ascii")))
     assert preview["sha256"] == read(path).sha256
@@ -1655,7 +1645,7 @@ def test_the_start_of_a_file_is_enough_to_refuse_it():
         main.head(main.HeadRequest(name="run.h5", head=start))
     assert raised.value.status_code == 422
     assert "HDF5" in raised.value.detail
-    text = (WEBAPP / "sample_data" / "coc" / "sample.csv").read_bytes()[:traces.HEAD]
+    text = (GUI / "sample_data" / "coc" / "sample.csv").read_bytes()[:traces.HEAD]
     assert main.head(main.HeadRequest(name="sample.csv",
                                       head=base64.b64encode(text).decode("ascii"))) == {}
 
@@ -1667,7 +1657,7 @@ def test_the_open_dialog_reads_a_binary_file_no_further_than_its_start(monkeypat
 
     path = tmp_path / ("run.h5" if binary else "sample.csv")
     path.write_bytes(traces.HDF5_SIGNATURE + bytes(100) if binary
-                     else (WEBAPP / "sample_data" / "coc" / "sample.csv").read_bytes())
+                     else (GUI / "sample_data" / "coc" / "sample.csv").read_bytes())
     window = type("Window", (), {"create_file_dialog": lambda self, *a, **k: (str(path),)})()
     fake = type("Webview", (), {"windows": [window],
                                 "FileDialog": type("FileDialog", (), {"OPEN": 10})})
@@ -1734,7 +1724,7 @@ def test_a_trace_the_server_forgot_asks_to_be_loaded_again():
 
 
 def test_a_slot_holds_one_file_and_forgets_the_one_it_replaces():
-    import traces
+    from phoeniks.gui import traces
     spec = measurement()["sample"]
     parsed(text="# columns = time (ps), amplitude\n0,1\n1,2\n")
     with pytest.raises(LookupError):
@@ -1853,7 +1843,7 @@ def test_the_first_save_writes_the_zip_and_later_ones_add_runs(tmp_path):
     held = zipped(tmp_path / "COC 80.zip")
     assert {n.split("/", 1)[0] for n in held} == {"COC 80"}, "unpacking must give one folder"
     for role in ("reference", "sample"):
-        original = WEBAPP / "sample_data" / "coc" / f"{role}.csv"
+        original = GUI / "sample_data" / "coc" / f"{role}.csv"
         assert held[f"COC 80/raw/coc_{role}.csv"] == original.read_bytes()
     # The result is named after its material, and names each input where raw/ keeps it
     saved = held["COC 80/runs/run-001/COC.csv"].decode()
@@ -1893,7 +1883,7 @@ def test_inputs_of_the_same_name_are_named_by_their_place_in_the_session(tmp_pat
     """Two files called trace.csv from two folders: raw/ keeps the first under its name, the
     second with its role in front, and every run's header names them there."""
     import base64
-    example = WEBAPP / "sample_data" / "coc"
+    example = GUI / "sample_data" / "coc"
     specs = {}
     for role in ("reference", "sample"):
         loaded = traces.parse(role, "trace.csv", data=base64.b64encode(
@@ -1987,7 +1977,7 @@ def test_an_empty_name_saves_as_session_and_a_paste_is_kept_by_its_role(tmp_path
     assert list(tmp_path.iterdir()) == []
     assert main.save(save_request(tmp_path, "  ", job))["file"] == "session.zip"
 
-    text = (WEBAPP / "sample_data" / "coc" / "reference.csv").read_text(encoding="utf-8")
+    text = (GUI / "sample_data" / "coc" / "reference.csv").read_text(encoding="utf-8")
     specs = measurement()
     pasted = traces.parse("reference", "pasted reference", text=text)
     specs["reference"] = {k: pasted[k] for k in ("sha256", "time", "signal", "time_unit")}
@@ -2003,7 +1993,7 @@ def test_the_page_refuses_a_material_name_as_the_library_does():
     """The page says it as the name is typed, the library refuses it when the run starts: both
     must agree, or the run waits for nothing or starts to be refused."""
     from phoeniks.io.session import check_name
-    source = (WEBAPP / "static" / "app.js").read_text(encoding="utf-8")
+    source = (GUI / "static" / "app.js").read_text(encoding="utf-8")
     start = source.index("const RESERVED")
     check = source[start:source.index("function drawMaterialCheck", start)]
     names = ["COC", "PTFE 0.5 mm", "Äquator (100)", "Si <100>", "PE/PP", "a:b", "what?", 'say "x"',
@@ -2121,7 +2111,7 @@ def test_the_main_pulse_step_measures_the_width_and_sets_the_extent():
 def test_the_window_opens_within_a_small_screen():
     """A 14 inch laptop at 150 % scaling offers 1280 x 720: the window fits below its title
     bar and above its taskbar. A large screen keeps the usual size, a tiny one the minimum."""
-    import run
+    from phoeniks.gui import run
 
     laptop = run.window_size([SimpleNamespace(width=1280, height=720)])
     assert laptop[0] <= 1280 and laptop[1] <= 720 - 79
@@ -2133,7 +2123,7 @@ def test_the_window_opens_within_a_small_screen():
 def test_a_backwards_scan_and_repeated_times_are_named_in_the_preview():
     """The Load step says what the library will do with the time column: a column that decreases
     throughout is read in reverse, repeated values keep their first row."""
-    import traces
+    from phoeniks.gui import traces
     backwards = traces.parse("sample", "back.csv",
                              text="# columns = time (ps), a\n3,1\n2,2\n2,5\n1,3\n")
     column = backwards["columns"][backwards["time"]]
@@ -2155,7 +2145,7 @@ def test_the_main_pulse_is_drawn_where_the_echo_search_masked_it(half):
 
 def test_the_spectrum_of_an_uneven_trace_reaches_its_last_point():
     """np.arange(t[0], t[-1], step) left the last point off the even grid."""
-    import serialize
+    from phoeniks.gui import serialize
     t = np.r_[np.arange(10.0), 11.0]                # 0 to 11 with one double step
     frequency, _, step, uneven = serialize._spectrum(t, np.sin(t))
     assert uneven and step == 1.0

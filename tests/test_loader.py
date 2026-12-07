@@ -57,7 +57,7 @@ def test_a_trace_read_from_a_file_carries_its_origin_into_the_data():
     from pathlib import Path
 
     from phoeniks.io.text import read
-    path = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc" / "sample.csv"
+    path = Path(__file__).parents[1] / "src" / "phoeniks" / "gui" / "sample_data" / "coc" / "sample.csv"
     trace = read(path).trace()
     t, s = trace  # still unpacks as a pair
     origin = trace.origin

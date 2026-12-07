@@ -30,7 +30,9 @@ def test_the_editor_list_names_the_same_modules_as_the_lazy_one():
 
 
 def test_importing_phoeniks_loads_no_numpy():
-    script = "import sys, phoeniks\nassert 'numpy' not in sys.modules, 'numpy came with phoeniks'\n"
+    """Neither the library's top level nor the GUI's start, which opens the window first."""
+    script = ("import sys, phoeniks.gui.__main__, phoeniks.gui.run\n"
+              "assert 'numpy' not in sys.modules, 'numpy came with the import'\n")
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
 
@@ -46,3 +48,17 @@ def test_an_unknown_name_is_an_attribute_error():
         assert "no_such_thing" in str(missing)
     else:
         raise AssertionError("an unknown name resolved")
+
+
+def test_the_library_never_imports_the_gui():
+    """The GUI is a consumer of the library inside its package, never a part the library uses."""
+    package = INIT.parent
+    for module in package.rglob("*.py"):
+        if package / "gui" in module.parents:
+            continue
+        tree = ast.parse(module.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            names = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
+                     else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+            assert not any(name.startswith("phoeniks.gui") or name.startswith("gui")
+                           for name in names), module

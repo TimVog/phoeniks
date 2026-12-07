@@ -47,15 +47,16 @@ from typing import Any, Literal
 # What a traceback would otherwise leak. A Python traceback names every file it passed
 # through by absolute path, so a log a user pastes into a message would carry their home
 # directory and the layout of their machine. Rewritten in the worker, before the text
-# crosses back, so the sensitive form never exists on this side at all.
-_ROOT = str(Path(__file__).resolve().parent)
+# crosses back, so the sensitive form never exists on this side at all. The root is the phoeniks
+# package, so the library's frames read as ./extraction/... and the GUI's as ./gui/...
+_ROOT = str(Path(__file__).resolve().parents[1])
 _HOME = os.path.expanduser("~")
 
 
 def scrub(text: str) -> str:
     """Absolute paths out, paths relative to the program in.
 
-    The program's own directory becomes `.` and anything else under the user's home becomes
+    The phoeniks package's directory becomes `.` and anything else under the user's home becomes
     `~`. Order matters, since the program usually sits inside the home directory and the
     longer prefix has to win.
     """

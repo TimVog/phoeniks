@@ -1,4 +1,4 @@
-/* The manual wears the app's colors, the tokens of webapp/static/style.css under material's
+/* The manual wears the app's colors, the tokens of src/phoeniks/gui/static/style.css under material's
    variable names, since it opens beside the app and a different gray reads as a different
    program. Both blocks are scoped to material's scheme attribute: material sets these variables
    on body, where a value on :root would be shadowed. */

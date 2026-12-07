@@ -1,11 +1,11 @@
-"""Download the vendored frontend assets into static/vendor/.
+"""Download the vendored frontend assets into src/phoeniks/gui/static/vendor/.
 
-The webapp ships its JavaScript locally rather than loading it from a CDN, so it
+The GUI ships its JavaScript locally rather than loading it from a CDN, so it
 runs on a machine with no network. CDN addresses also change over the decades
 scientific software stays in use, and a local copy is never stranded. Run this
 only to add or refresh a dependency, never as part of starting the server.
 
-    python tools/fetch_vendor.py
+    python standalone/tools/fetch_vendor.py
 
 Versions are pinned here. Bumping one is an edit to this file followed by a run,
 so the version in the repository is always the version this script names.
@@ -18,7 +18,7 @@ import ssl
 import urllib.request
 from pathlib import Path
 
-VENDOR = Path(__file__).resolve().parent.parent / "static" / "vendor"
+VENDOR = Path(__file__).resolve().parents[2] / "src" / "phoeniks" / "gui" / "static" / "vendor"
 CDN = "https://cdn.jsdelivr.net/npm"
 
 # name in vendor/  ->  npm package, version, path inside the package

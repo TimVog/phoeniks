@@ -56,7 +56,7 @@ def test_the_echo_analysis_with_air_taken_as_1_is_the_old_one():
     """COC's echo index and thickness, as the analysis gave them before the ambient index entered:
     with n_ambient = 1 nothing changes. With N_AIR the index is N_AIR times larger, the thickness
     from the delay follows."""
-    folder = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
+    folder = Path(__file__).parents[1] / "src" / "phoeniks" / "gui" / "sample_data" / "coc"
     ref, sam = (read(folder / f"{role}.csv").trace() for role in ("reference", "sample"))
     data = interpolate(cut_time(load(ref, sam)))
     old = analyze_echoes(data, n_ambient=1.0).echoes

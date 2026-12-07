@@ -16,7 +16,7 @@ const path = require("path");
 const vm = require("vm");
 
 const payloads = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-const source = fs.readFileSync(path.join(__dirname, "..", "static", "app.js"), "utf8");
+const source = fs.readFileSync(path.join(__dirname, "..", "..", "src", "phoeniks", "gui", "static", "app.js"), "utf8");
 
 const drawn = [];
 const relaidOut = [];

@@ -12,8 +12,9 @@ import time
 from typing import Any
 
 import numpy as np
-import results
 from scipy.constants import c
+
+from . import results
 
 # The named steps an extraction passes through, in order. Progress is a position in
 # this list, and inside the optimizer the count of frequencies done, which it reports itself.

@@ -5,8 +5,8 @@ notice travels with every copy. A packaged phoeniks is such a copy, so the about
 every package in it with its version, its license and the license text itself.
 
 The list is read from the installed package metadata rather than written by hand, starting
-from phoeniks and the webapp's requirements and following what each package requires on this
-platform. A hand-kept list would fall behind the first time a dependency gained one of its own.
+from phoeniks, whose requirements include the GUI's, and following what each package requires on
+this platform. A hand-kept list would fall behind the first time a dependency gained one of its own.
 A packaged program carries little of that metadata, so the build writes the list into it, see
 phoeniks.spec, and the program reads that copy. From a checkout it is collected on first use.
 
@@ -25,12 +25,11 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-import resources
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-HERE = Path(__file__).resolve().parent
-REQUIREMENTS = HERE / "requirements.txt"
+from . import resources
+
 # Written by the build next to the program, read back by load
 BUNDLED_NAME = "licenses.json"
 
@@ -41,17 +40,16 @@ _LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|notice|authors)", re.IGNORECAS
 # ones pinned where each is fetched, tests/test_about.py holds them to it.
 SCRIPTS = (
     {"name": "plotly.js", "version": "3.7.0", "license": "MIT",
-     "file": HERE / "static" / "vendor" / "plotly-LICENSE.txt"},
+     "file": resources.bundled("static", "vendor", "plotly-LICENSE.txt")},
+    # MathJax reaches the program only inside the built manual, and its license with it
     {"name": "MathJax", "version": "3.2.2", "license": "Apache-2.0",
-     "file": HERE.parent / "docs" / "javascripts" / "mathjax-LICENSE.txt"},
+     "file": resources.bundled("static", "manual", "javascripts", "mathjax-LICENSE.txt")},
 )
 
 
 def roots() -> list[str]:
-    """Where the walk starts: phoeniks and every requirement of the webapp."""
-    lines = REQUIREMENTS.read_text(encoding="utf-8").splitlines()
-    wanted = [line.split("#")[0].strip() for line in lines]
-    return ["phoeniks", *(line for line in wanted if line)]
+    """Where the walk starts: phoeniks, whose requirements include the GUI's."""
+    return ["phoeniks"]
 
 
 def closure(start: list[str]) -> list[metadata.Distribution]:

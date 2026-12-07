@@ -3,7 +3,7 @@
 The program holds a topic, never a URL. A screen marks an element with a topic name such as
 "step.thickness", this module says which page and anchor that topic is, and the manual declares
 the anchor itself with attr_list, "## Thickness { #thickness }". So rewording a heading cannot
-move a link, moving a section to another page is one edit here, and tests/test_manual.py fails
+move a link, moving a section to another page is one edit here, and tests/gui/test_manual.py fails
 on a topic whose anchor does not exist.
 
 A check's topic is "check." plus its reading id, so every reading in readings.py has its
@@ -17,14 +17,11 @@ tree, so the existing /static mount serves it. Build it from the repository root
 
 from __future__ import annotations
 
-from pathlib import Path
+from . import resources
 
 # Where mkdocs build puts the site, and where /static therefore serves it from.
-MANUAL_DIR = Path(__file__).parent / "static" / "manual"
+MANUAL_DIR = resources.bundled("static", "manual")
 MANUAL_URL = "/static/manual"
-
-# The markdown sources, read only by the test that checks this registry against them.
-DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
 
 MISSING_NOTE = ("The manual has not been built. Run \"mkdocs build\" in the repository root, "
                 "after \"pip install -e .[docs]\" if mkdocs is missing.")

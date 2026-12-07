@@ -7,7 +7,7 @@ import phoeniks
 from phoeniks.config import BandwidthConfig, ExtractionConfig, OptimizeConfig
 from phoeniks.io.text import read
 
-EXAMPLE = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
+EXAMPLE = Path(__file__).parents[1] / "src" / "phoeniks" / "gui" / "sample_data" / "coc"
 
 
 def _load():

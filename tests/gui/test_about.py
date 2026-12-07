@@ -8,16 +8,15 @@ import sys
 import types
 from pathlib import Path
 
-WEBAPP = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(WEBAPP))
+from phoeniks.gui import bridge, licenses, main
 
-import bridge  # noqa: E402
-import licenses  # noqa: E402
-import main  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
+GUI = ROOT / "src" / "phoeniks" / "gui"
 
-ABOUT = (WEBAPP / "static" / "about.html").read_text(encoding="utf-8")
-INDEX = (WEBAPP / "static" / "index.html").read_text(encoding="utf-8")
-APP_JS = (WEBAPP / "static" / "app.js").read_text(encoding="utf-8")
+
+ABOUT = (GUI / "static" / "about.html").read_text(encoding="utf-8")
+INDEX = (GUI / "static" / "index.html").read_text(encoding="utf-8")
+APP_JS = (GUI / "static" / "app.js").read_text(encoding="utf-8")
 
 
 def test_the_about_answer_names_the_version_and_what_it_is_built_on():
@@ -38,12 +37,12 @@ def test_the_about_answer_names_the_version_and_what_it_is_built_on():
 def test_the_named_scripts_are_the_versions_that_are_fetched():
     """The versions in the list are written by hand, so they are held to where each script's
     version is pinned."""
-    sys.path.insert(0, str(WEBAPP / "tools"))
+    sys.path.insert(0, str(ROOT / "standalone" / "tools"))
     import fetch_vendor
 
     pinned = {entry["name"]: entry["version"] for entry in licenses.SCRIPTS}
     assert pinned["plotly.js"] == fetch_vendor.ASSETS["plotly-basic.min.js"][1]
-    loader = (WEBAPP.parent / "docs" / "javascripts" / "mathjax.js").read_text(encoding="utf-8")
+    loader = (ROOT / "docs" / "javascripts" / "mathjax.js").read_text(encoding="utf-8")
     assert f"pinned to {pinned['MathJax']}" in loader
     for script in licenses.SCRIPTS:
         assert script["file"].is_file(), script["file"]
@@ -80,7 +79,7 @@ def test_every_outside_link_leaves_for_the_system_browser():
     assert 'src="/static/tim_vogel.jpg"' in ABOUT
     for density in re.search(r'srcset="([^"]+)"', ABOUT).group(1).split(","):
         url = density.split()[0]
-        assert url.startswith("/static/") and (WEBAPP / url.removeprefix("/")).is_file(), url
+        assert url.startswith("/static/") and (GUI / url.removeprefix("/")).is_file(), url
     loaded = re.findall(r'(?:src|href)="([^"]+)"', re.sub(r"<a\s[^>]*>", "", ABOUT))
     assert loaded and all(url.startswith("/static/") for url in loaded), loaded
     for link in ("https://orcid.org/0000-0002-0539-4331",

@@ -16,7 +16,7 @@ from phoeniks.types import Layer, LayerStack
 
 ROOT = Path(__file__).parents[1]
 PAGE = ROOT / "docs" / "python" / "index.md"
-EXAMPLE = ROOT / "webapp" / "sample_data" / "coc"
+EXAMPLE = ROOT / "src" / "phoeniks" / "gui" / "sample_data" / "coc"
 # The page's cuvette: 1.25 mm windows around a 100 um gap
 WINDOW, GAP = 1.25e-3, 100e-6
 N_WINDOW, N_WATER, K_WATER = 1.95, 2.1, 0.05

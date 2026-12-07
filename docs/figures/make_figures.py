@@ -4,11 +4,10 @@ Run from the repository root:
 
     python docs/figures/make_figures.py
 
-The measured examples use the COC sample that ships with the GUI (webapp/sample_data/coc),
+The measured examples use the COC sample that ships with the GUI (src/phoeniks/gui/sample_data/coc),
 the rest are synthetic.
 """
 import logging
-import sys
 from pathlib import Path
 
 import matplotlib
@@ -30,7 +29,7 @@ logging.disable(logging.CRITICAL)
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "docs" / "assets" / "figures"
-SAMPLE = ROOT / "webapp" / "sample_data" / "coc"
+SAMPLE = ROOT / "src" / "phoeniks" / "gui" / "sample_data" / "coc"
 COC_D = 1.519e-3  # thickness quasi-space and the local algorithms agree on
 
 # The manual's own grounds and the GUI's colors, one set per theme. The manual shows the light
@@ -429,8 +428,7 @@ def quasi_space_gate(n=1.5, k=0.03, d=3e-3):
 def cost_runs(coc):
     """The oe cost pane on a good run, the measured example, and on a bad one, a synthetic strongly
     absorbing slab without fringes seeded 10 % too thin."""
-    sys.path.insert(0, str(ROOT / "webapp"))
-    import pipeline
+    from phoeniks.gui import pipeline
     cfg = ExtractionConfig()
     bad = synthetic_slab(1.5, 0.15, 3e-3)
     runs = [(pipeline.prepare_spectrum(coc, cfg), 1.517e-3, "good run, clear minimum"),

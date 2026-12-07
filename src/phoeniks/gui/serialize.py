@@ -1,7 +1,7 @@
 """Turning `THzData` into the JSON the browser plots.
 
 What crosses this boundary is data, never a figure. The browser draws it, and the
-library knows nothing of this webapp.
+library knows nothing of this GUI.
 
 Nothing here decides how anything looks. Colors, axes and layout are the frontend's
 business, and a reader of this module should not be able to tell what the plot looks

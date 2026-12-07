@@ -200,7 +200,7 @@ def test_to_csv_says_which_max_frequency_the_traces_were_interpolated_with(tmp_p
     """It sets the time grid, so it changes the numbers: a file written from a script says it."""
     from phoeniks import cut_time, extract, interpolate, load
     from phoeniks.io.text import read
-    folder = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
+    folder = Path(__file__).parents[1] / "src" / "phoeniks" / "gui" / "sample_data" / "coc"
     ref, sam = (read(folder / name).trace() for name in ("reference.csv", "sample.csv"))
     data = interpolate(cut_time(load(ref, sam)), max_frequency=12e12)
     assert data.interpolated.max_frequency == 12e12

@@ -6,7 +6,7 @@ import pytest
 from phoeniks import analyze_echoes, calculate_fft, cut_time, interpolate, load, window
 from phoeniks.io.text import read
 
-EXAMPLE = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
+EXAMPLE = Path(__file__).parents[1] / "src" / "phoeniks" / "gui" / "sample_data" / "coc"
 
 
 @pytest.fixture(scope="module")

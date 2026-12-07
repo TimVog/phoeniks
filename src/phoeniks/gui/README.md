@@ -1,8 +1,8 @@
-# phoeniks webapp
+# phoeniks GUI
 
 The front door. A consumer of the phoeniks library: it imports the pipeline stages,
-serves their results as JSON, and lets the browser draw them. The library never
-depends on this folder.
+serves their results as JSON, and lets the browser draw them. The rest of the library
+never imports this package, tests/test_top_level.py holds it to that.
 
 ## What it is
 
@@ -54,38 +54,29 @@ fields at once, so naming the cause would be guessing.
 ## Run it
 
 ```bash
-pip install -e .                          # the library, from the repo root
-pip install -r webapp/requirements.txt    # starlette, pydantic and uvicorn
+pip install -e ".[dev,docs]"              # from the repo root, the GUI's packages come with it
 
-cd webapp
-python run.py                             # a native window, needs pywebview
-python run.py --no-window                 # the same app, in a browser
-uvicorn main:app --reload                 # while working on the server itself
+phoeniks-gui                              # a native window (or python -m phoeniks.gui)
+phoeniks-gui --no-window                  # the same program, in a browser
+uvicorn phoeniks.gui.main:app --reload    # while working on the server itself
 ```
 
-`run.py` picks a free port unless given `--port`, and without pywebview installed it
-says so and points at `--no-window` rather than failing. Your own traces are loaded in
-the first step, one reference and one sample file (or pasted columns), each a text file
-in columns with a time and an amplitude column.
+`run.py` picks a free port unless given `--port`. Where pywebview has nothing to draw
+with, it opens the browser and says what is missing: WebView2 on Windows, WebKitGTK on
+Linux. Your own traces are loaded in the first step, one reference and one sample file
+(or pasted columns), each a text file in columns with a time and an amplitude column.
 
 ## Packaging
 
+The standalone builds, an executable for Windows, an app for macOS and a single file for
+Linux, are made by PyInstaller from `standalone/phoeniks.spec`. The same folder holds the
+scripts that make the icons and fetch the vendored scripts. See the spec for what each
+build decision is for.
+
 ```bash
 pip install pyinstaller
-cd webapp && pyinstaller phoeniks.spec
+cd standalone && pyinstaller phoeniks.spec
 ```
-
-Produces `dist/phoeniks/`, and `dist/phoeniks.app` on macOS.
-
-`pyinstaller phoeniks.spec -- --onefile` builds `dist/phoeniks-onefile.exe` instead, to
-measure a single-file start on Windows against the folder build. The folder build is the
-one that ships. A single file sounds tidier and is not: it is the
-same program carrying a 126 MB archive that it unpacks into a fresh temporary
-directory on every start. Measured on macOS, past the first run of a new binary, this
-folder build answers in 1 second every time and a single-file build took between 22
-and 45 seconds on every launch. A single thing to download is an installer or an
-archive around this folder, and on macOS the `.app` is already a folder the system
-presents as one item.
 
 Anything read from disk at runtime, which means the frontend, its vendored libraries
 and the example traces, is found through `resources.bundled` and never through
@@ -122,7 +113,7 @@ exactly, so neither becomes the special one.
 ## Tests
 
 ```bash
-cd webapp && pytest tests -v
+pytest tests/gui -v
 ```
 
 Four of them check the JavaScript and the markup against each other, because the
@@ -149,7 +140,7 @@ parentheses.
 | `readings.py` | named readings and, in one place, every threshold |
 | `serialize.py` | `THzData` to JSON. Data crosses, never figures |
 | `static/app.js` | the Vue app and the Plotly drawing |
-| `static/vendor/` | pinned local copies of Plotly and Vue, refreshed by `tools/fetch_vendor.py` |
+| `static/vendor/` | pinned local copies of Plotly and Vue, refreshed by `standalone/tools/fetch_vendor.py` |
 
 Read `static/vendor/README.md` before debugging a plot that does not appear. The
 Plotly bundle here is the basic one, and growing it is a deliberate step.
@@ -163,5 +154,6 @@ with the documentation extras installed:
 mkdocs build
 ```
 
-It writes the site into webapp/static/manual, where the GUI serves it. Until it is built, the
+It writes the site into src/phoeniks/gui/static/manual, where the GUI serves it, and a
+built wheel carries it. Until it is built, the
 GUI draws no "?" marks.

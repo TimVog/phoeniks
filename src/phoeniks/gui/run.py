@@ -1,17 +1,17 @@
 """Start phoeniks as a program rather than as a URL.
 
-    python run.py                 a native window
-    python run.py --no-window     serve only, and print the address
-    python run.py --port 8000     a fixed port instead of one the system picks
+    phoeniks-gui                  a native window (also python -m phoeniks.gui)
+    phoeniks-gui --no-window      serve only, and print the address
+    phoeniks-gui --port 8000      a fixed port instead of one the system picks
 
 The window is a pywebview shell around the same server, so there is no second
 toolchain and no console window, and it stays pure Python. The `--no-window` path
 serves the identical app to a browser, which costs nothing to keep and is how this
 runs on a machine with no display, in a test, or over a remote session.
 
-Everything here sits behind the main guard on purpose. The worker process is spawned
-rather than forked, and a spawned child re-imports this file, so anything at module
-level would run again in every worker.
+Everything here waits for start() on purpose. The worker process is spawned rather than
+forked, and a spawned child re-imports the module that started the program, so anything
+at module level there would run again in every worker.
 """
 
 from __future__ import annotations
@@ -26,7 +26,6 @@ import socket
 import sys
 import threading
 import time
-from pathlib import Path
 from typing import Any
 
 
@@ -82,7 +81,8 @@ def serve(port: int) -> tuple[Any, threading.Thread]:
         raise StartError(f"port {port} is in use by another program. Start phoeniks without "
                            "--port and it picks a free port itself.")
     import uvicorn
-    from main import app
+
+    from .main import app
 
     class Server(uvicorn.Server):
         """A uvicorn server that can run in a thread.
@@ -260,12 +260,46 @@ def ask_to_open_again(url: str, missing_webview2: bool) -> bool:
     return answer == yes
 
 
+# Said in the terminal when Linux has no WebKitGTK for pywebview to draw with
+LINUX_NOTE = ("phoeniks found no WebKitGTK to draw a window of its own with. On Ubuntu or Debian "
+              "it comes with\n    sudo apt install python3-gi gir1.2-webkit2-4.1\nand a virtual "
+              "environment sees it when made with --system-site-packages.")
+
+
+def linux_window_missing() -> bool:
+    """Whether pywebview has nothing to draw a window with on Linux.
+
+    pywebview installs there without a toolkit, since GTK's Python bindings compile against the
+    system's libraries and would break a plain pip install. Asked before the window is made, so
+    the program goes to the browser instead of failing inside webview.start.
+    """
+    if not sys.platform.startswith("linux"):
+        return False
+    import logging
+
+    from webview.guilib import initialize
+
+    # A missing toolkit is the expected case here, so pywebview's tracebacks for it stay quiet
+    logger = logging.getLogger("pywebview")
+    level = logger.level
+    logger.setLevel(logging.CRITICAL)
+    try:
+        initialize()
+    except Exception:
+        return True
+    finally:
+        logger.setLevel(level)
+    return False
+
+
 def in_browser(url: str, starter: threading.Thread, outcome: dict, missing_webview2: bool,
-               stop: threading.Event) -> None:
-    """The program in the default browser, for --browser and for Windows without WebView2.
+               stop: threading.Event, note: str = "") -> None:
+    """The program in the default browser, for --browser, for Windows without WebView2 and for
+    Linux without WebKitGTK.
 
     Opened once the server answers. On Windows a message box stands in for the window: Yes
-    opens the tab again, No quits. Elsewhere there is a terminal, and Ctrl+C quits.
+    opens the tab again, No quits. Elsewhere there is a terminal, which says note first, and
+    Ctrl+C quits.
     """
     import webbrowser
 
@@ -278,6 +312,8 @@ def in_browser(url: str, starter: threading.Thread, outcome: dict, missing_webvi
         while ask_to_open_again(url, missing_webview2):
             webbrowser.open(url)
         return
+    if note:
+        say(note)
     say(f"phoeniks is open in your browser at {url}, press Ctrl+C to stop")
     thread = outcome["served"][1]
     while thread.is_alive() and not stop.is_set():
@@ -290,7 +326,9 @@ def program_icon() -> str | None:
     has no icons folder beside it, so there this is None."""
     # GTK on Linux reads no .ico whose images are PNG, so it gets a PNG of its own
     name = {"darwin": "phoeniks.icns", "win32": "phoeniks.ico"}.get(sys.platform, "phoeniks.png")
-    icon = Path(__file__).resolve().parent / "icons" / name
+    from . import resources
+
+    icon = resources.bundled("icons", name)
     return str(icon) if icon.is_file() else None
 
 
@@ -305,7 +343,7 @@ def unblock_window_toolkit() -> None:
     "Unblock" in the file's properties does. Runs before pywebview is imported, and leaves
     a file it cannot change as it is.
     """
-    import resources
+    from . import resources
 
     if sys.platform != "win32" or not resources.is_frozen():
         return
@@ -357,7 +395,7 @@ def main() -> None:
         except ImportError as missing:
             # In a packaged build pywebview is not optional, it is bundled, so a
             # missing one means the bundle is broken rather than the machine.
-            import resources
+            from . import resources
 
             if resources.is_frozen():
                 raise SystemExit(
@@ -373,17 +411,21 @@ def main() -> None:
                 raise outcome["error"] from None
             thread = outcome["served"][1]
             say(f"pywebview is not installed, so phoeniks opens in your browser at {url}.\n"
-                "Install it with 'pip install -r requirements.txt' for a window of its own.\n"
+                "Install it with 'pip install pywebview' for a window of its own.\n"
                 "Press Ctrl+C to stop.")
             webbrowser.open(url)
             while thread.is_alive() and not stop.is_set():
                 stop.wait(0.5)
             return
 
+        if linux_window_missing():
+            in_browser(url, starter, outcome, False, stop, note=LINUX_NOTE)
+            return
+
         # The bridge is what the page may ask the operating system for. It exists
         # for one thing a local page cannot do for itself: a real save dialog. The
         # OS webview opens a blob URL inline instead of offering to save it.
-        from bridge import Bridge
+        from .bridge import Bridge
 
         # Without a splash the window is up at once with one line on the desktop's ground, so
         # the double click shows it was heard, and a dark desktop never sees a white webview.
@@ -462,7 +504,9 @@ def give_output_somewhere() -> None:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115
 
 
-if __name__ == "__main__":
+def start() -> None:
+    """The program, as the phoeniks-gui command, python -m phoeniks.gui and the packaged
+    build start it."""
     give_output_somewhere()
     # The worker processes are this program started again, and its launcher would show each of
     # them the splash screen once more. The workers inherit this and go without.

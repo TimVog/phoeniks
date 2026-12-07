@@ -35,7 +35,18 @@ dependencies = [
     "scipy>=1.13",
     "sympy>=1.12",
     "matplotlib>=3.9",
+    # The GUI, phoeniks-gui. Part of every install, so a plain "pip install phoeniks" starts it.
+    # pywebview brings its window toolkit on Windows and macOS. On Linux it needs the system's
+    # WebKitGTK, which pip cannot install, and without it the GUI opens in the browser.
+    "starlette>=0.46",
+    "pydantic>=2.9",
+    "uvicorn>=0.32",
+    "pywebview>=5.3",
+    "packaging",
 ]
+
+[project.scripts]
+phoeniks-gui = "phoeniks.gui.run:start"
 # Development dependencies
 [project.optional-dependencies]
 dev = [
@@ -74,6 +85,11 @@ describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match",
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/phoeniks"]
+
+# The manual is built by "mkdocs build" into the GUI and is gitignored, so it is named here to
+# go into the wheel and the sdist. A build without it gives a GUI that says how to build it.
+[tool.hatch.build]
+artifacts = ["src/phoeniks/gui/static/manual/"]
 
 [tool.ruff]
 target-version = "py312"

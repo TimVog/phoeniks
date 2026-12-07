@@ -14,11 +14,14 @@ from pathlib import Path
 
 import pytest
 
-WEBAPP = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(WEBAPP))
+from phoeniks.gui import main
+from phoeniks.gui.manual import TOPICS
 
-import main  # noqa: E402
-from manual import DOCS_DIR, TOPICS  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
+GUI = ROOT / "src" / "phoeniks" / "gui"
+# The markdown sources, read to check the manual registry against them
+DOCS_DIR = ROOT / "docs"
+
 
 # "## Heading { #anchor }", the attr_list spelling
 ANCHOR = re.compile(r"\{\s*#([A-Za-z0-9_-]+)\s*\}")
@@ -55,7 +58,7 @@ def test_anchors_are_unique_within_a_page():
 
 
 def test_the_markup_links_only_registered_topics():
-    used = set(MARKUP_TOPIC.findall((WEBAPP / "static" / "index.html").read_text("utf-8")))
+    used = set(MARKUP_TOPIC.findall((GUI / "static" / "index.html").read_text("utf-8")))
     assert used, "the markup names no manual topic"
     assert {f"step.{s}" for s in ("load", "preprocess", "signal", "window", "thickness",
                                   "extract", "save")} <= used, "every step has its mark"
@@ -65,11 +68,11 @@ def test_the_markup_links_only_registered_topics():
 
 def test_every_reading_has_its_section():
     """A check's mark is "check." plus its reading id, so each reading needs that topic."""
-    ids = set(READING_ID.findall((WEBAPP / "readings.py").read_text("utf-8")))
+    ids = set(READING_ID.findall((GUI / "readings.py").read_text("utf-8")))
     assert ids, "no reading ids found, the pattern no longer matches readings.py"
     missing = sorted(i for i in ids if f"check.{i}" not in TOPICS)
     assert not missing, f"readings with no manual section: {missing}"
-    script = (WEBAPP / "static" / "app.js").read_text("utf-8")
+    script = (GUI / "static" / "app.js").read_text("utf-8")
     assert "manualButton(`check.${r.id}`)" in script, "the checks no longer draw their mark"
 
 
@@ -81,7 +84,7 @@ def test_the_api_hands_over_every_topic():
 
 
 def test_the_manual_window_takes_only_this_program_and_a_hex_ground():
-    import bridge
+    from phoeniks.gui import bridge
     assert bridge.local_url("http://127.0.0.1:8123/static/manual/app/steps.html#load")
     assert not bridge.local_url("/static/manual/app/steps.html")
     assert not bridge.local_url("https://example.org/")
@@ -95,7 +98,7 @@ def test_a_second_question_mark_brings_the_open_manual_to_the_front(monkeypatch)
     import sys
     import types
 
-    import bridge
+    from phoeniks.gui import bridge
     calls = []
 
     class Window:
@@ -131,8 +134,7 @@ def test_a_manual_opened_later_gets_the_title_bar_in_force(monkeypatch):
     import sys
     import types
 
-    import bridge
-    import titlebar
+    from phoeniks.gui import bridge, titlebar
     applied = []
     monkeypatch.setattr(titlebar, "apply", lambda *state: applied.append(state))
 
@@ -161,7 +163,7 @@ def test_a_manual_opened_later_gets_the_title_bar_in_force(monkeypatch):
 
 def test_the_manual_wears_the_app_colours_where_material_sees_them():
     sheet = (DOCS_DIR / "assets" / "phoeniks.css").read_text("utf-8")
-    style = (WEBAPP / "static" / "style.css").read_text("utf-8")
+    style = (GUI / "static" / "style.css").read_text("utf-8")
     scoped = set(re.findall(r'\[data-md-color-scheme="(\w+)"\]\s*\{', sheet))
     assert scoped == {"default", "slate"}
     for block in re.finditer(r"([^{}]*)\{([^}]*)\}", sheet):
@@ -211,7 +213,7 @@ def test_the_manual_is_opened_in_the_app_theme():
     config = (DOCS_DIR.parent / "mkdocs.yml").read_text("utf-8")
     schemes = re.findall(r"^\s+scheme:\s*(\w+)", config, flags=re.M)
     assert schemes == ["default", "slate"], "light first, then dark, as overrides/main.html assumes"
-    script = (WEBAPP / "static" / "app.js").read_text("utf-8")
+    script = (GUI / "static" / "app.js").read_text("utf-8")
     assert 'searchParams.set("theme"' in script, "the manual link no longer carries the theme"
 
 

@@ -10,13 +10,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-import sys
 from pathlib import Path
 
-WEBAPP = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(WEBAPP))
+from phoeniks.gui import main
 
-import main  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
+GUI = ROOT / "src" / "phoeniks" / "gui"
+
 
 OWN = "127.0.0.1:8765"
 BODY = json.dumps({"name": "trace.csv", "head": base64.b64encode(b"time,signal\n").decode()})

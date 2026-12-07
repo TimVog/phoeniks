@@ -10,7 +10,7 @@ from phoeniks.thickness import median_thickness, refine_single, refine_thickness
 from phoeniks.thickness import refine as refine_module
 from phoeniks.types import ThicknessResult
 
-EXAMPLE = Path(__file__).parents[1] / "webapp" / "sample_data" / "coc"
+EXAMPLE = Path(__file__).parents[1] / "src" / "phoeniks" / "gui" / "sample_data" / "coc"
 
 
 @pytest.fixture(scope="module")

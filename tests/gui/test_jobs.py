@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
-WEBAPP = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(WEBAPP))
+from phoeniks.gui import jobs
 
-import jobs  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
+GUI = ROOT / "src" / "phoeniks" / "gui"
+
 
 
 class Gone:

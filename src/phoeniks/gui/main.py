@@ -1,8 +1,8 @@
-"""Phoeniks webapp, the front door.
+"""The phoeniks GUI's server, the front door.
 
 A consumer of the phoeniks library. It imports the pipeline stages, serves their
-results as JSON, and lets the browser draw them. The library knows nothing about
-this folder, which is the decoupling rail worth keeping.
+results as JSON, and lets the browser draw them. The rest of the library never imports
+phoeniks.gui, which is the decoupling rail worth keeping (tests/test_top_level.py).
 
 The screen is a rail of steps in the order the work is done, not a form. Step one
 loads the traces and runs echo analysis, and answers with the time domain view and
@@ -10,9 +10,8 @@ what the detector did. Step two windows, transforms and extracts n and alpha. Ea
 step carries its own readings, which say how far the extraction trusts itself.
 
 Run it:
-    pip install -e .                          # the library, from the repo root
-    pip install -r webapp/requirements.txt    # starlette, pydantic and uvicorn
-    cd webapp && uvicorn main:app --reload     # http://127.0.0.1:8000
+    phoeniks-gui                                         # the program, see run.py
+    uvicorn phoeniks.gui.main:app --reload               # the server alone, http://127.0.0.1:8000
 """
 
 from __future__ import annotations
@@ -24,17 +23,6 @@ from contextlib import asynccontextmanager, contextmanager
 from functools import lru_cache
 from typing import Literal, get_type_hints
 
-import jobs
-import licenses
-import manual
-import readings
-import resources
-import results
-import serialize
-import session
-import traces
-import work
-from pipeline import config_from, echo_stage, prepare_spectrum, preprocess_stage
 from pydantic import BaseModel, Field, ValidationError, ValidationInfo, field_validator
 from pydantic_core import to_jsonable_python
 from starlette.applications import Starlette
@@ -51,6 +39,9 @@ from starlette.staticfiles import StaticFiles
 from phoeniks.io import text
 from phoeniks.io.session import check_material
 from phoeniks.utils.provenance import provenance
+
+from . import jobs, licenses, manual, readings, resources, results, serialize, session, traces, work
+from .pipeline import config_from, echo_stage, prepare_spectrum, preprocess_stage
 
 STATIC = resources.bundled("static")
 # The bundled examples, one folder per measurement holding reference.csv and sample.csv. They
@@ -264,7 +255,7 @@ def _reported():
 
 
 # The worker imports work and through it the library, so a spare can have them ready
-RUNNER = jobs.JobRunner(warm=("work",))
+RUNNER = jobs.JobRunner(warm=(f"{__package__}.work",))
 ROUTES: list = []
 
 

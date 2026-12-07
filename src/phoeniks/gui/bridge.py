@@ -38,7 +38,7 @@ class Bridge:
 
     def title_bar(self, chosen: str, dark: bool, caption: str = "", text: str = "") -> None:
         """The windows' title bars in the theme the page shows, see titlebar.apply."""
-        import titlebar
+        from . import titlebar
 
         self._title_bar = (chosen, bool(dark), hex_triplet(caption), hex_triplet(text))
         titlebar.apply(*self._title_bar)
@@ -84,7 +84,7 @@ class Bridge:
             options["background_color"] = ground
         window = webview.create_window(title, url, **options)
         if self._title_bar is not None:
-            import titlebar
+            from . import titlebar
 
             state = self._title_bar
             window.events.shown += lambda: titlebar.apply(*state)
@@ -98,8 +98,9 @@ class Bridge:
         returns only a name. A binary file is refused by its start and comes back as the
         reason instead, so it is never read in full and sent through the page.
         """
-        import traces
         import webview
+
+        from . import traces
 
         window = webview.windows[0]
         chosen = window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=False)

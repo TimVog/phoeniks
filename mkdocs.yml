@@ -10,14 +10,18 @@ use_directory_urls: false
 
 # Built into the app's static tree, so the app serves its own manual and it reads offline.
 # The directory is generated and gitignored.
-site_dir: webapp/static/manual
+site_dir: src/phoeniks/gui/static/manual
+
+# The script that draws the figures is no page, and the built manual ships in the wheel
+exclude_docs: |
+  figures/
 
 theme:
   name: material
   # One template override, so the manual takes the app's theme from the link that opens it
   custom_dir: overrides
   language: en
-  # The program's logo as the tab icon, a copy that webapp/icons/make_icons.py keeps in step
+  # The program's logo as the tab icon, a copy that standalone/icons/make_icons.py keeps in step
   favicon: assets/logo.svg
   # The theme fetches Roboto from Google Fonts by default, which is a request to a
   # third party on every page view and a request that simply hangs with no network.

@@ -26,7 +26,7 @@
 # **The data files.** The frontend, its vendored Plotly and Vue, and the example
 # traces are read from disk at runtime, so PyInstaller has no way to find them by
 # following imports. They are unpacked next to the executable and located through
-# `resources.bundled`, never through `__file__`.
+# `resources.bundled`, never through `__file__`. They live in src/phoeniks/gui.
 #
 # **The uvicorn imports.** uvicorn chooses its event loop and its HTTP parser at
 # runtime by importing a name it has just decided on, which static analysis cannot
@@ -39,8 +39,8 @@
 # Windows it is EdgeChromium, and neither needs Qt.
 #
 # **multiprocessing.** The extraction runs in a spawned child, which in a frozen
-# program means the executable re-launching itself. `multiprocessing.freeze_support()`
-# at the very top of run.py is what makes that work rather than starting a second
+# program means the executable re-launching itself. `multiprocessing.freeze_support()`,
+# called first thing in run.start, is what makes that work rather than starting a second
 # copy of the whole application.
 #
 # **The splash screen.** On Windows the window needs .NET, and with Python's own start
@@ -72,6 +72,7 @@ options = parser.parse_args()
 import phoeniks._version as baked
 
 repo = Path(SPECPATH).parent
+gui = repo / "src" / "phoeniks" / "gui"
 head = subprocess.run(["git", "-C", str(repo), "rev-parse", "--short", "HEAD"],
                       capture_output=True, text=True).stdout.strip()
 changed = subprocess.run(["git", "-C", str(repo), "status", "--porcelain",
@@ -85,15 +86,14 @@ if changed:
                      "show. Commit them, then run 'pip install -e . --no-deps'.")
 
 datas = [
-    ("static", "static"),
-    ("sample_data", "sample_data"),
+    (str(gui / "static"), "static"),
+    (str(gui / "sample_data"), "sample_data"),
 ]
 
 # What the program is built on, with every license text, for the about window. Written here
 # from the package metadata of the build environment, which the program does not carry. With
 # PyInstaller, whose launcher is part of the executable, and Tcl/Tk where the splash needs it.
-sys.path.insert(0, SPECPATH)
-import licenses
+from phoeniks.gui import licenses
 
 built_on = licenses.write(Path(workpath) / licenses.BUNDLED_NAME, extra=["pyinstaller"],
                           tcl_tk=sys.platform != "darwin")
@@ -122,7 +122,7 @@ excludes = [
 ]
 
 analysis = Analysis(
-    ["run.py"],
+    ["phoeniks_gui.py"],
     pathex=[],
     binaries=[],
     datas=datas,
@@ -137,7 +137,7 @@ pyz = PYZ(analysis.pure)
 
 # The program's icon, made from static/logo.svg by icons/make_icons.py. On Windows the
 # window and the taskbar take it from the executable.
-ICON = str(Path(SPECPATH) / "icons" / ("phoeniks.icns" if sys.platform == "darwin" else "phoeniks.ico"))
+ICON = str(gui / "icons" / ("phoeniks.icns" if sys.platform == "darwin" else "phoeniks.ico"))
 
 splash = None
 if sys.platform != "darwin":
@@ -212,5 +212,5 @@ else:
 # .app is itself a directory that the system presents as a single item, which is the
 # other half of why a single-file build buys nothing here.
 if sys.platform == "darwin" and not options.onefile:
-    app = BUNDLE(collect, name="phoeniks.app", icon=str(Path(SPECPATH) / "icons" / "phoeniks.icns"),
+    app = BUNDLE(collect, name="phoeniks.app", icon=str(gui / "icons" / "phoeniks.icns"),
                  bundle_identifier="io.github.timvog.phoeniks")
