@@ -360,17 +360,6 @@ select.unit { padding: 0 0.2rem; font-size: 0.85em; border-color: transparent; b
 select.unit:hover, select.unit:focus { border-color: var(--line); background: var(--bg); }
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 
-/* A field whose value the program just wrote. One signal for that everywhere: the green pulse
-   means this number was filled in for you, and it is the same mark on a derived field as on
-   the partner of a conjugate pair inside a route. Distinct from `input[readonly]`, which says
-   something else entirely, that the field cannot be typed in while another route owns it. The
-   two never conflict because they answer different questions, was it written and may I edit. */
-@keyframes wrote {
-  0%, 100% { box-shadow: 0 0 0 0 transparent; }
-  30% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 45%, transparent); }
-}
-input.wrote { animation: wrote 1.1s ease-out; }
-
 /* Where a flagged reading sends you. The field is focused when it arrives, so the focus ring
    is already there and a second ring on top of it reads as a smear. The ring itself alternates
    instead, and ends on the focus color, so it is one mark changing rather than two competing. */

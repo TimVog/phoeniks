@@ -26,6 +26,9 @@ from a file, or from a measurement of the empty cuvette.
 **Load one reference and one sample measurement. Each measurement should have a time column and an
 amplitude column.**
 
+The example banner of step 1 stands at the top of this step as well. Here **load example**
+fills both sections at once.
+
 Each measurement has its own section, headed by a small drawing of what the beam passed
 through: air for the reference, the slab for the sample. A section folds to one line once its
 trace is read with a known time unit, and for the sample once the material is named. The line

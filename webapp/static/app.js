@@ -1426,29 +1426,33 @@ function readPasted(role) {
   }
 }
 
+// The example banner stands on the first two steps, and both show the same choice
+const EXAMPLE_PICKERS = [["example", "load-example"], ["example-load", "load-example-load"]];
+
 async function loadExamples() {
   const payload = await call("GET", "/api/examples");
-  const select = $("example");
-  for (const example of payload.examples) {
-    const option = document.createElement("option");
-    option.value = example.name;
-    option.textContent = example.label;
-    select.append(option);
+  for (const [pick, go] of EXAMPLE_PICKERS) {
+    const select = $(pick);
+    for (const example of payload.examples) {
+      const option = document.createElement("option");
+      option.value = example.name;
+      option.textContent = example.label;
+      select.append(option);
+    }
+    $(go).disabled = !payload.examples.length;
   }
-  $("load-example").disabled = !payload.examples.length;
 }
 
-// An example chosen on the first step. Its material is named there at once, so the change is
-// seen where it happens. Its traces are put in their slots, and logged, once the load step is
-// entered, as nothing is loaded before its step.
+// An example chosen on the first step goes into the sections, and the log, once the load step
+// is entered, as nothing is loaded before its step. Chosen on the load step, it goes in at once.
+// Its material's name replaces a typed one: the example is a measurement of that material.
 let pendingExample = null;
 
-async function loadExample() {
+async function loadExample(pick) {
   try {
-    pendingExample = await call("POST", "/api/example", { name: $("example").value });
+    pendingExample = await call("POST", "/api/example", { name: $(pick).value });
     materialFrom = null;
-    suggestMaterial(pendingExample.sample.material);
-    flashWritten($("material"));
+    if (current === "load") adoptPendingExample();
   } catch (error) {
     fail(String(error.message || error));
   }
@@ -1463,13 +1467,6 @@ function adoptPendingExample() {
     adopt(role, both[role], true, false);
   }
   loadChanged();
-}
-
-// A short ring around a field the program has just filled in
-function flashWritten(el) {
-  el.classList.remove("wrote");
-  void el.offsetWidth;   // restarts the animation when the same field is written again
-  el.classList.add("wrote");
 }
 
 function mountLoad() {
@@ -1506,7 +1503,13 @@ function mountLoad() {
     const file = $("file-input").files[0];
     if (file) readFile($("file-input").dataset.slot, file);
   });
-  $("load-example").addEventListener("click", loadExample);
+  for (const [pick, go] of EXAMPLE_PICKERS) {
+    $(go).addEventListener("click", () => loadExample(pick));
+    // Both banners show the same choice
+    $(pick).addEventListener("change", () => {
+      for (const [other] of EXAMPLE_PICKERS) $(other).value = $(pick).value;
+    });
+  }
   updateRail();
 }
 

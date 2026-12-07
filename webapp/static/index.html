@@ -126,6 +126,11 @@
       <section class="panel" data-panel="load">
         <p class="lede say">Load one reference and one sample trace, each from a file (e.g. .csv,
           .txt, ...) or pasted, and name the material of the sample.</p>
+        <!-- The same banner as on the first step, where a newcomer looks for the example too.
+             Here it fills both sections at once. -->
+        <p class="example-banner">New to phoeniks? Try it with an example measurement:
+          <select id="example-load" aria-label="example measurement"></select>
+          <button type="button" id="load-example-load">load example</button></p>
         <div class="slots">
           <details class="slot" id="reference-slot" data-slot="reference" open>
             <!-- What the beam passed through, drawn as on the geometry cards. Answered, the
