@@ -49,6 +49,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from phoeniks.io import text
+from phoeniks.io.session import check_material
 from phoeniks.utils.provenance import provenance
 
 STATIC = resources.bundled("static")
@@ -188,6 +189,8 @@ def _extract_params(request: ExtractRequest) -> dict:
     params = request.model_dump()
     params["material"] = (request.material or "").strip() or traces.material_name(
         request.sample.model_dump())
+    # It names the result file: refused before the run, which would be lost at its end
+    check_material(params["material"])
     return params
 
 

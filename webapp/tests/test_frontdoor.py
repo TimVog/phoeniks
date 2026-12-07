@@ -1956,18 +1956,19 @@ def test_a_save_that_fails_halfway_leaves_the_last_good_zip(tmp_path, monkeypatc
 
 
 def test_an_empty_name_saves_as_session_and_a_paste_is_kept_by_its_role(tmp_path):
-    """A session name left empty saves as "session", one that cannot be a file is refused. A
-    material's file says in the log how it was named. Pasted text has no file name, so raw/ keeps
-    it as <role>.txt."""
+    """A session name left empty saves as "session". A session's or a material's name that cannot
+    be a file is refused. Pasted text has no file name, so raw/ keeps it as <role>.txt."""
     job = finished_job()
     with pytest.raises(main.HTTPException, match="cannot be a file name"):
         main.save(save_request(tmp_path, "../etc", job))
     assert list(tmp_path.iterdir()) == []
-    # A material's name is kept as written, its file named with "_" for what a file cannot hold
-    assert main.save(save_request(tmp_path, "blend", job, material="PE/PP"))["result"] == "PE_PP.csv"
-    held = zipped(tmp_path / "blend.zip")
-    assert "# material = PE/PP\n" in held["blend/runs/run-001/PE_PP.csv"].decode()
-    assert "PE_PP.csv: the result file of PE/PP" in held["blend/runs/run-001/log.txt"].decode()
+    # The material's name names its file: refused when renamed at save, and before a run starts
+    with pytest.raises(main.HTTPException, match="also names its result file"):
+        main.save(save_request(tmp_path, "blend", job, material="PE/PP"))
+    request = main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM, material="PE/PP")
+    with pytest.raises(main.HTTPException, match="also names its result file"):
+        main.submit_job(request)
+    assert list(tmp_path.iterdir()) == []
     assert main.save(save_request(tmp_path, "  ", job))["file"] == "session.zip"
 
     text = (WEBAPP / "sample_data" / "coc" / "reference.csv").read_text(encoding="utf-8")
@@ -1979,6 +1980,23 @@ def test_an_empty_name_saves_as_session_and_a_paste_is_kept_by_its_role(tmp_path
     assert held["pasted/raw/reference.txt"] == text.encode("utf-8")
     assert "# reference_file = raw/reference.txt\n" in held["pasted/runs/run-001/COC.csv"].decode()
     measurement()  # the example back in the slots, for the tests after this one
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run the page's check")
+def test_the_page_refuses_a_material_name_as_the_library_does():
+    """The page says it as the name is typed, the library refuses it when the run starts: both
+    must agree, or the run waits for nothing or starts to be refused."""
+    from phoeniks.io.session import check_name
+    source = (WEBAPP / "static" / "app.js").read_text(encoding="utf-8")
+    start = source.index("const RESERVED")
+    check = source[start:source.index("function drawMaterialCheck", start)]
+    names = ["COC", "PTFE 0.5 mm", "Äquator (100)", "Si <100>", "PE/PP", "a:b", "what?", 'say "x"',
+             "a|b", "a*b", "back\\slash", ".hidden", "CON", "lpt1.x", "com10", "x" * 96, "x" * 97,
+             "tab\there"]
+    script = check + f"for (const n of {json.dumps(names)}) console.log(materialProblem(n) === null);"
+    page = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
+    said = [line == "true" for line in page.stdout.split()]
+    assert said == [check_name(f"{n}.csv") is None for n in names]
 
 
 def test_back_never_sits_where_a_forward_action_appears():

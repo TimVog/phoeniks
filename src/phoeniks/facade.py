@@ -8,7 +8,7 @@ from .config import ExtractionConfig
 from .extraction.optimization import OptimizationConfig, optimize_refractive_index
 from .io.loader import load
 from .io.material import load_material_bytes
-from .io.session import as_input, result_file_name
+from .io.session import _check_file_names, as_input, check_material
 from .io.text import Trace
 from .preprocessing.echo_analysis import analyze_echoes
 from .preprocessing.freq_data import calculate_fft
@@ -142,6 +142,8 @@ class Solve:
     notes: dict[str, str] | None = None
 
     def __post_init__(self):
+        # The name also names the result file: refused here rather than after the computation
+        check_material(self.material)
         for role in ("reference", "sample"):
             value = getattr(self, role)
             if not isinstance(value, Measurement):
@@ -342,6 +344,7 @@ def extract(*solves, thickness: float | str | None = None, material: str | None 
     names = [solve.material for solve in solves]
     if len(set(names)) != len(names):
         raise ValueError(f"a material is solved once per extract(), got {names}")
+    _check_file_names(names)
     # Which materials a later Solve reads: those are written now, on the full grid
     read_later = {layer.name for solve in solves[1:]
                   for layer in (*solve.sample.layers, *solve.reference.layers)
@@ -366,7 +369,7 @@ def extract(*solves, thickness: float | str | None = None, material: str | None 
                     inputs |= as_input(measurement.trace, measurement.name).keys(role)
             content = result._to_csv(None, material=solve.material, columns=("alpha", "k"),
                                     full_grid=True, header_extra=inputs, notes=solve.notes)
-            name = result_file_name(solve.material)
+            name = f"{solve.material}.csv"
             files[name] = content
             known[solve.material] = load_material_bytes(content, name)
     return Result(tuple(solves), data, files)

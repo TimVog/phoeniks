@@ -1142,3 +1142,7 @@ button.link {
 .geometry .wall { fill: color-mix(in srgb, var(--muted) 30%, transparent); }
 /* Each layer named under its drawing, L1 the first the beam meets, as the result file counts */
 .geometry .layer { fill: var(--muted); font-size: 11px; font-style: italic; text-anchor: middle; }
+
+/* A field whose value cannot be used, said beside it, and what waits for it stays shut */
+input.is-refused { border-color: var(--bad); }
+#material-file { color: var(--bad); }

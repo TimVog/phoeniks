@@ -131,29 +131,43 @@ def test_a_zip_that_is_no_session_is_left_alone(tmp_path, members, overwrite):
         save_result(_coc(), path, overwrite=overwrite)
 
 
-@pytest.mark.parametrize("material, file", [
-    ("COC", "COC.csv"), ("Si <100>", "Si _100_.csv"), ("PE/PP blend", "PE_PP blend.csv"),
-    ("COC: Topas 6017", "COC_ Topas 6017.csv"), ("what?", "what_.csv"), ("CON", "CON_.csv"),
-    (".hidden", "_hidden.csv"), ("ends with a dot.", "ends with a dot_.csv"),
-])
-def test_a_material_is_saved_under_its_name_with_what_a_file_cannot_hold_replaced(material, file):
-    from phoeniks.io.session import result_file_name
-    assert result_file_name(material) == file
-    assert check_name(file) is None
+@pytest.mark.parametrize("material", ["Si <100>", "PE/PP blend", "COC: Topas 6017", "what?",
+                                      "CON", ".hidden"])
+def test_a_material_that_cannot_name_a_file_is_refused_before_anything_is_computed(
+        material, monkeypatch):
+    """The name also names the result file. Refused when the Solve is made, from the short form
+    as well, so no run is lost to it."""
+    import phoeniks.facade as facade
+    ref, sam = (read(EXAMPLE / f"{role}.csv").trace() for role in ("reference", "sample"))
+
+    def computed(*args, **kwargs):
+        raise AssertionError("nothing may be computed for a name that is refused")
+    monkeypatch.setattr(facade, "load", computed)
+    with pytest.raises(ValueError, match="also names its result file"):
+        Solve(material, ref, sam)
+    with pytest.raises(ValueError, match="also names its result file"):
+        extract(ref, sam, thickness=1.5177e-3, material=material)
 
 
-def test_the_header_keeps_the_material_as_written_and_the_log_says_how_the_file_is_named(tmp_path):
-    files = {role: read(EXAMPLE / f"{role}.csv") for role in ("reference", "sample")}
-    result = extract(files["reference"].trace(), files["sample"].trace(), thickness=1.5177e-3,
-                     material="PE/PP blend")
-    saved = save_result(result, tmp_path / "x.zip")
-    assert saved.files[0] == "runs/run-001/PE_PP blend.csv"
-    members = _members(tmp_path / "x.zip")
-    assert "# material = PE/PP blend\n" in members["runs/run-001/PE_PP blend.csv"].decode()
-    assert "PE_PP blend.csv" in members["runs/run-001/log.txt"].decode()
+def test_a_material_line_that_cannot_name_a_file_is_refused_before_anything_is_computed(
+        tmp_path, monkeypatch):
+    """The short form names the material from the sample file's material line: checked alike."""
+    import phoeniks.facade as facade
+    text = (EXAMPLE / "sample.csv").read_text(encoding="utf-8")
+    lines = [line for line in text.splitlines(keepends=True) if not line.startswith("# material")]
+    (tmp_path / "sample.csv").write_text("# material = PE/PP\n" + "".join(lines), encoding="utf-8")
+    ref, sam = read(EXAMPLE / "reference.csv").trace(), read(tmp_path / "sample.csv").trace()
+    monkeypatch.setattr(facade, "load", lambda *a, **k: pytest.fail("computed"))
+    with pytest.raises(ValueError, match="also names its result file"):
+        extract(ref, sam, thickness=1.5177e-3)
 
 
-def test_two_materials_that_would_share_a_file_are_refused(tmp_path):
+def test_two_materials_that_would_share_a_file_are_refused():
     from phoeniks.io.session import _check_file_names
-    with pytest.raises(ValueError, match="same file"):
-        _check_file_names(["PE/PP", "PE:PP"])
+    with pytest.raises(ValueError, match="one file"):
+        _check_file_names(["water", "Water"])
+
+
+def test_a_clean_run_says_so_in_its_log(tmp_path):
+    save_result(_coc(), tmp_path / "COC.zip")
+    assert _members(tmp_path / "COC.zip")["runs/run-001/log.txt"] == b"phoeniks gave no warning.\n"

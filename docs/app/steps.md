@@ -10,7 +10,7 @@ and changing one of its fields clears every step after it.
 | Field | Meaning |
 |-------|---------|
 | geometry | A single slab, one layer of the material with air on both sides. The reference beam passes through air only. |
-| material name | The result is saved as `<material>.csv`, and the name is also written to the header of `<material>.csv`. A character a file name cannot hold, such as `/` or `:`, becomes `_` in the file's name: `PE/PP` is saved as `PE_PP.csv`, the header keeps `PE/PP`. The step says so as the name is typed. |
+| material name | The result is saved as `<material>.csv`, and the name is also written to the header of `<material>.csv`. So the name has to be a file name on every system: no characters such as `/`, `:`, `?` or `*`, and no dot at its start. The step says so as the name is typed, and the extraction waits until the name can be used. |
 
 To try phoeniks without your own data, choose an example measurement at the top of this step
 and press **load example**. The example sets the geometry and the material name. Then press

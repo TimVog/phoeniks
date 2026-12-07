@@ -986,6 +986,8 @@ function updateRail() {
   // a bound, or anything in a step before, clears the result and brings run back.
   $("stop").hidden = !running;
   $("run").hidden = current !== "extract" || running || Boolean(lastResult);
+  // The material's name names the result file: a run waits while it cannot
+  $("run").disabled = materialProblem() !== null;
   // With the data to say the thickness, computing it is what comes next, so it takes next's
   // place where the hand already is. Once it ran, next is back, and stays shut if it found
   // nothing until a value is entered.
@@ -2046,23 +2048,42 @@ function suggestMaterial(name) {
   if (materialFrom === "user") return;
   $("material").value = materialSuggested;
   materialFrom = materialSuggested ? "input" : null;
-  drawMaterialFile();
+  drawMaterialCheck();
 }
 
 function materialName() {
   return $("material").value.trim() || null;
 }
 
-// The result file is named after the material, each character a file name cannot hold replaced
-// by "_", as phoeniks.io.session.result_file_name does. The header keeps the name as typed.
-function drawMaterialFile() {
-  const name = $("material").value.trim();
-  const file = name.replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, "_").replace(/^\./, "_")
-    .replace(/\.$/, "_");
-  const note = $("material-file");
-  note.hidden = !name || file === name;
-  note.textContent = note.hidden ? "" : `Its result file will be ${file}.csv: a file name cannot `
-    + "hold every character of the name. The file itself states the name as typed.";
+// The material's name also names its result file, <material>.csv, so it has to be a file name on
+// Windows, macOS and Linux, as phoeniks.io.session.check_name says. Said as the name is typed,
+// and the run waits, so no run is lost to it. The server checks again when the run starts.
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+function materialProblem(name = ($("material").value || "").trim()) {
+  const forbidden = name.match(/[<>:"/\\|?*\x00-\x1f\x7f]/);
+  if (forbidden) {
+    const shown = forbidden[0] < " " || forbidden[0] === "\x7f" ? "a control character" : `"${forbidden[0]}"`;
+    return `A file name cannot hold ${shown}, and the result file is named after the material. `
+      + "Name the material otherwise.";
+  }
+  if (name.startsWith(".")) {
+    return "A file name starting with a dot is hidden on macOS and Linux, and the result file is "
+      + "named after the material. Name the material otherwise.";
+  }
+  if (RESERVED.test(name.split(".")[0])) {
+    return `Windows keeps ${name.split(".")[0]} for a device, and the result file is named after `
+      + "the material. Name the material otherwise.";
+  }
+  if (name.length > 96) return "The name is too long for a file name, 96 characters at most.";
+  return null;
+}
+
+function drawMaterialCheck() {
+  const problem = materialProblem();
+  $("material-file").hidden = problem === null;
+  $("material-file").textContent = problem || "";
+  $("material").classList.toggle("is-refused", problem !== null);
 }
 
 // The sample file's name without its extension, "coc_sample.csv" giving "coc_sample". A
@@ -2519,7 +2540,8 @@ function mount() {
   });
   $("material").addEventListener("input", () => {
     materialFrom = "user";
-    drawMaterialFile();
+    drawMaterialCheck();
+    updateRail();
     drawSave();
   });
   $("material").addEventListener("change", () => {
