@@ -1768,7 +1768,7 @@ function drawPulse() {
   ], Object.assign(base(c, `pulse ${tracesRevision}`), {
     margin: { l: 70, r: 20, t: 30, b: 60 }, hovermode: "closest",
     legend: { orientation: "h", x: 0, y: 1.08, font: { color: c.muted } },
-    xaxis: axis(c, { anchor: "y2", range: [-p.view_ps, p.view_ps],
+    xaxis: axis(c, { anchor: "y2", range: [-p.view_ps, p.view_right_ps ?? p.view_ps],
                      title: { text: "Time from the sample peak (ps)" } }),
     yaxis: axis(c, { domain: [0.55, 1], title: { text: "Amplitude (a.u.)" }, exponentformat: "power" }),
     yaxis2: axis(c, { domain: [0, 0.45], type: "log", title: { text: "Envelope (a.u.)" },

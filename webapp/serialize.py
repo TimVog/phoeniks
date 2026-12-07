@@ -213,13 +213,16 @@ def pulse_payload(data: THzData, pulse: dict, echoes) -> dict:
 
     Time runs from the sample's peak. The data spans +- 20 reference widths so the extent can
     grow inside it, the view +- 10, set from the measured width so it stays while the extent
-    moves.
+    moves. A first echo found further out widens both to the right: the range is set to end
+    before it, so it has to be in sight.
     """
     interpolated = data.interpolated
     time = interpolated.time
     ref, sam = interpolated.ref_time_signal, interpolated.sam_time_signal
     fwhm, peak, delay = pulse["ref_fwhm"], pulse["peak"], pulse["delay"]
-    view = (time >= peak - 20 * fwhm) & (time <= peak + 20 * fwhm)
+    echo = float(echoes.echo_times[0] - peak) if len(echoes.echo_times) else None
+    right = max(10 * fwhm, echo + 3 * fwhm) if echo is not None else 10 * fwhm
+    view = (time >= peak - 20 * fwhm) & (time <= peak + max(20 * fwhm, right))
     shown = time[view]
     moved = np.interp(shown - delay, time, ref, left=0.0, right=0.0)
     ref_env = np.interp(shown - delay, time, np.abs(hilbert(ref)), left=np.nan, right=np.nan)
@@ -232,6 +235,7 @@ def pulse_payload(data: THzData, pulse: dict, echoes) -> dict:
         "reference_envelope": _series(ref_env),
         "extent_ps": [float((lo - peak) * PS), float((hi - peak) * PS)],
         "view_ps": float(10 * fwhm * PS),
+        "view_right_ps": float(right * PS),
         "peak_ps": float(peak * PS),
         "delay_ps": float(delay * PS),
         # The medium the sample replaces, for where its echoes can arrive
@@ -239,6 +243,5 @@ def pulse_payload(data: THzData, pulse: dict, echoes) -> dict:
         "width_ps": float(fwhm * PS),
         "sam_fwhm_ps": float(pulse["sam_fwhm"] * PS),
         "half_width": float(pulse["half_width"]),
-        "first_echo_ps": (float((echoes.echo_times[0] - peak) * PS)
-                          if len(echoes.echo_times) else None),
+        "first_echo_ps": None if echo is None else float(echo * PS),
     }

@@ -265,8 +265,8 @@ def signal_readings(data: THzData) -> list[Reading]:
         out.append(Reading(
             id="echo.separation",
             label="Echo separation",
-            value=f"{spacing * 1e12:.2f} ps ({widths:.1f} × FWHM)",
-            short=f"{widths:.1f} × FWHM",
+            value=f"{spacing * 1e12:.2f} ps ({widths:.1f} \u00d7 FWHM)",
+            short=f"{widths:.1f} \u00d7 FWHM",
             state="ok" if widths >= ECHO_SEPARATION_WARN else "warn",
             better="echoes further from the main pulse",
             field="echo_n_min",
