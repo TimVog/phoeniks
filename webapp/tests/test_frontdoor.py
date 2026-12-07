@@ -1955,17 +1955,16 @@ def test_a_save_that_fails_halfway_leaves_the_last_good_zip(tmp_path, monkeypatc
     assert [p.name for p in tmp_path.iterdir()] == ["coc.zip"]
 
 
-def test_names_that_cannot_be_files_are_refused_and_a_paste_is_kept_by_its_role(tmp_path):
-    """The session's name and the material's are refused, never changed behind the person's
-    back. Pasted text has no file name, so raw/ keeps it as <role>.txt."""
+def test_an_empty_name_saves_as_session_and_a_paste_is_kept_by_its_role(tmp_path):
+    """A name left empty saves as "session". One that cannot be a file is refused, never changed
+    behind the person's back. Pasted text has no file name, so raw/ keeps it as <role>.txt."""
     job = finished_job()
-    with pytest.raises(main.HTTPException, match="type a name"):
-        main.save(save_request(tmp_path, "  ", job))
     with pytest.raises(main.HTTPException, match="cannot be a file name"):
         main.save(save_request(tmp_path, "../etc", job))
     with pytest.raises(main.HTTPException, match="cannot name its result file"):
         main.save(save_request(tmp_path, "coc", job, material="COC 1/2"))
     assert list(tmp_path.iterdir()) == []
+    assert main.save(save_request(tmp_path, "  ", job))["file"] == "session.zip"
 
     text = (WEBAPP / "sample_data" / "coc" / "reference.csv").read_text(encoding="utf-8")
     specs = measurement()

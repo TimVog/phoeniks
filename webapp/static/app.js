@@ -2068,8 +2068,7 @@ function drawSave() {
     && savedSession.name === $("save-name").value;
   // Another choice of columns or grid is another file, which can be saved as a run of its own
   const done = lastResult && lastResult.savedAs && lastResult.savedWith === fileChoice();
-  // A session needs a name, and none is made up: the field waits until one is typed
-  $("save").disabled = !lastResult || Boolean(done) || !$("save-name").value.trim();
+  $("save").disabled = !lastResult || Boolean(done);
   $("save").textContent = done ? "saved" : same ? "save this run" : "save";
   // Until there is a folder, choosing one is the way on, in the footer where save will be
   const onSave = current === "save";

@@ -21,6 +21,9 @@ from zipfile import BadZipFile, ZipFile
 from phoeniks import save_result
 from phoeniks.io.session import check_name
 
+# The session's name when none is typed, a pasted sample having no file name to offer
+DEFAULT_NAME = "session"
+
 
 def save(folder: str, name: str, data, material: str, columns: tuple[str, ...],
          full_grid: bool, extra: dict[str, str], log: str) -> dict:
@@ -29,9 +32,7 @@ def save(folder: str, name: str, data, material: str, columns: tuple[str, ...],
     folder is where the zip goes, or the zip itself. Returns the session's folder, its file, the
     run, whether the session was new and the result file's name, for the screen to report.
     """
-    name = name.strip()
-    if not name:
-        raise ValueError("type a name for the session")
+    name = name.strip() or DEFAULT_NAME
     why = check_name(name)
     if why is not None:
         raise ValueError(f"the session's name cannot be a file name: {why}")
