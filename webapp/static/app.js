@@ -2707,8 +2707,14 @@ async function stamp() {
   } catch {
     buildId = "build unknown";
   }
-  $("build").textContent = buildId;
-  say(`phoeniks ${buildId}`);
+  $("build").textContent = shownBuild();
+  say(`phoeniks ${shownBuild()}`);
+}
+
+// The version as a person reads it: "v2026.12.8 (a3ed13e)". A bare date-shaped number beside the
+// name reads as a date. The number itself, in files and the package, stays without the v.
+function shownBuild() {
+  return /^\d/.test(buildId) ? `v${buildId}` : buildId;
 }
 
 function mount() {
@@ -2872,7 +2878,7 @@ function mount() {
     // The marks pointed into the lines just dropped. What is left of this pair starts at 0.
     Object.assign(logMarks, { pairFrom: 0, savedUpTo: 0,
                               loadEnd: logMarks.loadEnd === null ? null : 0 });
-    say(`phoeniks ${buildId}`);
+    say(`phoeniks ${shownBuild()}`);
   });
 
   mountGrip();
