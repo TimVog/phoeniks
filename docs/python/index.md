@@ -4,8 +4,9 @@ Everything the GUI does, a script can do with two calls: `phoeniks.extract()` co
 \(\alpha\), and `phoeniks.save_result()` writes the result with its inputs into a session zip. The
 zip is the same one the GUI saves, described in [the result file](../files/result-file.md).
 
-The examples on this page run as they are, with a reference and a sample file in the working
-folder. The test suite runs them with the COC example that comes with phoeniks.
+The examples on this page run as they are, with the measurement files in the working folder.
+The test suite runs them: the slab with the COC example that comes with phoeniks, the cuvette
+with a computed one.
 
 ## A slab from two files { #slab }
 
@@ -61,7 +62,8 @@ phoeniks.save_result(result, "COC from arrays.zip")
 
 A trace given as arrays is kept in the zip as `raw/reference.csv` or `raw/sample.csv`, at full
 precision. To name it, wrap it in a `Measurement`:
-`phoeniks.Measurement(sample_arrays, name="PTFE 2 mm")`. A time axis spanning more than 1 µs is
+`phoeniks.Measurement(sample_arrays, name="PTFE 2 mm")`. With `Solve`s, as for a cuvette, a trace
+given as arrays needs a name: reference and sample name the two measurements of a single slab. A time axis spanning more than 1 µs is
 refused: that is times in ps or fs, or a delay in mm, read as seconds.
 
 ## Settings { #settings }
@@ -87,7 +89,6 @@ gap between the windows from the empty cuvette first. A `Measurement` binds a tr
 beam passed through, in beam order. A `Solve` names the material it solves and its two
 measurements.
 
-<!-- not run: needs your own cuvette measurements -->
 ```python
 config = phoeniks.ExtractionConfig(window=phoeniks.WindowConfig(window_start=-20e-12, window_end=60e-12))
 air = phoeniks.read("air.csv").trace()
@@ -114,14 +115,14 @@ run. A layer named after the material a `Solve` names is solved. A layer named l
 medium, air unless the configuration names another, takes its values: the air in the empty gap.
 Every other layer has values, or was solved by an earlier `Solve`.
 
-Windows measured before are given by their result file, and one `Solve` is enough:
+Windows solved before are given by their result file, from the session that holds it, and one
+`Solve` is enough. Both measurements through the cuvette name the windows with these values:
 
-<!-- not run: needs your own cuvette measurements -->
 ```python
-silica = phoeniks.load_material("fused silica.zip", "runs/run-001/fused silica.csv")
-filled = phoeniks.Measurement(filled_trace, layers=[
-    phoeniks.Layer("fused silica", 1.25e-3, silica), phoeniks.Layer("water", 100e-6),
-    phoeniks.Layer("fused silica", 1.25e-3, silica)])
+silica = phoeniks.load_material("water.zip", "runs/run-001/fused silica.csv")
+window = phoeniks.Layer("fused silica", 1.25e-3, silica)
+empty = phoeniks.Measurement(empty_trace, layers=[window, phoeniks.Layer("air", gap.thickness), window])
+filled = phoeniks.Measurement(filled_trace, layers=[window, phoeniks.Layer("water", gap.thickness), window])
 result = phoeniks.extract(phoeniks.Solve("water", reference=empty, sample=filled, config=config))
 ```
 
@@ -131,7 +132,7 @@ result = phoeniks.extract(phoeniks.Solve("water", reference=empty, sample=filled
   now.
 - A reference measurement holds known layers only. Every material solved is in the sample.
 - A saved result derives again bit for bit from its zip on the same machine. On another
-  processor the numbers agree to the last one or two digits of a double, about \(10^{-15}\).
+  processor the numbers may differ in the last digits, by less than \(10^{-14}\).
 - The pipeline's stages, from `phoeniks.load()` to `phoeniks.optimize_refractive_index()`, are
   importable one by one for a script that needs to look in between. `extract()` runs them in
   the order the GUI does.

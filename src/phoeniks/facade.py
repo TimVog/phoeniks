@@ -144,6 +144,10 @@ class Solve:
     def __post_init__(self):
         # The name also names the result file: refused here rather than after the computation
         check_material(self.material)
+        ambient = (self.config or ExtractionConfig()).ambient
+        if self.material == ambient.name:
+            raise ValueError(f"{self.material} names the ambient medium, whose n the configuration "
+                             "gives. Choose another name for the material.")
         for role in ("reference", "sample"):
             value = getattr(self, role)
             if not isinstance(value, Measurement):
@@ -220,6 +224,16 @@ def _known_layers(solve: Solve, known: dict[str, Material]) -> tuple[list[Layer]
             if role == "reference":
                 raise ValueError(f"{solve.material} is solved here, so it cannot be a layer of the "
                                  "reference: a reference holds known layers only.")
+            return layer
+        if layer.name == ambient.name and not unknown:
+            # The ambient's own values only: other ones would contradict it in the result file
+            values = layer.material
+            if not (isinstance(values, np.ndarray) and values.shape == (1, 2)
+                    and np.array_equal(values, [[ambient.n, 0.0]])):
+                raise ValueError(f"{role}: {layer.name} names the ambient medium, n = {ambient.n!r} "
+                                 "and k = 0, and its layer gives other values. Name the layer "
+                                 "otherwise, or the ambient: ExtractionConfig(ambient=AmbientConfig("
+                                 "name, n)).")
             return layer
         if not unknown:
             return layer
@@ -345,6 +359,16 @@ def extract(*solves, thickness: float | str | None = None, material: str | None 
     elif thickness is not None or material is not None or config is not None or notes is not None:
         raise ValueError("thickness=, material=, config= and notes= belong to the short form. With "
                          "Solves, each Solve takes its own.")
+    else:
+        # reference and sample name the measurements of a single slab. With Solves a measurement
+        # is one of several, the empty cuvette say, and a trace given as arrays names itself
+        for solve in solves:
+            for role in ("reference", "sample"):
+                measurement = getattr(solve, role)
+                if getattr(measurement.trace, "origin", None) is None and measurement.name is None:
+                    raise ValueError(f"{solve.material}: its {role} is given as arrays without a name. "
+                                     "With Solves, name each such trace, Measurement(trace, name=...), "
+                                     "for the file the saved result keeps it in.")
     if not solves:
         raise ValueError("nothing to extract: give Solves, or a reference and a sample trace.")
 

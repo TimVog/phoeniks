@@ -78,13 +78,14 @@ def test_a_cuvette_gives_its_windows_and_then_its_liquid():
 
 def test_a_layer_nobody_solved_or_gave_is_refused_by_name():
     air_trace, _, filled_trace = _traces()
-    filled = Measurement(filled_trace, layers=[Layer("glas", D_WINDOW), Layer("liquid", GAP),
-                                               Layer("glas", D_WINDOW)])
+    air = Measurement(air_trace, name="air")
+    filled = Measurement(filled_trace, name="filled", layers=[Layer("glas", D_WINDOW), Layer("liquid", GAP),
+                                                              Layer("glas", D_WINDOW)])
     with pytest.raises(ValueError, match="glas is not known"):
-        extract(Solve("liquid", reference=air_trace, sample=filled, config=_config()))
-    slab = Measurement(filled_trace, layers=[Layer("liquid", 2 * D_WINDOW + GAP, np.array([[2.0, 0.0]]))])
+        extract(Solve("liquid", reference=air, sample=filled, config=_config()))
+    slab = Measurement(filled_trace, name="slab", layers=[Layer("liquid", 2 * D_WINDOW + GAP, np.array([[2.0, 0.0]]))])
     with pytest.raises(ValueError, match="no layer of the sample is called water"):
-        extract(Solve("water", reference=air_trace, sample=slab, config=_config()))
+        extract(Solve("water", reference=air, sample=slab, config=_config()))
 
 
 def test_a_found_gap_says_how_it_was_found():
@@ -94,10 +95,10 @@ def test_a_found_gap_says_how_it_was_found():
     air_trace, empty_trace, filled_trace = _traces()
     gap = FoundThickness(GAP, "gap fringe in |H| of the empty cuvette against vacuum", air_trace, empty_trace)
     glass = np.array([[N_WINDOW, 0.0]])
-    filled = Measurement(filled_trace, layers=[Layer("glass", D_WINDOW, glass), Layer("liquid", gap),
-                                               Layer("glass", D_WINDOW, glass)])
-    empty = Measurement(empty_trace, layers=[Layer("glass", D_WINDOW, glass), Layer("vacuum", gap, VACUUM),
-                                             Layer("glass", D_WINDOW, glass)])
+    filled = Measurement(filled_trace, name="filled", layers=[Layer("glass", D_WINDOW, glass), Layer("liquid", gap),
+                                                              Layer("glass", D_WINDOW, glass)])
+    empty = Measurement(empty_trace, name="empty", layers=[Layer("glass", D_WINDOW, glass),
+                                                          Layer("vacuum", gap, VACUUM), Layer("glass", D_WINDOW, glass)])
     result = extract(Solve("liquid", reference=empty, sample=filled, config=_config()))
     text = result._to_csv(None, material="liquid").decode("utf-8")
     assert ("# reference_layer2_thickness_source = algorithm\n"
@@ -120,9 +121,38 @@ def test_a_layer_named_like_the_ambient_medium_takes_its_values():
 def test_a_result_stays_as_it_was_computed():
     """Another setting is another extract(): assigning to a Result is refused."""
     air_trace, empty_trace, _ = _traces()
-    empty = Measurement(empty_trace, layers=[Layer("glass", D_WINDOW), Layer("vacuum", GAP),
-                                             Layer("glass", D_WINDOW)])
+    empty = Measurement(empty_trace, name="empty", layers=[Layer("glass", D_WINDOW), Layer("vacuum", GAP),
+                                                          Layer("glass", D_WINDOW)])
     result = extract(Solve("glass", reference=Measurement(air_trace, name="air"), sample=empty,
                            config=_config()))
     with pytest.raises(AttributeError, match="stays as extract"):
         result.n = np.zeros(3)
+
+
+def test_the_ambient_medium_is_refused_as_a_material_or_with_other_values_before_computing(monkeypatch):
+    """A layer named like the ambient takes its values, so other values for it, or solving it,
+    contradict the ambient and are refused before anything is computed."""
+    import phoeniks.facade as facade
+    monkeypatch.setattr(facade, "load", lambda *a, **k: pytest.fail("computed"))
+    air_trace, empty_trace, _ = _traces()
+    air = Measurement(air_trace, name="air")
+    def empty(gap_layer):
+        return Measurement(empty_trace, name="empty",
+                           layers=[Layer("glass", D_WINDOW), gap_layer, Layer("glass", D_WINDOW)])
+    with pytest.raises(ValueError, match="ambient medium"):
+        extract(Solve("glass", reference=air, sample=empty(Layer("vacuum", GAP, np.array([[1.0003, 0.0]]))),
+                      config=_config()))
+    with pytest.raises(ValueError, match="ambient medium"):
+        Solve("vacuum", reference=air, sample=empty(Layer("vacuum", GAP)), config=_config())
+
+
+def test_solves_with_traces_given_as_arrays_need_names_before_computing(monkeypatch):
+    """reference and sample name the measurements of a single slab only. With Solves, a trace
+    given as arrays needs its own name, asked for before anything is computed."""
+    import phoeniks.facade as facade
+    monkeypatch.setattr(facade, "load", lambda *a, **k: pytest.fail("computed"))
+    air_trace, empty_trace, _ = _traces()
+    empty = Measurement(empty_trace, name="empty", layers=[Layer("glass", D_WINDOW), Layer("vacuum", GAP),
+                                                          Layer("glass", D_WINDOW)])
+    with pytest.raises(ValueError, match=r"Measurement\(trace, name="):
+        extract(Solve("glass", reference=air_trace, sample=empty, config=_config()))
