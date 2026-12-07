@@ -166,7 +166,7 @@ def test_preprocessing_says_what_it_did_and_nothing_more():
     assert by_id["preprocess.sampling"]["state"] == "ok"
     assert "keep the time step they were measured with" in by_id["preprocess.sampling"]["value"]
     assert by_id["preprocess.grid"]["state"] == "ok"
-    assert "already on one grid" in by_id["preprocess.grid"]["value"]
+    assert "already on one common time axis" in by_id["preprocess.grid"]["value"]
     assert set(out["plot"]) == {"time_ps", "reference", "sample"}
     json.dumps(out)
 

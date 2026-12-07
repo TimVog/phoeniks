@@ -214,9 +214,9 @@ def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
               for role, t in (("reference", raw.ref_time), ("sample", raw.sam_time))
               if (width := max(t[0] - grid[0], 0) + max(grid[-1] - t[-1], 0)) > tolerance]
     if kept:
-        value, state = f"both traces already on one grid, {span}", "ok"
+        value, state = f"both traces already on one common time axis, {span}", "ok"
     else:
-        value, state = ", ".join([f"interpolated onto one grid, {span}", *filled]), "ok"
+        value, state = ", ".join([f"interpolated onto one common time axis, {span}", *filled]), "ok"
     grid_reading = Reading(
         id="preprocess.grid", kind="value",
         label="Common time grid",

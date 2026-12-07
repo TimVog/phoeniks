@@ -30,9 +30,9 @@ measured time step and (after resampling) the new time step.
 
 A value, shown in the preprocessing pane.
 
-Both traces on one grid: its number of points and its span. "already on one grid" means both
+Both traces on one common time axis: its number of points and its span. "already on one common time axis" means both
 files were sampled at exactly the same times, so nothing was changed. Otherwise both were
-interpolated onto one grid with cubic splines, and a trace that does not cover the whole span is filled with
+interpolated onto one common time axis with cubic splines, and a trace that does not cover the whole span is filled with
 zeros where it has no data.
 
 ## Main pulse { #checks-pulse }
