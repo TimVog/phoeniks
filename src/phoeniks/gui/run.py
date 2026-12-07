@@ -492,6 +492,16 @@ def main() -> None:
                 said = str(error) if isinstance(error, StartError) else f"{type(error).__name__}: {error}"
                 window.load_html(plain_page(ground, f"phoeniks could not start: {said}"))
 
+        def close_the_rest(*_) -> None:
+            """The manual and the about window belong to the program, which ends with its own
+            window. webview.start returns only when the last window closes, so an open manual
+            kept the program running."""
+            for other in list(webview.windows):
+                if other is not window:
+                    other.destroy()
+
+        window.events.closed += close_the_rest
+
         if sys.platform == "darwin":
             # Every window stands on its own, so the manual opens beside the app also while
             # the app is in full screen

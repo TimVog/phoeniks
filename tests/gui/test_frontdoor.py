@@ -23,6 +23,7 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 
 import numpy as np
 import pytest
@@ -1008,7 +1009,12 @@ def fake_webview(opened: dict):
 
     class FakeWindow:
         def __init__(self):
-            self.events = type("Events", (), {"shown": FakeEvent(), "loaded": FakeEvent()})()
+            self.events = type("Events", (), {"shown": FakeEvent(), "loaded": FakeEvent(),
+                                              "closed": FakeEvent()})()
+            self.destroyed = False
+
+        def destroy(self):
+            self.destroyed = True
 
         def show(self):
             opened["shows"] = opened.get("shows", 0) + 1
@@ -1027,11 +1033,15 @@ def fake_webview(opened: dict):
             self.events.loaded.fire()
 
     class FakeWebview:
+        windows: ClassVar[list] = []  # a new class per call, so per test
+        window_type = FakeWindow
+
         @staticmethod
         def create_window(title, **kwargs):
             opened["title"] = title
             opened["kwargs"] = kwargs
             opened["window"] = window = FakeWindow()
+            FakeWebview.windows.append(window)
             return window
 
         @staticmethod
@@ -2205,3 +2215,20 @@ def test_the_window_keeps_pythons_own_ctrl_c(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["phoeniks-gui", "--port", str(run.free_port())])
     run.main()
     assert opened["title"] == "phoeniks"
+
+
+def test_closing_the_program_closes_its_manual(monkeypatch):
+    """The program ends with its own window, also while the manual or the about window is open.
+    Before, it ran on for them."""
+    from phoeniks.gui import run
+
+    opened = {}
+    webview = fake_webview(opened)
+    monkeypatch.setitem(sys.modules, "webview", webview)
+    monkeypatch.setattr(sys, "argv", ["phoeniks-gui", "--port", str(run.free_port())])
+    run.main()
+    manual = webview.window_type()
+    webview.windows.append(manual)
+    opened["window"].events.closed.fire()
+    assert manual.destroyed
+    assert not opened["window"].destroyed, "the closing window is left to the toolkit"
