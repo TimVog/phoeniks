@@ -501,8 +501,8 @@ class Layer:
     Attributes
     ----------
     name : str
-        Material identifier. Layers with identical names share the same n, k.
-        Default "sample" for single-layer convenience.
+        Material identifier. Layers with identical names share the same n, k. No default: the
+        name says which material a layer is, and a Solve fills the layers named after its material.
     thickness : float | None
         Layer thickness in (m). Required for multi-layer stacks.
         For single-layer, None enables automatic thickness extraction.
@@ -519,7 +519,7 @@ class Layer:
         at, the model is NaN: no extrapolation. Rows and an earlier extraction compute, but a
         result computed with them cannot be saved: save the material and load it from its file.
     """
-    name: str = "sample"
+    name: str
     thickness: float | None = None
     material: Literal["solve"] | Material | np.ndarray | "THzData" = "solve"
 
