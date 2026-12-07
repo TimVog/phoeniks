@@ -12,7 +12,8 @@ import numpy as np
 from phoeniks import analyze_echoes, calculate_fft, cut_time, extract, interpolate, load, window
 from phoeniks.extraction.optimization import OptimizationConfig, optimize_refractive_index
 from phoeniks.io.material import load_material
-from phoeniks.io.text import input_keys, read
+from phoeniks.io.session import as_input
+from phoeniks.io.text import read
 from phoeniks.types import Layer, LayerStack, ThicknessResult
 from phoeniks.utils.analytical import get_initial_refractive_index
 
@@ -26,7 +27,8 @@ def _inputs():
     files = {role: read(EXAMPLE / f"{role}.csv") for role in ("reference", "sample")}
     keys = {}
     for role, table in files.items():
-        keys |= input_keys(role, table, file=f"{role}.csv")
+        # The keys save_result writes, the file named where these tests keep it
+        keys |= as_input(table.trace(), None).keys(role) | {f"{role}_file": f"{role}.csv"}
     return files, keys
 
 
