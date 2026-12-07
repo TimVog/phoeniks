@@ -934,7 +934,7 @@ code {
    never buttons, every value in full. */
 .step-values { list-style: none; margin: 0.4rem 0 0; padding: 0; }
 .step-values .reading { cursor: default; }
-/* A value and its "?" on one line, as in the checks column */
+/* A value and its i button on one line, as in the checks column */
 .step-values li { display: flex; align-items: baseline; }
 .step-values li > .reading { flex: 1 1 auto; min-width: 0; }
 

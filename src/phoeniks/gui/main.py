@@ -329,7 +329,7 @@ def about() -> dict:
 @route("GET", "/api/manual")
 def manual_topics() -> dict:
     """The whole topic map, fetched once when the page loads, so the page knows before anyone
-    clicks which "?" has a destination. built is separate because a fresh checkout has the
+    clicks which i button has a destination. built is separate because a fresh checkout has the
     topics registered and the site not built yet."""
     built = manual.is_built()
     return {"built": built, "note": "" if built else manual.MISSING_NOTE,

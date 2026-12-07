@@ -2678,7 +2678,7 @@ async function openManual(topic) {
       say(`manual window: ${error.message || error}`);
     }
   }
-  // In a browser, one named tab that every later "?" reuses
+  // In a browser, one named tab that every later i button reuses
   window.open(href, "phoeniks-manual");
 }
 

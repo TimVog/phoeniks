@@ -94,7 +94,7 @@ def test_the_manual_window_takes_only_this_program_and_a_hex_ground():
 
 def test_a_second_question_mark_brings_the_open_manual_to_the_front(monkeypatch):
     """The window is reused, and a reused window behind the app or in the Dock comes forward:
-    the "?" answers where it is seen."""
+    the i button answers where it is seen."""
     import sys
     import types
 

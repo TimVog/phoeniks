@@ -156,4 +156,4 @@ mkdocs build
 
 It writes the site into src/phoeniks/gui/static/manual, where the GUI serves it, and a
 built wheel carries it. Until it is built, the
-GUI draws no "?" marks.
+GUI draws no i buttons.
