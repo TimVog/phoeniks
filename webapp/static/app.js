@@ -981,36 +981,43 @@ function updateRail() {
     button.disabled = !reachable(button.dataset.step);
   }
   const following = STEPS[STEPS.indexOf(current) + 1];
-  // No next on the last step, and on the extraction none until there is a result to save:
-  // the run button is what to do there.
-  $("next").hidden = following === undefined || (current === "extract" && !lastResult);
-  $("save").hidden = current !== "save";
-  $("reveal").hidden = current !== "save";
-  $("choose-folder").hidden = true;
+  const last = following === undefined;
   if (current === "save") drawSave();
-  // Cancel stands in for run while a run is going, as the one thing that can be done then.
-  // A result replaces run by next, so a click meant for next cannot run it again. Changing
-  // a bound, or anything in a step before, clears the result and brings run back.
-  $("stop").hidden = !running;
-  $("run").hidden = current !== "extract" || running || Boolean(lastResult);
-  // The material's name names the result file: a run waits while it cannot
+  // cancel stands in the panel of the step that runs, in place of its action
+  const slot = document.querySelector(`.panel[data-panel="${current}"] .actions`);
+  if (slot && $("stop").parentNode !== slot) slot.append($("stop"));
+  $("stop").hidden = !running || !slot;
+  // The extraction's action until there is a result. Changing a bound, or anything in a step
+  // before, clears the result and brings it back. It waits while the material's name cannot
+  // name the result file.
+  $("run").hidden = running || Boolean(lastResult);
   $("run").disabled = materialProblem() !== null;
-  // With the data to say the thickness, computing it is what comes next, so it takes next's
-  // place where the hand already is. Once it ran, next is back, and stays shut if it found
-  // nothing until a value is entered.
+  $("run").classList.toggle("beckon", current === "extract" && !$("run").hidden && !$("run").disabled);
+  // With the data to say the thickness, computing it is the step's action. Once it ran, next
+  // opens, and stays shut if it found nothing until a value is entered.
   const toCompute = current === "thickness" && refineOn() && !treeResult && !running
     && seedMm() !== null;
   $("compute").hidden = !toCompute;
-  if (toCompute) $("next").hidden = true;
+  $("compute").classList.toggle("beckon", toCompute);
   // How to zoom, said over the first plot a person meets
   $("plot-hint").hidden = !(current === "load" && loaded());
-  $("next").disabled = following === undefined || !reachable(following)
-    || (!["geometry", "load", "extract"].includes(current) && !done.has(current));
+  $("next").disabled = last || !reachable(following)
+    || (!["geometry", "load", "extract"].includes(current) && !done.has(current))
+    || toCompute || (current === "extract" && !lastResult);
+  // On the last step next reads finish. It cannot be pressed, and shows the sitting is done
+  // once the result is saved.
+  $("next").textContent = last ? "finish" : "next";
+  const saved = Boolean(lastResult && lastResult.savedAs);
+  $("next").classList.toggle("finished", last && saved);
   // With the traces loaded and the material's name empty, or one no file can carry, next is
-  // plain and shut: the step is not answered yet
+  // plain and shut: the step is not answered yet. Finish stays plain.
   const unnamed = current === "load" && loaded() && (!materialName() || materialProblem() !== null);
-  $("next").classList.toggle("primary", !unnamed);
-  $("next").classList.toggle("beckon", current === "geometry" && beckonNext);
+  $("next").classList.toggle("primary", !unnamed && !last);
+  // One thing glows at a time: the step's action until it ran, then next
+  const actionDone = (current === "thickness" && Boolean(treeResult))
+    || (current === "extract" && Boolean(lastResult));
+  $("next").classList.toggle("beckon", !$("next").disabled && !running
+    && ((current === "geometry" && beckonNext) || actionDone));
 }
 
 // Shown in the slot it belongs to, and written to the log as well, because a log pasted
@@ -2185,24 +2192,25 @@ function suggestSessionName(fileName) {
   nameFrom = fileName ? "file" : null;
 }
 
-// Save is the step's forward action, in the footer. It waits for a folder, which pulses until
-// one is chosen, and a run saved once is not saved twice.
+// Save is the step's action, in its panel. It waits for a folder: the folder row's button reads
+// select folder and glows until one is chosen, change after. A run saved once is not saved
+// twice.
 function drawSave() {
   const folder = $("save-folder").value.trim();
   const same = savedSession !== null && savedSession.folder === folder
     && savedSession.name === $("save-name").value;
   // Another choice of columns or grid is another file, which can be saved as a run of its own
   const done = lastResult && lastResult.savedAs && lastResult.savedWith === fileChoice();
-  $("save").disabled = !lastResult || Boolean(done);
+  $("save").disabled = !lastResult || Boolean(done) || !folder;
   $("save").textContent = done ? "saved" : same ? "save this run" : "save";
-  // Until there is a folder, choosing one is the way on, in the footer where save will be
   const onSave = current === "save";
+  $("select-folder").textContent = folder ? "change" : "select folder";
+  $("select-folder").classList.toggle("beckon", onSave && !folder);
   // Once saved, the native window offers the zip in the file manager where save stood
   const shown = Boolean(done) && Boolean(lastResult.savedFile) && hasBridge("reveal");
-  $("choose-folder").hidden = !onSave || Boolean(folder);
-  $("save").hidden = !onSave || !folder || shown;
-  $("reveal").hidden = !onSave || !shown;
-  $("select-folder").style.visibility = folder ? "visible" : "hidden";
+  $("save").hidden = shown;
+  $("save").classList.toggle("beckon", onSave && !$("save").disabled);
+  $("reveal").hidden = !shown;
   drawGrid();
 }
 
@@ -2289,7 +2297,7 @@ async function save() {
     say(`not saved: ${message}`);
     $("save-report").textContent = `not saved: ${message}`;
   }
-  drawSave();
+  updateRail();
 }
 
 let currentJob = null;
@@ -2619,7 +2627,6 @@ function mount() {
     $(id).addEventListener("input", () => changed("window"));
   }
   $("select-folder").addEventListener("click", pickFolder);
-  $("choose-folder").addEventListener("click", pickFolder);
   $("save").addEventListener("click", save);
   $("reveal").addEventListener("click", reveal);
   $("save-folder").addEventListener("input", drawSave);

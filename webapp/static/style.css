@@ -282,16 +282,16 @@ main.folded .what { display: none; }
 .foot { transition: box-shadow 0.2s ease-out; }
 .foot.more-below { box-shadow: 0 -0.4rem 0.9rem -0.3rem var(--shade); }
 .foot .where { flex: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
-/* Next on the first step, which needs nothing filled in: a ring in the accent color breathes
-   around it until the person first leaves the step. The ring that asks for a time unit is the
-   warning color, because there a question is open. */
-#next.beckon { animation: beckon 1.6s ease-in-out infinite; }
+/* The one thing to do next breathes: next on the first step, a step's action until it ran, next
+   after it. A ring in the accent color. The ring that asks for a time unit is the warning
+   color, because there a question is open. */
+button.beckon { animation: beckon 1.6s ease-in-out infinite; }
 @keyframes beckon {
   0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
   50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 10%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) {
-  #next.beckon { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+  button.beckon { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
 }
 .canvas-body { overflow: auto; padding: 1rem 1.5rem 0.6rem; min-width: 0; }
 /* The step's own scrollbar stays in sight whenever the step is longer than the window, so a
@@ -1171,3 +1171,9 @@ input.is-refused { border-color: var(--bad); }
 /* A plain label, beside its field as time unit is, outside the form grid labels use elsewhere */
 .material-row label.name { display: inline; margin: 0; white-space: nowrap; }
 .plot-hint { margin: 0 0 0.3rem; }
+/* A step's own action, in its panel, with cancel in its place while it runs */
+.actions { display: flex; gap: 0.6rem; align-items: center; margin: 0.9rem 0 0; }
+.actions:not(:has(button:not([hidden]))) { display: none; }
+/* finish on the last step: never pressed, it says the sitting is done once the result is saved */
+#next.finished { opacity: 1; color: var(--good); border-color: var(--good); }
+#next.finished::after { content: " ✓"; }

@@ -47,8 +47,11 @@ Changing an input clears every later step, because their results were computed f
 value. Any earlier step can be opened again at any time, and the steps after it run again when
 they are reached.
 
-The step's action, such as "compute thickness", "extract n and alpha" or "save", sits in the
-footer at the right, with "back" to its left.
+The footer holds **back** and **next**, always in the same place. A step's own action, such as
+"compute thickness", "extract n and alpha" or "save", sits in the step's pane, below its
+fields. The one thing to do next glows: the action until it has run, then **next**. While a
+computation runs, **cancel** takes the action's place. On the last step **next** reads
+**finish**. It cannot be pressed, and it turns green once the result is saved.
 
 ## The checks pane { #checks }
 

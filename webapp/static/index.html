@@ -419,6 +419,9 @@
           </div>
         </div>
         <p class="origin chain" id="thickness-computed"></p>
+        <!-- The step's action. cancel takes its place while it runs. -->
+        <p class="actions" data-actions="thickness">
+          <button type="button" id="compute" class="primary" hidden>compute thickness</button></p>
       </section>
 
       <section class="panel" data-panel="extract">
@@ -433,6 +436,11 @@
                 <span class="var">n<sub>max</sub></span>
                 <input id="n_max" inputmode="decimal" value="8.0"><span class="unit"></span></label>
             </fieldset>
+            <!-- The step's action. cancel takes its place while it runs. -->
+            <p class="actions" data-actions="extract">
+              <button type="button" id="run" class="primary">extract n and alpha</button>
+              <!-- cancel, moved into the panel of the step that runs -->
+              <button type="button" id="stop" class="danger" hidden>cancel</button></p>
           </div>
         </div>
       </section>
@@ -454,7 +462,7 @@
               <legend>where</legend>
               <!-- A span: the stylesheet lays every label out as a four column row -->
               <div class="label"><span class="name">folder
-                  <button type="button" class="small" id="select-folder">change</button></span>
+                  <button type="button" class="small" id="select-folder">select folder</button></span>
                 <span class="var"></span>
                 <input id="save-folder" aria-label="folder" placeholder="or type its path">
                 <span class="unit"></span>
@@ -479,6 +487,9 @@
             </fieldset>
           </div>
         </div>
+        <p class="actions" data-actions="save">
+          <button type="button" id="save" class="primary" disabled>save</button>
+          <button type="button" id="reveal" class="primary" hidden>open folder</button></p>
         <p class="about" id="save-report"></p>
       </section>
 
@@ -522,16 +533,10 @@
          every step, so the next thing to do is always in the same place. -->
     <div class="foot">
       <span id="foot-where" class="where"></span>
+      <!-- Back and next only, always in their places. A step's own action sits in its panel,
+           where the action is. On the last step next reads finish and cannot be pressed. -->
       <button type="button" id="prev">back</button>
-      <!-- One forward action at a time, always in the rightmost place, so a repeated click
-           there never lands on back -->
-      <button type="button" id="stop" class="danger" hidden>cancel</button>
-      <button type="button" id="run" class="primary">extract n and alpha</button>
-      <button type="button" id="compute" class="primary" hidden>compute thickness</button>
       <button type="button" id="next" class="primary">next</button>
-      <button type="button" id="choose-folder" class="primary" hidden>select folder</button>
-      <button type="button" id="save" class="primary" hidden disabled>save</button>
-      <button type="button" id="reveal" class="primary" hidden>open folder</button>
     </div>
 
     <!-- Drag to resize, and it is the border between the footer and the log rather

@@ -379,7 +379,7 @@ def test_an_echo_left_out_entirely_is_named_and_one_in_the_roll_off_is_caught():
     puts the first in the roll-off, only partly in the data: a warning."""
     by_id = window_readings(window_start_ps=-23.3, window_end_ps=-5.0)
     assert by_id["window.echoes"]["state"] == "unknown"
-    assert by_id["window.echoes"]["value"] == "1 of 2 echoes in the window. The model includes only these."
+    assert by_id["window.echoes"]["value"] == "1 of 2 echoes in the window"
     by_id = window_readings(window_start_ps=-23.3, window_end_ps=-8.0)
     assert by_id["window.echoes"]["state"] == "warn"
     assert "in the roll-off" in by_id["window.echoes"]["value"]
@@ -2006,15 +2006,19 @@ def test_the_page_refuses_a_material_name_as_the_library_does():
     assert all(check_name(f"{n}.csv") is None for n in offered), offered
 
 
-def test_back_never_sits_where_a_forward_action_appears():
-    """Only one forward action shows at a time, and it is always the rightmost, so a second
-    click on the same spot never lands on back."""
+def test_the_footer_holds_back_and_next_and_each_action_sits_in_its_step():
+    """Back and next stay in their places on every step. A step's own action sits in its panel,
+    where the action is, so next is never replaced by something else."""
     foot = INDEX[INDEX.index('<div class="foot">'):]
     foot = foot[:foot.index("</div>")]
-    order = re.findall(r'<button type="button" id="([^"]+)"', foot)
-    assert order[0] == "prev"
-    assert set(order[1:]) == {"stop", "run", "compute", "next", "choose-folder", "save",
-                              "reveal"}
+    assert re.findall(r'<button type="button" id="([^"]+)"', foot) == ["prev", "next"]
+    for step, actions in (("thickness", ["compute"]), ("extract", ["run", "stop"]),
+                          ("save", ["save", "reveal"])):
+        panel = INDEX[INDEX.index(f'data-panel="{step}"'):]
+        panel = panel[:panel.index("</section>")]
+        block = panel[panel.index(f'data-actions="{step}"'):]
+        block = block[:block.index("</p>")]
+        assert re.findall(r'<button type="button" id="([^"]+)"', block) == actions
 
 
 def test_every_animation_the_stylesheet_names_is_defined():

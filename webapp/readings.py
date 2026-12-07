@@ -492,11 +492,9 @@ def window_readings(data: THzData,
         inside = int(np.count_nonzero((echo_times >= window_start) & (echo_times <= limit)))
         damped = int(np.count_nonzero((echo_times > window_end)
                                       & (echo_times <= window_end + t_rolloff)))
-        value = f"{inside} of {len(echo_times)} echoes in the window."
-        if inside < len(echo_times):
-            value += " The model includes only these."
+        value = f"{inside} of {len(echo_times)} echoes in the window"
         if damped:
-            value += f" {damped} in the roll-off, partly damped by the window."
+            value += f". {damped} in the roll-off, partly damped by the window."
         out.append(Reading(
             id="window.echoes",
             label="Echoes in the window",

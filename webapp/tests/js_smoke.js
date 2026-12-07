@@ -329,8 +329,9 @@ sandbox.document.querySelector = function (selector) {
 check(api.reachable("extract") === true, "the extraction opens once every step before it has run");
 check(api.reachable("save") === false, "the save step must wait until there is a result");
 
-// Refining the seed, compute stands where next would until the local algorithms ran, and
-// the extraction waits for their median. Passing the seed through, next is the way on.
+// Refining the seed, compute is the step's action and next stays shut until the local
+// algorithms ran, and the extraction waits for their median. Passing the seed through, next is
+// the way on.
 let chosenSource = "typed";
 sandbox.document.querySelector = function (selector) {
   return selector.indexOf("thickness_source") >= 0 ? { value: chosenSource } : realQuery(selector);
@@ -340,12 +341,12 @@ refine.checked = true;
 api.goTo("thickness");
 const computeButton = sandbox.document.getElementById("compute");
 const nextButton = sandbox.document.getElementById("next");
-check(computeButton.hidden === false && nextButton.hidden === true,
-      "refining, compute takes next's place before the local algorithms ran");
+check(computeButton.hidden === false && nextButton.disabled === true && nextButton.hidden !== true,
+      "refining, compute is the action and next stays shut before the local algorithms ran");
 check(api.reachable("extract") === false, "refining, the extraction waits for the median");
 refine.checked = false;
 api.goTo("thickness");
-check(computeButton.hidden === true && nextButton.hidden === false,
+check(computeButton.hidden === true && nextButton.disabled === false,
       "passing the seed through, next is the way on");
 check(api.reachable("extract") === true, "a seed passed through is the thickness in force");
 
@@ -355,14 +356,14 @@ const next = sandbox.document.getElementById("next");
 const run = sandbox.document.getElementById("run");
 check(prev.disabled === true, "back should be disabled on the first step");
 check(next.hidden !== true, "next should be offered anywhere but the last step");
-check(run.hidden === true, "the run button belongs to the extraction step only");
 check(next.disabled === false, "the geometry step needs nothing before the traces are loaded");
 api.goTo("load");
 check(prev.disabled === false, "back leads from loading to the geometry");
 
 api.goTo("extract");
 check(run.hidden === false, "the run button must appear on the extraction step");
-check(next.hidden === true, "no next on the extraction until there is a result: run is the action");
+check(next.hidden !== true && next.disabled === true,
+      "next stays in its place on the extraction, shut until there is a result: run is the action");
 check(prev.disabled === false, "back should work once past the first step");
 
 // The theme switch redraws whatever is drawn, so the time plot is drawn again first: the
