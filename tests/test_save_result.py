@@ -129,3 +129,31 @@ def test_a_zip_that_is_no_session_is_left_alone(tmp_path, members, overwrite):
     path.write_bytes(b"not a zip")
     with pytest.raises(ValueError, match="not a phoeniks session"):
         save_result(_coc(), path, overwrite=overwrite)
+
+
+@pytest.mark.parametrize("material, file", [
+    ("COC", "COC.csv"), ("Si <100>", "Si _100_.csv"), ("PE/PP blend", "PE_PP blend.csv"),
+    ("COC: Topas 6017", "COC_ Topas 6017.csv"), ("what?", "what_.csv"), ("CON", "CON_.csv"),
+    (".hidden", "_hidden.csv"), ("ends with a dot.", "ends with a dot_.csv"),
+])
+def test_a_material_is_saved_under_its_name_with_what_a_file_cannot_hold_replaced(material, file):
+    from phoeniks.io.session import result_file_name
+    assert result_file_name(material) == file
+    assert check_name(file) is None
+
+
+def test_the_header_keeps_the_material_as_written_and_the_log_says_how_the_file_is_named(tmp_path):
+    files = {role: read(EXAMPLE / f"{role}.csv") for role in ("reference", "sample")}
+    result = extract(files["reference"].trace(), files["sample"].trace(), thickness=1.5177e-3,
+                     material="PE/PP blend")
+    saved = save_result(result, tmp_path / "x.zip")
+    assert saved.files[0] == "runs/run-001/PE_PP blend.csv"
+    members = _members(tmp_path / "x.zip")
+    assert "# material = PE/PP blend\n" in members["runs/run-001/PE_PP blend.csv"].decode()
+    assert "PE_PP blend.csv" in members["runs/run-001/log.txt"].decode()
+
+
+def test_two_materials_that_would_share_a_file_are_refused(tmp_path):
+    from phoeniks.io.session import _check_file_names
+    with pytest.raises(ValueError, match="same file"):
+        _check_file_names(["PE/PP", "PE:PP"])

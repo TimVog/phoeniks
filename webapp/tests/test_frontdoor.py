@@ -1956,14 +1956,18 @@ def test_a_save_that_fails_halfway_leaves_the_last_good_zip(tmp_path, monkeypatc
 
 
 def test_an_empty_name_saves_as_session_and_a_paste_is_kept_by_its_role(tmp_path):
-    """A name left empty saves as "session". One that cannot be a file is refused, never changed
-    behind the person's back. Pasted text has no file name, so raw/ keeps it as <role>.txt."""
+    """A session name left empty saves as "session", one that cannot be a file is refused. A
+    material's file says in the log how it was named. Pasted text has no file name, so raw/ keeps
+    it as <role>.txt."""
     job = finished_job()
     with pytest.raises(main.HTTPException, match="cannot be a file name"):
         main.save(save_request(tmp_path, "../etc", job))
-    with pytest.raises(main.HTTPException, match="cannot name its result file"):
-        main.save(save_request(tmp_path, "coc", job, material="COC 1/2"))
     assert list(tmp_path.iterdir()) == []
+    # A material's name is kept as written, its file named with "_" for what a file cannot hold
+    assert main.save(save_request(tmp_path, "blend", job, material="PE/PP"))["result"] == "PE_PP.csv"
+    held = zipped(tmp_path / "blend.zip")
+    assert "# material = PE/PP\n" in held["blend/runs/run-001/PE_PP.csv"].decode()
+    assert "PE_PP.csv: the result file of PE/PP" in held["blend/runs/run-001/log.txt"].decode()
     assert main.save(save_request(tmp_path, "  ", job))["file"] == "session.zip"
 
     text = (WEBAPP / "sample_data" / "coc" / "reference.csv").read_text(encoding="utf-8")

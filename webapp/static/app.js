@@ -2046,10 +2046,23 @@ function suggestMaterial(name) {
   if (materialFrom === "user") return;
   $("material").value = materialSuggested;
   materialFrom = materialSuggested ? "input" : null;
+  drawMaterialFile();
 }
 
 function materialName() {
   return $("material").value.trim() || null;
+}
+
+// The result file is named after the material, each character a file name cannot hold replaced
+// by "_", as phoeniks.io.session.result_file_name does. The header keeps the name as typed.
+function drawMaterialFile() {
+  const name = $("material").value.trim();
+  const file = name.replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, "_").replace(/^\./, "_")
+    .replace(/\.$/, "_");
+  const note = $("material-file");
+  note.hidden = !name || file === name;
+  note.textContent = note.hidden ? "" : `Its result file will be ${file}.csv: a file name cannot `
+    + "hold every character of the name. The file itself states the name as typed.";
 }
 
 // The sample file's name without its extension, "coc_sample.csv" giving "coc_sample". A
@@ -2506,6 +2519,7 @@ function mount() {
   });
   $("material").addEventListener("input", () => {
     materialFrom = "user";
+    drawMaterialFile();
     drawSave();
   });
   $("material").addEventListener("change", () => {

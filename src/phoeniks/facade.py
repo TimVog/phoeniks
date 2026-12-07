@@ -8,7 +8,7 @@ from .config import ExtractionConfig
 from .extraction.optimization import OptimizationConfig, optimize_refractive_index
 from .io.loader import load
 from .io.material import load_material_bytes
-from .io.session import as_input
+from .io.session import as_input, result_file_name
 from .io.text import Trace
 from .preprocessing.echo_analysis import analyze_echoes
 from .preprocessing.freq_data import calculate_fft
@@ -366,7 +366,7 @@ def extract(*solves, thickness: float | str | None = None, material: str | None 
                     inputs |= as_input(measurement.trace, measurement.name).keys(role)
             content = result._to_csv(None, material=solve.material, columns=("alpha", "k"),
                                     full_grid=True, header_extra=inputs, notes=solve.notes)
-            name = f"{solve.material}.csv"
+            name = result_file_name(solve.material)
             files[name] = content
             known[solve.material] = load_material_bytes(content, name)
     return Result(tuple(solves), data, files)

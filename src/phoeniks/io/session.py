@@ -11,6 +11,7 @@ it again.
 """
 import hashlib
 import io
+import logging
 import re
 import unicodedata
 import zipfile
@@ -20,6 +21,8 @@ from pathlib import Path
 import numpy as np
 
 from .result_header import MAX_VALUE, check_entry
+
+logger = logging.getLogger(__name__)
 
 # Characters Windows forbids in a file name, and / everywhere. Control characters are refused too.
 _FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
@@ -47,6 +50,30 @@ def check_name(name: str) -> str | None:
         return f"{name!r} is a name Windows reserves for a device"
     problems = check_entry("name", name[:MAX_VALUE])
     return problems[0].replace("name ", f"{name!r} ", 1) if problems else None
+
+
+def result_file_name(material: str) -> str:
+    """The name of a material's result file: the material's name, each character a file name
+    cannot hold replaced by "_". The result file's header keeps the name as written."""
+    stem = _FORBIDDEN.sub("_", material.strip())
+    if stem.startswith("."):
+        stem = "_" + stem[1:]
+    if stem.endswith("."):
+        stem = stem[:-1] + "_"
+    if stem.split(".")[0].upper() in _RESERVED:
+        stem += "_"
+    return f"{stem[:MAX_NAME - 4].rstrip() or 'material'}.csv"
+
+
+def _check_file_names(materials) -> None:
+    """Refuses materials whose result files would be one file, on Windows and macOS alike."""
+    seen: dict[str, str] = {}
+    for material in materials:
+        key = _key(result_file_name(material))
+        if key in seen:
+            raise ValueError(f"{seen[key]!r} and {material!r} would be saved as the same file, "
+                             f"{result_file_name(material)}. Name one of them otherwise.")
+        seen[key] = material
 
 
 def _key(name: str) -> str:
@@ -191,7 +218,10 @@ def save_result(result, path: str | Path, *, material: str | None = None,
     result is what phoeniks.extract() returned. The zip at path is created, or, when it exists,
     gets the next runs/run-NNN with this result: the inputs go into raw/, byte for byte, the result
     files and a log.txt of the warnings that qualify them into the run. overwrite=True starts the
-    zip afresh instead, for a script run again.
+    zip afresh instead, for a script run again. An existing zip that is not a session is refused.
+
+    Each result file is named after its material, a character a file name cannot hold replaced by
+    "_" (see result_file_name), and the log says so. The file's header keeps the name as written.
 
     columns adds "alpha" (default) and "k" to frequency and n; full_grid writes every computed
     frequency instead of the adapted grid. A material a later Solve of the same extract() read
@@ -215,18 +245,17 @@ def save_result(result, path: str | Path, *, material: str | None = None,
         if material is not None:
             raise ValueError("a Result names its materials itself, material= is for a single THzData")
         entries = [(solve.material, result[solve.material], solve.reference, solve.sample,
-                    result.files.get(f"{solve.material}.csv"), solve.notes) for solve in result.solves]
+                    result.files.get(result_file_name(solve.material)), solve.notes)
+                   for solve in result.solves]
     else:
         raise ValueError(f"save_result takes what extract() returned, got {type(result).__name__}")
-    for name, *_ in entries:
-        why = check_name(f"{name}.csv")
-        if why is not None:
-            raise ValueError(f"the material's name cannot name its result file: {why}")
+    _check_file_names(name for name, *_ in entries)
     session = _Session(path, overwrite)
     run = f"runs/{session.run}"
     saved = Saved(path, session.run)
     written: list[tuple[tuple[str, str], str, bytes]] = []  # (input checksums, path, bytes)
     log: list[str] = []
+    notes_on_save: list[str] = []  # what saving did, said in the log whoever wrote the rest
     for name, data, reference, sample, fixed, notes in entries:
         inputs = {role: as_input(measurement.trace, measurement.name)
                   for role, measurement in (("reference", reference), ("sample", sample))}
@@ -255,7 +284,13 @@ def save_result(result, path: str | Path, *, material: str | None = None,
                     if source is not None:
                         extra[f"{role}_layer{number}_thickness_file"] = source[0]
                         extra[f"{role}_layer{number}_thickness_sha256"] = hashlib.sha256(source[1]).hexdigest()
-        file = f"{run}/{name}.csv"
+        file_name = result_file_name(name)
+        file = f"{run}/{file_name}"
+        if file_name != f"{name}.csv":
+            note = (f"{file_name}: the result file of {name}, whose name holds characters a file "
+                    "name cannot, each replaced by _")
+            logger.warning(note)
+            notes_on_save.append(note)
         if fixed is not None:
             # Read by a later Solve, so its bytes are fixed: they must name the inputs as kept here
             from .text import loads
@@ -263,7 +298,7 @@ def save_result(result, path: str | Path, *, material: str | None = None,
             differ = [key for key, value in extra.items() if key.startswith(("reference_", "sample_"))
                       and "_layer" not in key and header.get(key) != value]
             if differ:
-                raise ValueError(f"{name}.csv was fixed when a later Solve read it, and names its inputs "
+                raise ValueError(f"{file_name} was fixed when a later Solve read it, and names its inputs "
                                  f"otherwise than this zip would keep them ({', '.join(differ)}). Name "
                                  "every trace (Measurement(name=...)) before extract(), and save to a "
                                  "zip whose raw/ holds no other file of that name.")
@@ -274,8 +309,11 @@ def save_result(result, path: str | Path, *, material: str | None = None,
         session.added[file] = content
         written.append((pair, file, content))
         saved.files.append(file)
-        log += [f"{name}.csv: {line}" for line in data.warnings]
-    session.added[f"{run}/log.txt"] = ((_log if _log is not None else "\n".join(log)) + "\n").encode("utf-8")
+        log += [f"{file_name}: {line}" for line in data.warnings]
+    if not log:
+        log.append("phoeniks gave no warning.")
+    lines = ([_log] if _log is not None else log) + notes_on_save
+    session.added[f"{run}/log.txt"] = ("\n".join(lines) + "\n").encode("utf-8")
     saved.files.append(f"{run}/log.txt")
     session.write()
     return saved
