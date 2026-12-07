@@ -1600,7 +1600,6 @@ def test_a_file_is_read_by_the_library_with_its_own_checksum():
         slot="sample", name="sample.csv", data=base64.b64encode(path.read_bytes()).decode("ascii")))
     assert preview["sha256"] == read(path).sha256
     assert preview["time_unit"] == "s"
-    assert preview["role"] == "sample"
 
 
 def test_text_that_is_not_utf8_is_refused_rather_than_misread():

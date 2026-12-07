@@ -150,7 +150,6 @@ def preview(tf: TraceFile) -> dict:
         "signal": signal_col,
         # None when the file states no time unit: the person chooses it
         "time_unit": declared if unit_declared else None,
-        "role": tf.header.get("role"),
         "thickness_mm": _thickness_mm(tf.header.get("thickness")),
     }
 

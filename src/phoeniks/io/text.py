@@ -9,7 +9,6 @@ A file is optional "#" header lines, optional non-numeric lines such as a column
 then a block of numbers:
 
     # material = COC
-    # role = reference
     # columns = time (s), amplitude (a.u.)
     -7.48945303298659e-11,-2.393401668385997e-07
     ...

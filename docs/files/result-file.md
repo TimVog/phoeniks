@@ -21,7 +21,7 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 # created = 2026-12-01T20:15:04Z
 # dependencies = python 3.15.2, numpy 2.5.5, scipy 1.18.1, sympy 1.14.0
 # reference_file = raw/reference.csv
-# reference_sha256 = 03b00a424dcd3920ea5d27ba915ffcdb7173dce5d7a0cc676ef8ab168da32a4f
+# reference_sha256 = 30ab518c7de5e3565adbc8b8176715a3f535b990efe90d386ddbda6e688681e4
 # reference_time_column = 1
 # reference_amplitude_column = 2
 # reference_time_unit = s
@@ -29,7 +29,7 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 # reference_time_offset = 0.0 s
 # reference_time_offset_source = default
 # sample_file = raw/sample.csv
-# sample_sha256 = 5f0ccf81a9fd1e3090d3e49c47653cc4a0c357f19b84c14550ff19aa0840e91f
+# sample_sha256 = f8b35565d1760f1507492ef4d8b897c249b5ff81896d688363eda5e1bed57111
 # sample_time_column = 1
 # sample_amplitude_column = 2
 # sample_time_unit = s
