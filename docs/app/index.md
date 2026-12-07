@@ -40,8 +40,11 @@ The steps pane at the top left lists the nine steps of an extraction:
 9. [save](steps.md#save)
 
 Each step is evaluated when it is opened, with the inputs as they are at that moment, and
-shows its results right away. The log records every step in the order it ran, together with the
-settings it used, so it is easy to trace later which settings were tried.
+shows its results right away. The log records a step once it is left, with the settings and
+results it was left with. Actions such as computing the thickness or saving are recorded as they
+start. So the log shows the settings each step was run with, in order, without every position
+of a slider. A slider moves the plot while it is dragged, and the step runs again once it is
+let go.
 
 Changing an input clears every later step, because their results were computed from the old
 value. Any earlier step can be opened again at any time, and the steps after it run again when

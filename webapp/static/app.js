@@ -533,8 +533,8 @@ function noiseFromChanged(from) {
   else $("noise_from_slide").value = $("noise_from_thz").value;
   showNoiseOrigin();
   tracesRevision += 1;
-  drawRawSpectrum();
-  if (noiseFromValid()) changed("preprocess");
+  onFrame(drawRawSpectrum);
+  if (from !== "slide" && noiseFromValid()) changed("preprocess");
 }
 
 function useNoiseDefault() {
@@ -912,7 +912,6 @@ function clearAfter(step) {
   }
   if (later.includes("pulse")) lastPulse = null;
   if (later.includes("signal")) lastEchoPayload = null;
-  if (later.includes("window")) lastWindowLine = null;
   if (later.includes("thickness")) forgetComputed();
   if (later.includes("extract")) {
     lastResult = null;
@@ -937,6 +936,7 @@ function reachable(step) {
 
 function goTo(step) {
   if (!reachable(step)) return;
+  if (step !== current) flushLog(current);
   current = step;
   if (step !== "geometry") beckonNext = false;
   for (const button of document.querySelectorAll(".step")) {
@@ -1560,8 +1560,9 @@ function windowChanged(from) {
   const end = Number(from === "slide" ? $("window_end_slide").value : $("window_end_ps").value);
   showWindow([start, end]);
   showWindowOrigin();
-  previewWindow([start, end], Number($("t_rolloff_ps").value));
-  changed("window");
+  onFrame(() => previewWindow([Number($("window_start_ps").value), Number($("window_end_ps").value)],
+                              Number($("t_rolloff_ps").value)));
+  if (from !== "slide") changed("window");
 }
 
 function useSuggestedWindow() {
@@ -1653,6 +1654,32 @@ async function showLoaded() {
   }
 }
 
+// A step's findings go into the log once, as the step is left: the state the person moved on
+// with. While a value is being adjusted the step runs again and again, and the log would fill
+// with every intermediate answer. Actions a person starts (compute, extract, save) log at once.
+const pendingLog = {};
+
+function logOnLeaving(step, lines) {
+  pendingLog[step] = lines;
+}
+
+function flushLog(step) {
+  for (const line of pendingLog[step] || []) say(line);
+  delete pendingLog[step];
+}
+
+// One redraw per frame while a slider is dragged, however many positions it reports
+const frameQueued = new Set();
+function onFrame(draw) {
+  if (frameQueued.has(draw)) return;
+  frameQueued.add(draw);
+  const later = typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout;
+  later(() => {
+    frameQueued.delete(draw);
+    draw();
+  });
+}
+
 function runPreprocess() {
   return attempt(async () => {
     readings.preprocess = [];
@@ -1663,8 +1690,9 @@ function runPreprocess() {
     const out = await call("POST", "/api/preprocess", form());
     readings.preprocess = out.readings;
     lastTracePayload = out.plot;
-    for (const r of out.readings) say(`preprocessing, ${r.label.toLowerCase()}: ${inLine(r.value)}`);
-    say(`preprocessing computed in ${out.elapsed_ms} ms`);
+    logOnLeaving("preprocess", [
+      ...out.readings.map((r) => `preprocessing, ${r.label.toLowerCase()}: ${inLine(r.value)}`),
+      `preprocessing computed in ${out.elapsed_ms} ms`]);
   });
 }
 
@@ -1681,8 +1709,10 @@ function runPulse() {
     lastPulse = out.plot;
     showPulseOrigin();
     drawPulsePs();
-    for (const r of out.readings) say(`main pulse, ${r.label.toLowerCase()}: ${inLine(r.value)}`);
-    say(`main pulse computed in ${out.elapsed_ms} ms`);
+    logOnLeaving("pulse", [
+      `main pulse range ± ${$("main_pulse_half_width").value} × FWHM`,
+      ...out.readings.map((r) => `main pulse, ${r.label.toLowerCase()}: ${inLine(r.value)}`),
+      `main pulse computed in ${out.elapsed_ms} ms`]);
   });
 }
 
@@ -1700,6 +1730,8 @@ function showPulseOrigin() {
   $("pulse-auto").hidden = !off;
 }
 
+// Dragging the slider moves the shading and the range in ps at once, here. The step runs again
+// once the slider is let go, or as a typed value settles.
 function pulseChanged(from) {
   if (from === "slide") $("main_pulse_half_width").value = Number($("half_width_slide").value).toFixed(1);
   else $("half_width_slide").value = $("main_pulse_half_width").value;
@@ -1707,11 +1739,11 @@ function pulseChanged(from) {
   if (lastPulse && half > 0) {
     lastPulse.half_width = half;
     lastPulse.extent_ps = [-half * lastPulse.width_ps, half * lastPulse.width_ps];
-    drawPulse();
+    onFrame(drawPulse);
   }
   showPulseOrigin();
   drawPulsePs();
-  if (pulseFieldsValid()) changed("pulse");
+  if (from !== "slide" && pulseFieldsValid()) changed("pulse");
 }
 
 // The main pulse step's fields hold values the server can take: an extent above 0 and an
@@ -1789,17 +1821,16 @@ function runSignal() {
     readings.signal = out.readings;
     lastEchoPayload = out.plot;
     const found = out.readings.find((r) => r.id === "echo.count" || r.id === "echo.resolution");
-    say(`echo analysis: ${found ? found.value : "done"} (computed in ${out.elapsed_ms} ms)`);
     // What the first echo implies, the rough values the later steps are compared against
-    for (const r of out.readings.filter((x) => x.id === "echo.index" || x.id === "echo.estimate")) {
-      say(`echo analysis, ${r.label.toLowerCase()}: ${inLine(r.value)}`);
-    }
+    logOnLeaving("signal", [
+      `echo analysis: ${found ? found.value : "done"} (computed in ${out.elapsed_ms} ms)`,
+      ...out.readings.filter((x) => x.id === "echo.index" || x.id === "echo.estimate")
+        .map((r) => `echo analysis, ${r.label.toLowerCase()}: ${inLine(r.value)}`)]);
   });
 }
 
 // The window is the echo analysis's suggestion until a person moves it. The same request as
 // the echo step, which the server answers from its cache, with the window in force.
-let lastWindowLine = null;
 
 function runWindow() {
   return attempt(async () => {
@@ -1820,8 +1851,7 @@ function runWindow() {
     const [start, end] = out.plot.window_ps;
     const line = `window ${start.toFixed(2)} to ${end.toFixed(2)} ps, ${origin}, roll-off ` +
                  `${out.plot.t_rolloff_ps} ps, lowest frequency ${$("freq_min_thz").value} THz`;
-    if (line !== lastWindowLine) say(line);
-    lastWindowLine = line;
+    logOnLeaving("window", [line]);
   });
 }
 
@@ -2615,6 +2645,9 @@ function mount() {
     if (!noiseFromValid()) changed("preprocess");
   });
   $("noise_from_slide").addEventListener("input", () => noiseFromChanged("slide"));
+  $("noise_from_slide").addEventListener("change", () => {
+    if (noiseFromValid()) changed("preprocess");
+  });
   $("noise-auto").addEventListener("click", useNoiseDefault);
   for (const id of ["n_min", "n_max"]) {
     $(id).addEventListener("input", () => {
@@ -2700,9 +2733,13 @@ function mount() {
     if (!pulseFieldsValid()) changed("pulse");
   });
   $("half_width_slide").addEventListener("input", () => pulseChanged("slide"));
+  $("half_width_slide").addEventListener("change", () => {
+    if (pulseFieldsValid()) changed("pulse");
+  });
   $("pulse-auto").addEventListener("click", usePulseDefault);
   for (const id of ["window_start_slide", "window_end_slide"]) {
     $(id).addEventListener("input", () => windowChanged("slide"));
+    $(id).addEventListener("change", () => changed("window"));
   }
   $("window-auto").addEventListener("click", useSuggestedWindow);
 
