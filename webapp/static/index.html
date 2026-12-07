@@ -278,10 +278,14 @@
           <div>
             <fieldset>
               <legend>main pulse</legend>
+              <!-- In ps, as the plot's time axis reads. phoeniks takes it as a multiple of the
+                   reference pulse's width, kept in the hidden field and sent as before. -->
               <label class="slide-row"><span class="name">main pulse range</span>
                 <span class="var sign">±</span>
-                <input id="main_pulse_half_width" inputmode="decimal" value="2"><span class="unit">× FWHM</span>
-                <input type="range" id="half_width_slide" min="0.5" max="6" step="0.1" value="2"></label>
+                <input id="main_pulse_ps" inputmode="decimal"><span class="unit">ps</span>
+                <input type="range" id="half_width_slide"></label>
+              <input type="hidden" id="main_pulse_half_width" value="2">
+              <p class="about" id="pulse-fwhm-say"></p>
               <div class="label note-row">
                 <span><span class="state" id="half-width-tag">default value</span><button
                   type="button" class="small" id="pulse-auto" hidden>back to the

@@ -1665,27 +1665,60 @@ function runPulse() {
     const out = await call("POST", "/api/pulse", form());
     readings.pulse = out.readings;
     lastPulse = out.plot;
+    drawPulseRange();
     showPulseOrigin();
     for (const r of out.readings) say(`main pulse, ${r.label.toLowerCase()}: ${inLine(r.value)}`);
     say(`main pulse computed in ${out.elapsed_ms} ms`);
   });
 }
 
+// The main pulse range is typed in ps, as the plot's time axis reads. phoeniks takes it as a
+// multiple of the reference pulse's full width at half maximum (FWHM), the hidden field, which
+// is what is sent and what the result records. The default is 2 x FWHM. Loading other traces
+// keeps the multiple, so the range in ps follows the new pulse.
+const PULSE_DEFAULT = 2;
+
+function pulseFactor() {
+  return Number($("main_pulse_half_width").value);
+}
+
+// The field, the slider and the sentence under them, from the multiple and the measured width
+function drawPulseRange() {
+  if (!lastPulse) return;
+  const width = lastPulse.width_ps;
+  const factor = pulseFactor();
+  if (document.activeElement !== $("main_pulse_ps")) {
+    $("main_pulse_ps").value = (factor * width).toFixed(2);
+  }
+  const slide = $("half_width_slide");
+  slide.min = (0.5 * width).toFixed(3);
+  slide.max = (6 * width).toFixed(3);
+  slide.step = (width / 100).toPrecision(2);
+  slide.value = factor * width;
+  $("pulse-fwhm-say").textContent = `FWHM is the full width at half maximum of the reference `
+    + `pulse, here ${width.toFixed(3)} ps. The range is ${factor.toFixed(2)} × FWHM.`;
+}
+
 function showPulseOrigin() {
-  const off = Number($("main_pulse_half_width").value) !== 2;
+  const off = Math.abs(pulseFactor() - PULSE_DEFAULT) > 1e-9;
   $("half-width-tag").hidden = off;
   $("pulse-auto").hidden = !off;
 }
 
 function pulseChanged(from) {
-  if (from === "slide") $("main_pulse_half_width").value = Number($("half_width_slide").value).toFixed(1);
-  else $("half_width_slide").value = $("main_pulse_half_width").value;
-  const half = Number($("main_pulse_half_width").value);
-  if (lastPulse && half > 0) {
-    lastPulse.half_width = half;
-    lastPulse.extent_ps = [-half * lastPulse.width_ps, half * lastPulse.width_ps];
-    drawPulse();
-  }
+  if (!lastPulse) return;
+  const ps = Number(from === "slide" ? $("half_width_slide").value : $("main_pulse_ps").value);
+  if (from === "slide") $("main_pulse_ps").value = ps.toFixed(2);
+  if (!(ps > 0)) return;
+  setPulseFactor(ps / lastPulse.width_ps);
+}
+
+function setPulseFactor(factor) {
+  $("main_pulse_half_width").value = String(factor);
+  lastPulse.half_width = factor;
+  lastPulse.extent_ps = [-factor * lastPulse.width_ps, factor * lastPulse.width_ps];
+  drawPulseRange();
+  drawPulse();
   showPulseOrigin();
   if (pulseFieldsValid()) changed("pulse");
 }
@@ -1694,15 +1727,16 @@ function pulseChanged(from) {
 // index range above 1 that ascends
 function pulseFieldsValid() {
   const value = (id) => ($(id).value.trim() === "" ? NaN : Number($(id).value));
-  const half = value("main_pulse_half_width");
+  const half = lastPulse ? value("main_pulse_ps") : value("main_pulse_half_width");
   const lo = value("echo_n_min");
   const hi = value("echo_n_max");
   return half > 0 && lo > 1 && hi > lo;
 }
 
 function usePulseDefault() {
-  $("main_pulse_half_width").value = "2";
-  pulseChanged("field");
+  if (!lastPulse) return;
+  $("main_pulse_ps").blur();
+  setPulseFactor(PULSE_DEFAULT);
 }
 
 /* Two panes on a time axis that starts at the sample's peak: the sample with the reference
@@ -2663,8 +2697,9 @@ function mount() {
   for (const id of ["window_start_ps", "window_end_ps"]) {
     $(id).addEventListener("input", () => windowChanged("field"));
   }
-  $("main_pulse_half_width").addEventListener("input", () => pulseChanged("field"));
-  $("main_pulse_half_width").addEventListener("change", () => {
+  $("main_pulse_ps").addEventListener("input", () => pulseChanged("field"));
+  $("main_pulse_ps").addEventListener("change", () => {
+    drawPulseRange();
     if (!pulseFieldsValid()) changed("pulse");
   });
   $("half_width_slide").addEventListener("input", () => pulseChanged("slide"));
