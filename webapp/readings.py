@@ -198,8 +198,8 @@ def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
         sampling = Reading(
             id="preprocess.sampling", kind="value",
             label="Sampling",
-            value=f"{dt * 1e15:.1f} fs, resolves up to {1 / (2 * dt) / 1e12:.1f} THz, "
-                  "kept as measured",
+            value=f"{dt * 1e15:.1f} fs, resolves up to {1 / (2 * dt) / 1e12:.1f} THz. "
+                  "The traces keep the time step they were measured with.",
             state="ok",
             better="",
         )

@@ -164,7 +164,7 @@ def test_preprocessing_says_what_it_did_and_nothing_more():
     by_id = {r["id"]: r for r in out["readings"]}
     assert set(by_id) == {"preprocess.sampling", "preprocess.grid"}
     assert by_id["preprocess.sampling"]["state"] == "ok"
-    assert "kept as measured" in by_id["preprocess.sampling"]["value"]
+    assert "keep the time step they were measured with" in by_id["preprocess.sampling"]["value"]
     assert by_id["preprocess.grid"]["state"] == "ok"
     assert "already on one grid" in by_id["preprocess.grid"]["value"]
     assert set(out["plot"]) == {"time_ps", "reference", "sample"}
