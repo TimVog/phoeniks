@@ -126,7 +126,7 @@ function form() {
 // No scroll zoom: the canvas scrolls, and a wheel over a plot must scroll it rather than
 // zoom an axis. Zoom is the box drag, and a double click resets. No camera button: the
 // native window opens Plotly's image download as a page instead of saving it, and a figure
-// worth keeping comes from phoeniks.plot, theme independent, not from the screen.
+// worth keeping is drawn by the person's own script from the saved result file.
 // A double click counts within 500 ms, the default of macOS and Windows: Plotly's own 300 ms
 // missed a calm double click that every other program on the computer takes.
 const CONFIG = { displaylogo: false, responsive: true, scrollZoom: false, doubleClickDelay: 500,

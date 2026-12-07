@@ -48,9 +48,9 @@ def test_manual_thickness_keeps_the_echo_analysis():
     assert result.windowed is data.windowed
 
 
-def test_total_variation_is_not_implemented():
+def test_a_method_the_wrapper_does_not_run_says_where_to_go():
     data = _prepared()
-    with pytest.raises(NotImplementedError, match="tv_pathbuilder"):
+    with pytest.raises(ValueError, match="refine_thickness"):
         extract_thickness(data, method="total_variation")
 
 

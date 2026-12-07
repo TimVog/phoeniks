@@ -121,9 +121,10 @@ def as_input(trace, name: str | None, role: str | None = None) -> Input:
     return Input(file, ("\n".join(lines) + "\n").encode("utf-8"), 1, 2, "s", "file")
 
 
-def _session_members(path: Path) -> tuple[str, dict[str, bytes]]:
+def _session_members(path: Path) -> tuple[str, dict[str, bytes], dict[str, tuple]]:
     """The session folder of an existing zip and its files, by their path in that folder. Refuses
-    a zip that is not a session: one folder holding everything, raw/ or runs/ in it."""
+    a zip that is not a session: one folder holding everything, raw/ or runs/ in it. Also each
+    file's stored date, which a save keeps."""
     refusal = (f"{path.name} exists and is not a phoeniks session: one folder with raw/ and runs/ "
                "in it. Save to another file, this one stays as it is.")
     try:
@@ -134,11 +135,12 @@ def _session_members(path: Path) -> tuple[str, dict[str, bytes]]:
                 raise ValueError(refusal)
             folder = folders.pop()
             members = {name.partition("/")[2]: archive.read(name) for name in names}
+            dates = {info.filename.partition("/")[2]: info.date_time for info in archive.infolist()}
     except zipfile.BadZipFile:
         raise ValueError(refusal) from None
     if not any(inner.startswith(("raw/", "runs/")) for inner in members):
         raise ValueError(refusal)
-    return folder, members
+    return folder, members, dates
 
 
 @dataclass
@@ -159,11 +161,12 @@ class _Session:
         if why is not None:
             raise ValueError(f"the zip's name cannot name a session folder: {why}")
         self.existing: dict[str, bytes] = {}
+        self.dates: dict[str, tuple] = {}
         if path.exists():
             # Read even when overwritten: only a session is ever replaced, never another zip
-            folder, existing = _session_members(path)
+            folder, existing, dates = _session_members(path)
             if not overwrite:
-                self.folder, self.existing = folder, existing
+                self.folder, self.existing, self.dates = folder, existing, dates
         runs = [int(name.split("/")[1][4:]) for name in self.existing
                 if name.startswith("runs/run-") and name.split("/")[1][4:].isdigit()]
         self.run = f"run-{max(runs, default=0) + 1:03d}"
@@ -194,7 +197,13 @@ class _Session:
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
             for inner, content in {**self.existing, **self.added}.items():
-                archive.writestr(f"{self.folder}/{inner}", content)
+                # What the zip held keeps its stored date, what this save adds gets today's
+                if inner in self.dates:
+                    info = zipfile.ZipInfo(f"{self.folder}/{inner}", self.dates[inner])
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    archive.writestr(info, content)
+                else:
+                    archive.writestr(f"{self.folder}/{inner}", content)
         # Written beside the zip and moved over it complete, so a save that fails halfway leaves
         # the last good zip, and no partial file
         partial = self.path.with_name(self.path.name + ".partial")
@@ -207,7 +216,7 @@ class _Session:
 
 def save_result(result, path: str | Path, *, material: str | None = None,
                 columns: tuple[str, ...] = ("alpha",), full_grid: bool = False,
-                overwrite: bool = False, _extra: dict | None = None, _log: str | None = None) -> Saved:
+                overwrite: bool = False) -> Saved:
     """Save a result with its inputs as a session zip, from which anyone can derive it again.
 
     result is what phoeniks.extract() returned. The zip at path is created, or, when it exists,
@@ -225,6 +234,17 @@ def save_result(result, path: str | Path, *, material: str | None = None,
     Saved
         The zip, the run, and each file's path in the session folder.
     """
+    return write_session(result, path, material=material, columns=columns, full_grid=full_grid,
+                         overwrite=overwrite)
+
+
+def write_session(result, path: str | Path, *, material: str | None = None,
+                  columns: tuple[str, ...] = ("alpha",), full_grid: bool = False,
+                  overwrite: bool = False, extra: dict[str, str] | None = None,
+                  log: str | None = None) -> Saved:
+    """save_result for an interface that adds keys of its own to the result file (extra, such as
+    who wrote it) and writes its own log. phoeniks's warnings are added to that log where it
+    lacks them, so log.txt holds them whoever wrote the rest."""
     from ..facade import Measurement, Result
     from ..types import FoundThickness, Material, THzData
     path = Path(path)
@@ -248,15 +268,15 @@ def save_result(result, path: str | Path, *, material: str | None = None,
     run = f"runs/{session.run}"
     saved = Saved(path, session.run)
     written: list[tuple[tuple[str, str], str, bytes]] = []  # (input checksums, path, bytes)
-    log: list[str] = []
+    warnings: list[str] = []  # each with the result file it qualifies
     for name, data, reference, sample, fixed, notes in entries:
         inputs = {role: as_input(measurement.trace, measurement.name, role)
                   for role, measurement in (("reference", reference), ("sample", sample))}
-        extra = dict(_extra or {})
+        keys = dict(extra or {})
         for role, given in inputs.items():
             stored = session.keep_raw(given.name, given.data, role)
             given.name = stored.removeprefix("raw/")
-            extra |= given.keys(role)
+            keys |= given.keys(role)
         pair = (inputs["reference"].sha256, inputs["sample"].sha256)
         known_files: dict[str, str] = {}
         stacks = [s for s in (data.optimized.layer_stack, data.optimized.reference_stack) if s is not None]
@@ -275,15 +295,15 @@ def save_result(result, path: str | Path, *, material: str | None = None,
                                   for t in (layer.thickness.reference, layer.thickness.sample))
                     source = next(((p, b) for done, p, b in written if done == found and done != pair), None)
                     if source is not None:
-                        extra[f"{role}_layer{number}_thickness_file"] = source[0]
-                        extra[f"{role}_layer{number}_thickness_sha256"] = hashlib.sha256(source[1]).hexdigest()
+                        keys[f"{role}_layer{number}_thickness_file"] = source[0]
+                        keys[f"{role}_layer{number}_thickness_sha256"] = hashlib.sha256(source[1]).hexdigest()
         file_name = f"{name}.csv"
         file = f"{run}/{file_name}"
         if fixed is not None:
             # Read by a later Solve, so its bytes are fixed: they must name the inputs as kept here
             from .text import loads
             header = loads(fixed.decode("utf-8"), name).header
-            differ = [key for key, value in extra.items() if key.startswith(("reference_", "sample_"))
+            differ = [key for key, value in keys.items() if key.startswith(("reference_", "sample_"))
                       and "_layer" not in key and header.get(key) != value]
             if differ:
                 raise ValueError(f"{file_name} was fixed when a later Solve read it, and names its inputs "
@@ -293,14 +313,16 @@ def save_result(result, path: str | Path, *, material: str | None = None,
             content = fixed
         else:
             content = data._to_csv(None, material=name, columns=columns, full_grid=full_grid,
-                                  header_extra=extra, known_files=known_files, notes=notes)
+                                  header_extra=keys, known_files=known_files, notes=notes)
         session.added[file] = content
         written.append((pair, file, content))
         saved.files.append(file)
-        log += [f"{file_name}: {line}" for line in data.warnings]
-    if not log:
-        log.append("phoeniks gave no warning.")
-    lines = [_log] if _log is not None else log
+        warnings += [f"{file_name}: {line}" for line in data.warnings]
+    if log is None:
+        lines = warnings or ["phoeniks gave no warning."]
+    else:
+        # The interface's own log, and each warning it does not already hold
+        lines = [log] + [line for line in warnings if line.partition(": ")[2] not in log]
     session.added[f"{run}/log.txt"] = ("\n".join(lines) + "\n").encode("utf-8")
     saved.files.append(f"{run}/log.txt")
     session.write()

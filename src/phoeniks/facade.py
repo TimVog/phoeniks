@@ -186,7 +186,9 @@ class Result:
         return getattr(self._one(name), name)
 
     def __setattr__(self, name: str, value) -> None:
-        setattr(self._one(name), name, value)
+        # What was computed stays as it was computed: another setting is another extract()
+        raise AttributeError(f"a Result stays as extract() computed it, {name} is not set on it. "
+                             "Compute again with other settings.")
 
     def __repr__(self) -> str:
         return f"Result({', '.join(self._data)})"

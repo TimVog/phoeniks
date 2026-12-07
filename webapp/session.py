@@ -23,8 +23,7 @@ import hashlib
 from pathlib import Path, PurePosixPath
 from zipfile import BadZipFile, ZipFile
 
-from phoeniks import save_result
-from phoeniks.io.session import check_name
+from phoeniks.io.session import check_name, write_session
 
 # The session's name when none is typed, a pasted sample having no file name to offer
 DEFAULT_NAME = "session"
@@ -58,8 +57,8 @@ def save(folder: str, name: str, data, material: str, columns: tuple[str, ...],
             name = f"{chosen} ({number})"
     else:
         raise ValueError(f"{chosen} (2) to {chosen} (999) are all taken here. Type another name")
-    saved = save_result(data, archive, material=material, columns=columns, full_grid=full_grid,
-                        _extra=extra, _log=log)
+    saved = write_session(data, archive, material=material, columns=columns, full_grid=full_grid,
+                          extra=extra, log=log)
     result = next(file for file in saved.files if file.endswith(".csv"))
     return {"name": name, "session": top, "file": archive.name, "run": saved.run, "new": new,
             "result": PurePosixPath(result).name}

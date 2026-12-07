@@ -115,3 +115,14 @@ def test_a_layer_named_like_the_ambient_medium_takes_its_values():
                             layers=[Layer("glass", D_WINDOW), gap_layer, Layer("glass", D_WINDOW)])
         return extract(Solve("glass", reference=air, sample=empty, config=_config())).n
     np.testing.assert_array_equal(solved(Layer("vacuum", GAP)), solved(Layer("vacuum", GAP, VACUUM)))
+
+
+def test_a_result_stays_as_it_was_computed():
+    """Another setting is another extract(): assigning to a Result is refused."""
+    air_trace, empty_trace, _ = _traces()
+    empty = Measurement(empty_trace, layers=[Layer("glass", D_WINDOW), Layer("vacuum", GAP),
+                                             Layer("glass", D_WINDOW)])
+    result = extract(Solve("glass", reference=Measurement(air_trace, name="air"), sample=empty,
+                           config=_config()))
+    with pytest.raises(AttributeError, match="stays as extract"):
+        result.n = np.zeros(3)

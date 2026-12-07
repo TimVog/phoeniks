@@ -151,9 +151,6 @@ parentheses.
 | `static/app.js` | the Vue app and the Plotly drawing |
 | `static/vendor/` | pinned local copies of Plotly and Vue, refreshed by `tools/fetch_vendor.py` |
 
-matplotlib has not gone away. It stays in `phoeniks.plot` for export and archive
-figures, and both it and the browser are renderers over the same dataclasses.
-
 Read `static/vendor/README.md` before debugging a plot that does not appear. The
 Plotly bundle here is the basic one, and growing it is a deliberate step.
 

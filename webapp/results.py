@@ -26,7 +26,7 @@ from pipeline import (
     window_override,
 )
 
-from phoeniks import save_result
+from phoeniks.io.session import write_session
 from phoeniks.thickness import LOCAL_ALGORITHMS
 
 
@@ -167,9 +167,9 @@ def result_file(data, params: dict, columns: tuple[str, ...] = ("alpha",),
     """The result file as the save step writes it into a new session: written by
     phoeniks.save_result, the one writer, into a zip of its own and read back."""
     with tempfile.TemporaryDirectory() as folder:
-        saved = save_result(data, Path(folder) / "session.zip", material=params.get("material")
+        saved = write_session(data, Path(folder) / "session.zip", material=params.get("material")
                             or "material", columns=columns, full_grid=full_grid,
-                            _extra=file_extras(params))
+                            extra=file_extras(params))
         with zipfile.ZipFile(saved.path) as archive:
             return archive.read(f"session/{saved.files[0]}").decode("utf-8")
 

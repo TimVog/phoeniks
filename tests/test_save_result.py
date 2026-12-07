@@ -174,3 +174,33 @@ def test_two_materials_that_would_share_a_file_are_refused():
 def test_a_clean_run_says_so_in_its_log(tmp_path):
     save_result(_coc(), tmp_path / "COC.zip")
     assert _members(tmp_path / "COC.zip")["runs/run-001/log.txt"] == b"phoeniks gave no warning.\n"
+
+
+def test_a_save_keeps_the_dates_of_what_the_zip_held(tmp_path):
+    """Adding a run rewrites the zip, but raw/ and the runs before keep their stored dates."""
+    path = tmp_path / "COC.zip"
+    save_result(_coc(), path)
+    with zipfile.ZipFile(path) as archive:
+        before = {info.filename: info.date_time for info in archive.infolist()}
+    old = (2001, 2, 3, 4, 5, 6)
+    rewritten = tmp_path / "old.zip"
+    with zipfile.ZipFile(path) as source, zipfile.ZipFile(rewritten, "w") as target:
+        for info in source.infolist():
+            info.date_time = old
+            target.writestr(info, source.read(info.filename))
+    rewritten.replace(path)
+    save_result(_coc(), path)
+    with zipfile.ZipFile(path) as archive:
+        dates = {info.filename: info.date_time for info in archive.infolist()}
+    assert all(dates[name] == old for name in before), "an existing member got a new date"
+    assert any(date != old for name, date in dates.items() if "run-002" in name)
+
+
+def test_the_log_holds_every_warning_whatever_log_was_given(tmp_path):
+    """An interface writes its own log, phoeniks's warnings are added to it when it lacks them."""
+    from phoeniks.io.session import write_session
+    result = _coc()
+    result["COC"].warnings.append("a warning for the test")
+    write_session(result, tmp_path / "COC.zip", log="12:00:00  the screen's log")
+    log = _members(tmp_path / "COC.zip")["runs/run-001/log.txt"].decode()
+    assert "the screen's log" in log and "a warning for the test" in log

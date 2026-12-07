@@ -58,12 +58,6 @@ def extract_thickness(data: THzData,
         raise ValueError("'manual_thickness' must be provided when method is 'manual'.")
     if method=="quasi_space":
         return extract_thickness_quasi_space(data, **kwargs)
-    elif method=="total_variation":
-        raise NotImplementedError(
-            "'total_variation' is not wired into this wrapper yet. Call one of "
-            "tv_pathbuilder, tv_dorney or tv_goumarre in "
-            "phoeniks.thickness.total_variation directly."
-        )
     elif method=="auto":
         # quasi_space alone so far: it is the one global method. A thickness it cannot find
         # is returned as nan, as by every other method, and the caller decides what follows.
@@ -72,4 +66,5 @@ def extract_thickness(data: THzData,
             warn(logger, "'auto' found no thickness: quasi_space found no Fabry-Perot peak.")
         return result
     else:
-        raise ValueError("'method' must be 'auto', 'quasi_space', 'total_variation', or 'manual'.")
+        raise ValueError("'method' must be 'auto', 'quasi_space' or 'manual'. The local algorithms "
+                         "refine a seed: phoeniks.thickness.refine.refine_thickness.")
