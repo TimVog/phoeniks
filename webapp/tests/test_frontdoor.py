@@ -2066,7 +2066,8 @@ def test_a_saved_session_is_shown_selected_in_the_file_manager(tmp_path, monkeyp
     archive.write_bytes(b"")
     assert bridge.Bridge().reveal(str(tmp_path), "coc.zip") is True
     assert bridge.Bridge().reveal(str(archive), "coc.zip") is True, "the zip itself was chosen"
-    assert len(started) == 2 and all(str(archive) in " ".join(c) for c in started)
+    # The command of the platform the test runs on, the folder on Linux
+    assert started == [bridge.reveal_command(archive, sys.platform)] * 2
 
 
 @pytest.mark.parametrize("n_min, n_max, field", [(1.0, 8.0, "echo_n_min"),
