@@ -423,8 +423,10 @@ button:disabled { opacity: 0.45; cursor: default; }
 /* `overflow: hidden` as well as the resize observer: the observer keeps the drawing
    the right size, and this makes the moment between a box changing and Plotly being
    told about it invisible rather than a plot spilling over its border. */
+/* The height is the drawing's own, the border around it: Plotly draws as tall as the box it
+   measures, and inside a border-box it overflowed by the border and lost the axis titles' feet */
 .plot { height: max(22rem, 55vh); overflow: hidden; border: 1px solid var(--line);
-        border-radius: 6px; }
+        border-radius: 6px; box-sizing: content-box; }
 /* Three panes from the echo step on, each needing room for its own axis. Before that the
    time plot holds the loaded traces in one pane and keeps the height every plot has. */
 #time-plot.panes { height: max(36rem, 80vh); }
@@ -1030,7 +1032,8 @@ code {
 }
 .small-plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr));
   gap: 0.8rem; }
-.small-plot { height: 17rem; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.small-plot { height: 17rem; border: 1px solid var(--line); border-radius: 6px; overflow: hidden;
+              box-sizing: content-box; }
 .small-plot.wide { height: 19rem; }
 
 /* Two panes, low enough that the plot and the slider above it fit on one screen */

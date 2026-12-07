@@ -163,6 +163,9 @@ function axis(colors, extra) {
 let tracesRevision = 0;
 let runRevision = 0;
 
+// Legends at the page's text size: they name what is drawn and are read like the text around
+const LEGEND_SIZE = 14;
+
 function base(colors, revision) {
   return {
     uirevision: revision,
@@ -182,6 +185,7 @@ function base(colors, revision) {
     hoverlabel: { bgcolor: colors.panel, bordercolor: colors.line,
                   font: { color: colors.ink } },
     modebar: { color: colors.muted, activecolor: colors.accent, bgcolor: "rgba(0,0,0,0)" },
+    legend: { font: { size: LEGEND_SIZE } },
   };
 }
 
@@ -334,11 +338,11 @@ function timePlot(p, windowPs, rolloffPs) {
   ];
   const kind = p.reference_time_ps ? "loaded" : "traces";
   react($("time-plot"), traces, Object.assign(base(c, `${kind} ${tracesRevision}`), {
-    margin: { l: 60, r: 15, t: 28, b: 60 },
+    margin: { l: 60, r: 15, t: 28, b: 66 },
     xaxis: axis(c, { title: { text: "Light time (ps)" },
                      unifiedhovertitle: { text: "%{x:.3f} ps" } }),
     yaxis: axis(c, { title: { text: "Amplitude (a.u.)" } }),
-    legend: { orientation: "h", y: 1.1, x: 0 },
+    legend: { orientation: "h", y: 1.1, x: 0, font: { size: LEGEND_SIZE } },
     shapes: [],
     hovermode: "x unified",
     dragmode: "zoom",
@@ -408,13 +412,13 @@ function echoPlot(p, windowPs, rolloffPs, c) {
   });
   // A legend sits just above the pane it names
   const legendAbove = (top) => ({ orientation: "h", x: 0, y: top + 0.005, yanchor: "bottom",
-                                  bgcolor: "rgba(0,0,0,0)" });
+                                  bgcolor: "rgba(0,0,0,0)", font: { size: LEGEND_SIZE } });
   // A thin sample is never searched, so it has no residual pane and the other two take its room
   const searched = Boolean(p.residual || p.envelope);
   const [sampleDomain, referenceDomain] = searched
     ? [[0.35, 0.6], [0, 0.27]] : [[0.55, PANES_TOP], [0, 0.45]];
   react($("time-plot"), traces, Object.assign(base(c, `echo ${tracesRevision}`), {
-    margin: { l: 70, r: windowPs ? 55 : 15, t: 8, b: 60 },
+    margin: { l: 70, r: windowPs ? 55 : 15, t: 8, b: 66 },
     xaxis: axis(c, { title: { text: "Light time (ps)" }, anchor: "y3" }),
     yaxis: pane([0.68, PANES_TOP], "Residual (a.u.)", { type: "log", exponentformat: "power",
                                                          visible: searched }),
@@ -458,11 +462,11 @@ function rawSpectrumPlot(p, fnoise) {
   }
   $("raw-spectrum-plot").hidden = false;
   react($("raw-spectrum-plot"), traces, Object.assign(base(c, `raw ${tracesRevision}`), {
-    margin: { l: 70, r: 15, t: 28, b: 60 },
+    margin: { l: 70, r: 15, t: 28, b: 66 },
     xaxis: axis(c, { title: { text: "Frequency (THz)" }, range: [0, Math.max(nyquist, fmax)],
                      unifiedhovertitle: { text: "%{x:.3f} THz" } }),
     yaxis: axis(c, { title: { text: "Amplitude (dB)" } }),
-    legend: { orientation: "h", y: 1.1, x: 0 },
+    legend: { orientation: "h", y: 1.1, x: 0, font: { size: LEGEND_SIZE } },
     shapes,
     hovermode: "x unified",
     dragmode: "zoom",
@@ -565,7 +569,7 @@ function spectrumPlot(p) {
     { x: q.freq_thz, y: q.alpha, name: "α", mode: "lines", yaxis: "y2",
       line: { color: c.warn, width: 1.4 }, hovertemplate: "%{y:.2f} cm<sup>-1</sup>" },
   ], Object.assign(base(c, `run ${runRevision}`), {
-    margin: { l: 60, r: 15, t: 30, b: 60 },
+    margin: { l: 60, r: 15, t: 30, b: 66 },
     // Both panes on one frequency axis, drawn once under the lower pane, so zooming one
     // zooms the other and no tick labels sit between them.
     grid: { rows: 2, columns: 1, pattern: "coupled", roworder: "top to bottom", ygap: 0.16 },
@@ -608,7 +612,7 @@ function drawThicknessPlots() {
 
 function smallLayout(c, revision, extra) {
   return Object.assign(base(c, revision), {
-    margin: { l: 60, r: 15, t: 30, b: 68 }, showlegend: false, hovermode: "closest",
+    margin: { l: 60, r: 15, t: 30, b: 74 }, showlegend: false, hovermode: "closest",
   }, extra);
 }
 
@@ -1767,8 +1771,8 @@ function drawPulse() {
     { x: p.time_ps, y: p.sample_envelope, yaxis: "y2", mode: "lines", showlegend: false,
       line: { color: c.ink, width: 1.2 }, hovertemplate: ps("sample |E|") },
   ], Object.assign(base(c, `pulse ${tracesRevision}`), {
-    margin: { l: 70, r: 20, t: 30, b: 60 }, hovermode: "closest",
-    legend: { orientation: "h", x: 0, y: 1.08, font: { color: c.muted } },
+    margin: { l: 70, r: 20, t: 30, b: 66 }, hovermode: "closest",
+    legend: { orientation: "h", x: 0, y: 1.08, font: { size: LEGEND_SIZE } },
     xaxis: axis(c, { anchor: "y2", range: [-p.view_ps, p.view_right_ps ?? p.view_ps],
                      title: { text: "Time from the sample peak (ps)" } }),
     yaxis: axis(c, { domain: [0.55, 1], title: { text: "Amplitude (a.u.)" }, exponentformat: "power" }),
