@@ -20,6 +20,9 @@ and its version, the top left pane lists the steps, and the top right pane, the 
 the current step. Below the steps, the checks pane grows with every step completed. The log at
 the bottom right can be made taller or shorter by dragging the line above it.
 
+To zoom into a plot, drag a box over it with the mouse. A double-click on the plot, or the house
+at its top right, shows all of it again.
+
 ## The steps { #rail }
 
 The steps pane at the top left lists the nine steps of an extraction:

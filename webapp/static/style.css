@@ -1167,3 +1167,4 @@ input.is-refused { border-color: var(--bad); }
 .material-row #material { flex: 1; min-width: 8rem; }
 /* A plain label, beside its field as time unit is, outside the form grid labels use elsewhere */
 .material-row label.name { display: inline; margin: 0; white-space: nowrap; }
+.plot-hint { margin: 0 0 0.3rem; }

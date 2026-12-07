@@ -127,8 +127,13 @@ function form() {
 // zoom an axis. Zoom is the box drag, and a double click resets. No camera button: the
 // native window opens Plotly's image download as a page instead of saving it, and a figure
 // worth keeping comes from phoeniks.plot, theme independent, not from the screen.
-const CONFIG = { displaylogo: false, responsive: true, scrollZoom: false,
-                 modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d", "toImage"] };
+// A double click counts within 500 ms, the default of macOS and Windows: Plotly's own 300 ms
+// missed a calm double click that every other program on the computer takes.
+const CONFIG = { displaylogo: false, responsive: true, scrollZoom: false, doubleClickDelay: 500,
+                 modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d", "toImage",
+                                          // Zooming around the middle on both axes at once
+                                          // squeezed a trace flat: a box and home remain
+                                          "zoomIn2d", "zoomOut2d"] };
 
 /* The plots follow the operating system's theme, like the rest of the program.
  *
@@ -997,6 +1002,8 @@ function updateRail() {
     && seedMm() !== null;
   $("compute").hidden = !toCompute;
   if (toCompute) $("next").hidden = true;
+  // How to zoom, said over the first plot a person meets
+  $("plot-hint").hidden = !(current === "load" && loaded());
   $("next").disabled = following === undefined || !reachable(following)
     || (!["geometry", "load", "extract"].includes(current) && !done.has(current));
   // With the traces loaded and the material's name empty, or one no file can carry, next is
