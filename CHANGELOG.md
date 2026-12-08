@@ -5,13 +5,15 @@ on they list what changed.
 
 ## Unreleased
 
+## 2026.12.8
+
 The first release of phoeniks.
 
 **Which file?**
 
-- Windows: `phoeniks-<version>-windows.zip`
-- macOS (Apple silicon): `phoeniks-<version>-macos.zip`
-- Linux: `phoeniks-<version>-linux.tar.gz`, runs in your web browser
+- Windows: `phoeniks-2026.12.8-windows.zip`
+- macOS (Apple silicon): `phoeniks-2026.12.8-macos.zip`
+- Linux: `phoeniks-2026.12.8-linux.tar.gz`, runs in your web browser
 
 Download it, unpack it and double-click it. It runs without installation and works fully offline.
 

@@ -17,8 +17,8 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 ```
 # format = 1
 # material = COC
-# engine = phoeniks 2026.12.1 (6594c91)
-# created = 2026-12-01T20:15:04Z
+# engine = phoeniks 2026.12.8 (25ff0d8)
+# created = 2026-12-08T23:15:04Z
 # dependencies = python 3.15.2, numpy 2.5.5, scipy 1.18.1, sympy 1.14.0
 # reference_file = raw/reference.csv
 # reference_sha256 = 30ab518c7de5e3565adbc8b8176715a3f535b990efe90d386ddbda6e688681e4

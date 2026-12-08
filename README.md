@@ -1,5 +1,7 @@
 # phoeniks
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24988389.svg)](https://doi.org/10.5281/zenodo.24988389)
+
 phoeniks extracts the refractive index and the absorption coefficient from measurements taken
 with a terahertz time-domain spectroscopy (THz-TDS) setup. It also estimates the sample
 thickness when that is unknown, which is usually the largest source of error in a THz-TDS
@@ -9,9 +11,8 @@ way, and a Python script reaches the same steps with two calls.
 <img src="https://raw.githubusercontent.com/TimVog/phoeniks/main/docs/assets/readme_overview.png"
      alt="Two text files, a reference and a sample measurement, go into phoeniks. Out comes a result file with the thickness, the refractive index and the absorption coefficient per frequency, saved with both measurements in one zip.">
 
-<!-- The screenshot file is added to main right after the release tag (the masthead shows the
-version): the main pulse step with the COC example, light theme, window tall enough for the time
-axis label. PyPI keeps the README of the upload, so the link has to be in it already. -->
+<!-- The screenshot is taken from a released version, since its masthead shows the version: the main
+pulse step with the COC example, light theme, window tall enough for the time axis label. -->
 <img src="https://raw.githubusercontent.com/TimVog/phoeniks/main/docs/assets/gui-main-pulse.png"
      alt="The phoeniks GUI at its main pulse step, with an example measurement loaded">
 
@@ -100,10 +101,12 @@ window, and every result file records the version it was computed with.
 
 ## How to cite
 
-If you use phoeniks in your research, please cite it as given in
+If you use phoeniks in your research, please cite it with its DOI,
+[10.5281/zenodo.24988389](https://doi.org/10.5281/zenodo.24988389), and name the version you
+used. The full reference is in
 [CITATION.cff](https://github.com/TimVog/phoeniks/blob/main/CITATION.cff).
 
-<!-- Add the Zenodo DOI after the first release, and the paper once it is published. -->
+<!-- Add the paper once it is published. -->
 
 ## License
 
@@ -126,5 +129,5 @@ mkdocs build                   # the manual, into the GUI
 ```
 
 A copy built from code between two releases carries a suffix to its version, for example
-2027.3.14.post3 for three commits after the release 2027.3.14, and +dirty with uncommitted
+2026.12.8.post3 for three commits after the release 2026.12.8, and +dirty with uncommitted
 changes, so it never passes for a release.
