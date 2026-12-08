@@ -1,6 +1,3 @@
-<img src="https://raw.githubusercontent.com/TimVog/phoeniks/main/src/phoeniks/gui/icons/phoeniks.png"
-     alt="The phoeniks logo" width="128" align="right">
-
 # phoeniks
 
 phoeniks extracts the refractive index and the absorption coefficient from measurements taken
@@ -8,6 +5,9 @@ with a terahertz time-domain spectroscopy (THz-TDS) setup. It also estimates the
 thickness when that is unknown, which is usually the largest source of error in a THz-TDS
 measurement. A graphical user interface (GUI) leads through each step and checks it on the
 way, and a Python script reaches the same steps with two calls.
+
+<img src="https://raw.githubusercontent.com/TimVog/phoeniks/main/docs/assets/readme_overview.png"
+     alt="Two text files, a reference and a sample measurement, go into phoeniks. Out comes a result file with the thickness, the refractive index and the absorption coefficient per frequency, saved with both measurements in one zip.">
 
 <!-- The screenshot file is added to main right after the release tag (the masthead shows the
 version): the main pulse step with the COC example, light theme, window tall enough for the time
@@ -17,27 +17,37 @@ axis label. PyPI keeps the README of the upload, so the link has to be in it alr
 
 ## Get phoeniks
 
-phoeniks is free and open-source software. It comes as a portable program for Windows, macOS
-(Apple silicon) and Linux, on the [release page](https://github.com/TimVog/phoeniks/releases):
-download it, unpack it and double-click it. It runs without installation and works fully
-offline. Its manual is built in and opens from the ⓘ buttons beside every step and check.
+phoeniks is free and open-source software, a portable program for Windows, macOS (Apple
+silicon) and Linux:
 
-phoeniks reads one averaged trace per file. It takes two text files, a reference and a sample
-measurement, each with a time column and an amplitude column, as it is also described in the
-[manual](https://timvog.github.io/phoeniks/app/steps.html#load). Example measurements are built
-in, so you can try phoeniks before you use your own.
+1. Download it from the [release page](https://github.com/TimVog/phoeniks/releases).
+2. Unpack it.
+3. Double-click it.
 
-The program is not signed, so Windows and macOS ask once on the first start:
+It runs without installation and works fully offline. Its manual is built in and opens from the
+ⓘ buttons beside every step and check.
 
-**Windows:** choose "More info", then "Run anyway".
+### First start
 
-**macOS:** double-click phoeniks once and close the message. Then open System Settings, then
-Privacy & Security, and choose "Open Anyway".
+The program is not signed, so Windows and macOS ask once:
+
+- **Windows:** choose "More info", then "Run anyway".
+- **macOS:** double-click phoeniks once and close the message. Then open System Settings, then
+  Privacy & Security, and choose "Open Anyway".
 
 From then on, phoeniks starts with a double-click.
 
-On Linux, phoeniks runs in your web browser, still entirely on your own computer, and the
-quit button at the top of its page ends it.
+On Linux, phoeniks opens in your web browser. It still runs entirely on your own computer. The
+`quit` button at the top of the page ends it.
+
+### Your measurements
+
+phoeniks reads one averaged trace per file. It takes two text files, a reference and a sample
+measurement, each with a time column and an amplitude column. The
+[manual](https://timvog.github.io/phoeniks/app/steps.html#load) describes the details. Example
+measurements are built in, so you can try phoeniks before you use your own.
+
+---
 
 ## phoeniks in your own scripts
 
@@ -68,6 +78,11 @@ saves. The manual's page
 [Using phoeniks from Python](https://timvog.github.io/phoeniks/python/index.html) goes through
 an unknown thickness, a liquid in a cuvette, and the settings.
 
+Behind the GUI and the library sits a fully symbolic path builder. It writes the transfer
+function of a stack of layers with every reflection at every interface, the Fresnel losses and
+the echoes included. The library already uses it for a liquid in a cuvette. The GUI offers the
+single slab for now, the cuvette follows soon.
+
 ## Documentation
 
 The manual comes with the program and is online at
@@ -78,10 +93,10 @@ writes.
 ## Versions
 
 A phoeniks version is the date of its release, as year.month.day in Coordinated Universal Time
-(UTC): a release on 14 March 2027, for example, is version 2027.3.14. There is at most one
-release a day. So the number alone says how old a copy is, which helps when you compare results
-with a colleague or come back to an old measurement. The GUI shows the version at the top of
-its window, and every result file records the version it was computed with.
+(UTC): the first release, 2026.12.8, came out on 8 December 2026. There is at most one release
+a day. So the number alone says how old a copy is, which helps when you compare results with a
+colleague or come back to an old measurement. The GUI shows the version at the top of its
+window, and every result file records the version it was computed with.
 
 ## How to cite
 

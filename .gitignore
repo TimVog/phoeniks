@@ -145,6 +145,8 @@ data/
 !docs/assets/figures/*.png
 # The README's screenshot of the GUI
 !docs/assets/gui-main-pulse.png
+# The README's overview, drawn by docs/figures/make_readme_figure.py
+!docs/assets/readme_overview.png
 # The logo and what standalone/icons/make_icons.py derives from it
 !src/phoeniks/gui/static/logo.svg
 !docs/assets/logo.svg

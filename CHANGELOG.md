@@ -13,5 +13,17 @@ The first release of phoeniks.
 - macOS (Apple silicon): `phoeniks-<version>-macos.zip`
 - Linux: `phoeniks-<version>-linux.tar.gz`, runs in your web browser
 
-Download it, unpack it and double-click it. On the first start, Windows and macOS ask once, see
-the [README](https://github.com/TimVog/phoeniks#get-phoeniks). With Python: `pip install phoeniks`.
+Download it, unpack it and double-click it. It runs without installation and works fully offline.
+
+**First start:** the program is not signed, so Windows and macOS ask once.
+
+- **Windows:** choose "More info", then "Run anyway".
+- **macOS:** double-click phoeniks once and close the message. Then open System Settings, then
+  Privacy & Security, and choose "Open Anyway".
+
+From then on, phoeniks starts with a double-click.
+
+On Linux, phoeniks opens in your web browser. It still runs entirely on your own computer. The
+`quit` button at the top of the page ends it.
+
+With Python: `pip install phoeniks`, see the [README](https://github.com/TimVog/phoeniks#phoeniks-in-your-own-scripts).

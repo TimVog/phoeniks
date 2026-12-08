@@ -58,7 +58,7 @@ dev = [
 # Documentation
 docs = [
     "matplotlib>=3.9",  # docs/figures/make_figures.py draws the manual's figures
-    "mkdocs>=1.6",
+    "mkdocs>=1.6,<2",  # the Material theme does not run on MkDocs 2
     "mkdocs-material>=9.7",
     "mkdocstrings[python]>=1.0",
 ]
