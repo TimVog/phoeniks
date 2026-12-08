@@ -19,8 +19,8 @@ axis label. PyPI keeps the README of the upload, so the link has to be in it alr
 
 phoeniks is free and open-source software. It comes as a portable program for Windows, macOS
 (Apple silicon) and Linux, on the [release page](https://github.com/TimVog/phoeniks/releases):
-download it and double-click it. It runs without installation and works fully offline. Its
-manual is built in and opens from the ⓘ buttons beside every step and check.
+download it, unpack it and double-click it. It runs without installation and works fully
+offline. Its manual is built in and opens from the ⓘ buttons beside every step and check.
 
 phoeniks reads one averaged trace per file. It takes two text files, a reference and a sample
 measurement, each with a time column and an amplitude column, as it is also described in the

@@ -52,10 +52,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "phoeniks $version"
       - name: release notes present
+        env:
+          VERSION: ${{ steps.date.outputs.version }}
         run: |
           python3 - <<'EOF'
-          import re, sys
-          text = open("CHANGELOG.md", encoding="utf-8").read()
+          import os, re, sys
+          text = open("CHANGELOG.md", encoding="utf-8").read().replace("<version>", os.environ["VERSION"])
           section = re.search(r"^## Unreleased\n(.*?)(?=^## |\Z)", text, re.S | re.M)
           if not section or not section.group(1).strip():
               sys.exit('CHANGELOG.md has no "## Unreleased" section with notes')
@@ -124,7 +126,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The single exe, see standalone/phoeniks.spec
+          # The single exe, shipped in a zip, see standalone/phoeniks.spec
           - {os: windows-latest, options: "-- --onefile"}
           # Apple silicon. Built here and not on a desk Mac, whose Python decides the oldest macOS
           # the app starts on
@@ -155,7 +157,10 @@ jobs:
           version="${{ needs.version.outputs.version }}"
           mkdir out
           if [ "$RUNNER_OS" = "Windows" ]; then
-            mv dist/phoeniks-onefile.exe "out/phoeniks-$version-windows.exe"
+            # In a zip, browsers block a bare exe. run.py removes the download mark Windows passes
+            # on to the unpacked file.
+            mv dist/phoeniks-onefile.exe dist/phoeniks.exe
+            (cd dist && python -m zipfile -c "../out/phoeniks-$version-windows.zip" phoeniks.exe)
           elif [ "$RUNNER_OS" = "Linux" ]; then
             mv dist/phoeniks-onefile dist/phoeniks
             tar -czf "out/phoeniks-$version-linux.tar.gz" -C dist phoeniks

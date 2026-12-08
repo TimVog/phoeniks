@@ -1,20 +1,17 @@
 # Changelog
 
-What each release of phoeniks changed. The release page on GitHub shows the same notes.
+The notes of each release of phoeniks, shown on its release page on GitHub. From the second release
+on they list what changed.
 
 ## Unreleased
 
-The first release of phoeniks as it is today.
+The first release of phoeniks.
 
-- A graphical user interface (GUI) that leads through nine steps, from the sample's geometry
-  over the traces, the main pulse, the echoes, the window and the band to the thickness, the
-  extraction and the result, and checks each step on the way.
-- The manual built into the program, opened from the ⓘ buttons, and online.
-- The refractive index and the absorption coefficient of a single slab, frequency by frequency.
-- The thickness from the data when it is unknown: a first estimate by quasi-space, refined by
-  local algorithms whose median is the result.
-- A result file in text that records every setting, so the result can be computed again from it
-  and the two measurements, saved with both measurements in one zip file.
-- For scripts: `phoeniks.extract()` and `phoeniks.save_result()`, also for a liquid in a
-  cuvette.
-- A portable program for Windows and macOS, and `pip install phoeniks` with the GUI included.
+**Which file?**
+
+- Windows: `phoeniks-<version>-windows.zip`
+- macOS (Apple silicon): `phoeniks-<version>-macos.zip`
+- Linux: `phoeniks-<version>-linux.tar.gz`, runs in your web browser
+
+Download it, unpack it and double-click it. On the first start, Windows and macOS ask once, see
+the [README](https://github.com/TimVog/phoeniks#get-phoeniks). With Python: `pip install phoeniks`.
