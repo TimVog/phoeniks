@@ -32,6 +32,9 @@ from scipy.constants import c
 
 from phoeniks.gui import bridge, jobs, main, readings, traces, work
 
+# The real check, kept for the test of Linux without a window toolkit
+from phoeniks.gui.run import linux_window_missing as real_linux_window_missing
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 GUI = ROOT / "src" / "phoeniks" / "gui"
@@ -984,6 +987,9 @@ def test_a_missing_window_toolkit_is_reported_differently_once_frozen(monkeypatc
     assert "pywebview is not installed" in said
     assert opened == [f"http://127.0.0.1:{port}"], "the browser takes over from the window"
 
+    # A build that brings its window toolkit, as the Windows and macOS ones do. The Linux one
+    # brings none and runs in the browser, see the test of the portable program on Linux.
+    monkeypatch.setattr(run.sys, "platform", "darwin")
     monkeypatch.setattr(resources, "is_frozen", lambda: True)
     monkeypatch.setattr(sys, "argv", ["run.py", "--port", str(run.free_port())])
     with pytest.raises(SystemExit) as raised:
@@ -2171,6 +2177,7 @@ def test_linux_without_a_window_toolkit_goes_to_the_browser(monkeypatch, capsys)
 
     from phoeniks.gui import run
 
+    monkeypatch.setattr(run, "linux_window_missing", real_linux_window_missing)
     monkeypatch.setattr(run.sys, "platform", "linux")
     monkeypatch.delenv("DISPLAY", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
@@ -2233,6 +2240,16 @@ def test_closing_the_program_closes_its_manual(monkeypatch):
     assert manual.destroyed
     assert not opened["window"].destroyed, "the closing window is left to the toolkit"
 
+
+
+@pytest.fixture(autouse=True)
+def a_window_toolkit_is_there(monkeypatch):
+    """The tests of the window path run on any machine as on a desktop with a window toolkit. A
+    Linux machine without a display, like the CI runners, would otherwise go to the browser and
+    wait there for a quit that no test sends."""
+    from phoeniks.gui import run
+
+    monkeypatch.setattr(run, "linux_window_missing", lambda: "")
 
 
 @pytest.fixture(autouse=True)
