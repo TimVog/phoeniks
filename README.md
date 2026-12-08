@@ -14,7 +14,7 @@ way, and a Python script reaches the same steps with two calls.
 ## Get phoeniks
 
 phoeniks is free and open-source software, a portable program for Windows, macOS (Apple
-silicon) and Linux:
+silicon, macOS 14 or newer) and Linux:
 
 1. Download it from the [release page](https://github.com/TimVog/phoeniks/releases).
 2. Unpack it.
@@ -33,8 +33,9 @@ pulse step with the COC example, light theme, window tall enough for the time ax
 The program is not signed, so Windows and macOS ask once:
 
 - **Windows:** choose "More info", then "Run anyway".
-- **macOS:** double-click phoeniks once and close the message. Then open System Settings, then
-  Privacy & Security, and choose "Open Anyway".
+- **macOS:** double-click phoeniks and click "Done" in the message. Then open System Settings,
+  then Privacy & Security, and click "Open Anyway" next to phoeniks. Confirm with "Open Anyway"
+  once more and your password.
 
 From then on, phoeniks starts with a double-click.
 

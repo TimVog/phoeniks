@@ -12,7 +12,7 @@ The first release of phoeniks.
 **Which file?**
 
 - Windows: `phoeniks-2026.12.8-windows.zip`
-- macOS (Apple silicon): `phoeniks-2026.12.8-macos.zip`
+- macOS (Apple silicon, macOS 14 or newer): `phoeniks-2026.12.8-macos.zip`
 - Linux: `phoeniks-2026.12.8-linux.tar.gz`, runs in your web browser
 
 Download it, unpack it and double-click it. It runs without installation and works fully offline.
@@ -20,8 +20,9 @@ Download it, unpack it and double-click it. It runs without installation and wor
 **First start:** the program is not signed, so Windows and macOS ask once.
 
 - **Windows:** choose "More info", then "Run anyway".
-- **macOS:** double-click phoeniks once and close the message. Then open System Settings, then
-  Privacy & Security, and choose "Open Anyway".
+- **macOS:** double-click phoeniks and click "Done" in the message. Then open System Settings,
+  then Privacy & Security, and click "Open Anyway" next to phoeniks. Confirm with "Open Anyway"
+  once more and your password.
 
 From then on, phoeniks starts with a double-click.
 
