@@ -989,12 +989,30 @@ def test_a_missing_window_toolkit_is_reported_differently_once_frozen(monkeypatc
 
     # A build that brings its window toolkit, as the Windows and macOS ones do. The Linux one
     # brings none and runs in the browser, see the test of the portable program on Linux.
-    monkeypatch.setattr(run.sys, "platform", "darwin")
+    pretend_platform(monkeypatch, "darwin")
     monkeypatch.setattr(resources, "is_frozen", lambda: True)
     monkeypatch.setattr(sys, "argv", ["run.py", "--port", str(run.free_port())])
     with pytest.raises(SystemExit) as raised:
         run.main()
     assert "not assembled correctly" in str(raised.value)
+
+
+
+class _PlatformFor:
+    """sys as the start code sees it, with another platform. Only run.py looks: uvicorn, which
+    the start code launches, keeps the real platform and with it an event loop that exists."""
+
+    def __init__(self, platform: str):
+        self.platform = platform
+
+    def __getattr__(self, name):
+        return getattr(sys, name)
+
+
+def pretend_platform(monkeypatch, platform: str) -> None:
+    from phoeniks.gui import run
+
+    monkeypatch.setattr(run, "sys", _PlatformFor(platform))
 
 
 def fake_webview(opened: dict):
@@ -1176,7 +1194,7 @@ def test_browser_flag_serves_to_the_browser_without_a_window(monkeypatch, capsys
     which the test after this one covers with the box stood in for."""
     from phoeniks.gui import run
 
-    monkeypatch.setattr(run.sys, "platform", "linux")
+    pretend_platform(monkeypatch, "linux")
     opened = opened_in_browser(monkeypatch)
     stopped = threading.Event()
     stopped.set()  # as if Ctrl+C came right away, so the serving loop returns
@@ -1205,7 +1223,7 @@ def test_windows_without_webview2_goes_to_the_browser_with_a_box(monkeypatch):
         return answers.pop(0)
 
     opened = opened_in_browser(monkeypatch)
-    monkeypatch.setattr(run.sys, "platform", "win32")
+    pretend_platform(monkeypatch, "win32")
     monkeypatch.setattr(run, "webview2_installed", lambda: False)
     monkeypatch.setattr(run, "ask_to_open_again", ask)
     monkeypatch.setitem(sys.modules, "webview", NoWindow)
@@ -2178,7 +2196,7 @@ def test_linux_without_a_window_toolkit_goes_to_the_browser(monkeypatch, capsys)
     from phoeniks.gui import run
 
     monkeypatch.setattr(run, "linux_window_missing", real_linux_window_missing)
-    monkeypatch.setattr(run.sys, "platform", "linux")
+    pretend_platform(monkeypatch, "linux")
     monkeypatch.delenv("DISPLAY", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     assert run.linux_window_missing() == run.NO_DISPLAY_NOTE, "no display, no window"
@@ -2280,7 +2298,7 @@ def test_the_portable_program_on_linux_runs_in_the_browser(monkeypatch, capsys):
 
     from phoeniks.gui import resources, run
 
-    monkeypatch.setattr(run.sys, "platform", "linux")
+    pretend_platform(monkeypatch, "linux")
     monkeypatch.setattr(resources, "is_frozen", lambda: True)
     monkeypatch.setitem(sys.modules, "webview", None)  # never asked for
     opened = []
