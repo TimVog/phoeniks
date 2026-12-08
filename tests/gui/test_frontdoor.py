@@ -2232,3 +2232,49 @@ def test_closing_the_program_closes_its_manual(monkeypatch):
     opened["window"].events.closed.fire()
     assert manual.destroyed
     assert not opened["window"].destroyed, "the closing window is left to the toolkit"
+
+
+
+@pytest.fixture(autouse=True)
+def no_quit_left_over(monkeypatch):
+    """The page's quit is the program's state, set by the browser path. Each test starts without."""
+    monkeypatch.setattr(main, "_quit", [])
+
+
+def test_a_program_in_the_browser_can_be_quit_from_its_page():
+    """Started by double-click into the browser, nothing else ends it. The page offers to quit
+    only there."""
+    assert main.build()["quit"] is False
+    with pytest.raises(Exception) as refused:
+        main.quit_program()
+    assert refused.value.status_code == 404
+    stop = threading.Event()
+    main.allow_quit(stop.set)
+    assert main.build()["quit"] is True
+    assert main.quit_program() == {"stopping": True}
+    assert stop.is_set()
+    assert 'id="quit"' in INDEX and "hidden>quit</button>" in INDEX
+
+
+def test_the_portable_program_on_linux_runs_in_the_browser(monkeypatch, capsys):
+    """It brings no window toolkit, so it goes to the browser at once, with no advice to install
+    packages, which would not help a portable file, and with a way to quit on the page."""
+    import webbrowser
+
+    from phoeniks.gui import resources, run
+
+    monkeypatch.setattr(run.sys, "platform", "linux")
+    monkeypatch.setattr(resources, "is_frozen", lambda: True)
+    monkeypatch.setitem(sys.modules, "webview", None)  # never asked for
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", opened.append)
+    stopped = threading.Event()
+    stopped.set()
+    monkeypatch.setattr(run, "stop_on_signal", lambda: stopped)
+    port = run.free_port()
+    monkeypatch.setattr(sys, "argv", ["phoeniks", "--port", str(port)])
+    run.main()
+    said = capsys.readouterr().out
+    assert opened == [f"http://127.0.0.1:{port}"]
+    assert "apt install" not in said
+    assert main.build()["quit"] is True

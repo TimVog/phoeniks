@@ -1049,6 +1049,9 @@ code {
 .about-open:hover { text-decoration: underline; }
 .about-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
+/* What is left of the page once phoeniks has stopped in the browser */
+.stopped { margin: 30vh auto 0; text-align: center; font-size: 1.1rem; color: var(--ink); }
+
 /* The about window. Its own page in its own small window, so a plain column that scrolls
    as a whole, where the program's body is a fixed screen of panes. */
 body.about-page { display: block; height: auto; min-height: 100%; }

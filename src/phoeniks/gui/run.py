@@ -313,8 +313,8 @@ def in_browser(url: str, starter: threading.Thread, outcome: dict, missing_webvi
     Linux without WebKitGTK.
 
     Opened once the server answers. On Windows a message box stands in for the window: Yes
-    opens the tab again, No quits. Elsewhere there is a terminal, which says note first, and
-    Ctrl+C quits.
+    opens the tab again, No quits. Elsewhere the page offers to quit, for a program started by
+    double-click, and a terminal, where there is one, says note first and Ctrl+C quits too.
     """
     import webbrowser
 
@@ -322,6 +322,10 @@ def in_browser(url: str, starter: threading.Thread, outcome: dict, missing_webvi
     close_splash()
     if "error" in outcome:
         raise outcome["error"]
+    if sys.platform != "win32":
+        from .main import allow_quit
+
+        allow_quit(stop.set)
     webbrowser.open(url)
     if sys.platform == "win32":
         while ask_to_open_again(url, missing_webview2):
@@ -401,7 +405,13 @@ def main() -> None:
     starter, outcome = serve_in_background(port)
     try:
         missing_webview2 = not webview2_installed()
-        if args.browser or missing_webview2:
+        # The portable program for Linux brings no window toolkit: the system's GTK bindings
+        # belong to the system's Python, and a bundled WebKit would age without its security
+        # fixes. So it runs in the browser.
+        from . import resources
+
+        portable_linux = sys.platform.startswith("linux") and resources.is_frozen()
+        if args.browser or missing_webview2 or portable_linux:
             in_browser(url, starter, outcome, missing_webview2, stop_on_signal())
             return
         unblock_window_toolkit()
@@ -410,8 +420,6 @@ def main() -> None:
         except ImportError as missing:
             # In a packaged build pywebview is not optional, it is bundled, so a
             # missing one means the bundle is broken rather than the machine.
-            from . import resources
-
             if resources.is_frozen():
                 raise SystemExit(
                     "This build is missing its window toolkit, which means the "
@@ -428,8 +436,11 @@ def main() -> None:
             say(f"pywebview is not installed, so phoeniks opens in your browser at {url}.\n"
                 "Install it with 'pip install pywebview' for a window of its own.\n"
                 "Press Ctrl+C to stop.")
-            webbrowser.open(url)
             stop = stop_on_signal()
+            from .main import allow_quit
+
+            allow_quit(stop.set)
+            webbrowser.open(url)
             while thread.is_alive() and not stop.is_set():
                 stop.wait(0.5)
             return

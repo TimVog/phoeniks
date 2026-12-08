@@ -19,6 +19,9 @@
        result file. Each i button opens one place in it, this opens the way to all of them. -->
   <button type="button" class="about-open" data-manual="manual.home" title="The manual: using the GUI, the theory, the result file" hidden>manual</button>
   <button type="button" id="about-open" class="about-open" title="About phoeniks, how to cite it, licenses">about</button>
+  <!-- Only in the browser, where nothing else ends the program: a window is closed, a terminal
+       has Ctrl+C, a program started by double-click into the browser has neither -->
+  <button type="button" id="quit" class="about-open" title="End phoeniks, then close this tab" hidden>quit</button>
   <!-- A switch, so it is announced as one and reads as a setting rather than as an
        action. The word is the name of the switch and stays put; aria-checked is the
        state, and the script is what keeps it true. -->

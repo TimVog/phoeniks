@@ -2682,6 +2682,23 @@ async function openManual(topic) {
   window.open(href, "phoeniks-manual");
 }
 
+// Ends the program where it runs in the browser. The tab cannot close itself, so it says that
+// phoeniks has stopped, and anything not saved is gone with it.
+async function quitProgram() {
+  if (!window.confirm("Quit phoeniks? Anything not saved is lost.")) return;
+  try {
+    await call("POST", "/api/quit");
+  } catch (error) {
+    say(`quit: ${error.message || error}`);
+    return;
+  }
+  document.body.replaceChildren();
+  const note = document.createElement("p");
+  note.className = "stopped";
+  note.textContent = "phoeniks has stopped. You can close this tab.";
+  document.body.append(note);
+}
+
 // The about page in its own window, reused like the manual's, with the theme in force here
 async function openAbout() {
   const href = pageHref("/static/about.html");
@@ -2703,7 +2720,9 @@ let buildId = "";
 
 async function stamp() {
   try {
-    buildId = (await call("GET", "/api/build")).build;
+    const build = await call("GET", "/api/build");
+    buildId = build.build;
+    $("quit").hidden = !build.quit;
   } catch {
     buildId = "build unknown";
   }
@@ -2886,6 +2905,7 @@ function mount() {
   mountMoreBelow();
   $("theme-toggle").addEventListener("click", toggleTheme);
   $("about-open").addEventListener("click", openAbout);
+  $("quit").addEventListener("click", quitProgram);
   // When the window opens on Windows, WebView2 hands the keyboard focus to the first control,
   // which rang the about link and showed its hover text before anyone had touched the page.
   // Focus that arrives before the first click or key press is let go, later focus is left alone.

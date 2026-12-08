@@ -36,9 +36,8 @@ Privacy & Security, and choose "Open Anyway".
 
 From then on, phoeniks starts with a double-click.
 
-<!-- Linux: what the single file needs from the system (WebKitGTK, run permission) is settled
-in release step A3.3, then one sentence here. With pip, without WebKitGTK the GUI runs in the
-web browser, still entirely on the own computer. -->
+On Linux, phoeniks runs in your web browser, still entirely on your own computer, and the
+quit button at the top of its page ends it.
 
 ## phoeniks in your own scripts
 

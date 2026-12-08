@@ -7,8 +7,9 @@ at every step what the data says about itself.
 ## Starting the GUI { #start }
 
 Open the phoeniks program like any other program on your computer. It opens in a window of its
-own. Started from a Python installation of phoeniks that lacks the window component, it opens
-in your web browser instead.
+own, and closing that window ends it. On Linux, the portable program opens in your web browser
+instead, and so does a Python installation of phoeniks that lacks the window component. There,
+the quit button at the top of the page ends phoeniks.
 
 Everything runs on your machine. The GUI starts a local server on a free port and the window
 talks to it, so no data leaves the computer and no network is needed.

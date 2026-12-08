@@ -310,11 +310,32 @@ def index() -> FileResponse:
     return FileResponse(STATIC / "index.html")
 
 
+# How the page may end the program, set when it runs in the browser. A window is closed instead,
+# and a terminal has Ctrl+C, but a program started by double-click into the browser has neither.
+_quit: list = []
+
+
+def allow_quit(stop) -> None:
+    """Let the page end the program: stop is called by POST /api/quit."""
+    _quit[:] = [stop]
+
+
 @route("GET", "/api/build")
 def build() -> dict:
-    """Version and commit of the library doing the work, as its output files state them."""
+    """Version and commit of the library doing the work, as its output files state them, and
+    whether the page offers to quit."""
     prov = provenance()
-    return {"build": prov["summary"].removeprefix("phoeniks "), "source": prov["source"]}
+    return {"build": prov["summary"].removeprefix("phoeniks "), "source": prov["source"],
+            "quit": bool(_quit)}
+
+
+@route("POST", "/api/quit")
+def quit_program() -> dict:
+    """End the program, when it runs in the browser. The answer goes out before it stops."""
+    if not _quit:
+        raise HTTPException(404, "phoeniks ends by closing its window")
+    _quit[0]()
+    return {"stopping": True}
 
 
 @route("GET", "/api/about")
