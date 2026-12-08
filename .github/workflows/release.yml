@@ -174,9 +174,11 @@ jobs:
           name: program-${{ runner.os }}
           path: out/
 
+  # The uploads need the wheel and the sdist only, so a program that could not be built, for
+  # example while GitHub has no macOS runner free, holds up neither.
   testpypi:
-    if: inputs.target == 'testpypi'
-    needs: [dist, programs]
+    if: always() && inputs.target == 'testpypi' && needs.dist.result == 'success'
+    needs: [dist]
     runs-on: ubuntu-24.04
     environment: testpypi
     permissions:
@@ -191,8 +193,8 @@ jobs:
           repository-url: https://test.pypi.org/legacy/
 
   pypi:
-    if: inputs.target == 'pypi'
-    needs: [version, dist, programs]
+    if: always() && inputs.target == 'pypi' && needs.dist.result == 'success'
+    needs: [version, dist]
     runs-on: ubuntu-24.04
     environment: pypi
     permissions:
@@ -204,9 +206,10 @@ jobs:
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
 
+  # With the programs that were built. One missing is attached to the release later.
   github-release:
-    if: inputs.target == 'pypi'
-    needs: [version, pypi]
+    if: always() && inputs.target == 'pypi' && needs.pypi.result == 'success'
+    needs: [version, pypi, programs]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -218,12 +221,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${{ needs.version.outputs.version }}"
+          shopt -s nullglob
+          files=(artifacts/dist/* artifacts/program-*/phoeniks-*)
+          printf '%s\n' "${files[@]}"
           gh release create "$version" --repo "$GITHUB_REPOSITORY" --title "phoeniks $version" \
-            --notes-file artifacts/notes/notes.md \
-            artifacts/dist/* artifacts/program-*/phoeniks-*
+            --notes-file artifacts/notes/notes.md "${files[@]}"
 
   manual:
-    if: inputs.target == 'pypi'
+    if: always() && inputs.target == 'pypi' && needs.pypi.result == 'success'
     needs: [pypi]
     runs-on: ubuntu-24.04
     permissions:
