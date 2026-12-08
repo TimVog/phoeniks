@@ -2687,7 +2687,8 @@ async function openManual(topic) {
 async function quitProgram() {
   if (!window.confirm("Quit phoeniks? Anything not saved is lost.")) return;
   try {
-    await call("POST", "/api/quit");
+    // An empty JSON body: the server takes a POST only as JSON, which no other page can send
+    await call("POST", "/api/quit", {});
   } catch (error) {
     say(`quit: ${error.message || error}`);
     return;

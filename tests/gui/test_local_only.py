@@ -75,3 +75,18 @@ def test_another_host_name_is_refused():
     """A site whose own domain points at 127.0.0.1 reaches the server as the same origin."""
     assert status(host="attacker.example:8765", origin="http://attacker.example:8765") == 400
     assert status("GET", "/api/build", host="attacker.example:8765", body="") == 400
+
+
+def test_quit_is_answered_as_the_page_sends_it(monkeypatch):
+    """Through the server's own checks, the way the page asks: a POST with an empty JSON body.
+    A direct call of the function passed while the page's request was refused."""
+    import threading
+
+    stop = threading.Event()
+    monkeypatch.setattr(main, "_quit", [])
+    main.allow_quit(stop.set)
+    assert 'call("POST", "/api/quit", {})' in (GUI / "static" / "app.js").read_text("utf-8")
+    assert status(path="/api/quit", content_type=None, body="") != 200, "only JSON ends it"
+    assert not stop.is_set()
+    assert status(path="/api/quit", origin=f"http://{OWN}", body="{}") == 200
+    assert stop.is_set()
