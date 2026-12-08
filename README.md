@@ -11,11 +11,6 @@ way, and a Python script reaches the same steps with two calls.
 <img src="https://raw.githubusercontent.com/TimVog/phoeniks/main/docs/assets/readme_overview.png"
      alt="Two text files, a reference and a sample measurement, go into phoeniks. Out comes a result file with the thickness, the refractive index and the absorption coefficient per frequency, saved with both measurements in one zip.">
 
-<!-- The screenshot is taken from a released version, since its masthead shows the version: the main
-pulse step with the COC example, light theme, window tall enough for the time axis label. -->
-<img src="https://raw.githubusercontent.com/TimVog/phoeniks/main/docs/assets/gui-main-pulse.png"
-     alt="The phoeniks GUI at its main pulse step, with an example measurement loaded">
-
 ## Get phoeniks
 
 phoeniks is free and open-source software, a portable program for Windows, macOS (Apple
@@ -27,6 +22,11 @@ silicon) and Linux:
 
 It runs without installation and works fully offline. Its manual is built in and opens from the
 ⓘ buttons beside every step and check.
+
+<!-- The screenshot is taken from a released version, since its masthead shows the version: the main
+pulse step with the COC example, light theme, window tall enough for the time axis label. -->
+<a href="https://raw.githubusercontent.com/TimVog/phoeniks/main/docs/assets/gui-main-pulse.png"><img src="https://raw.githubusercontent.com/TimVog/phoeniks/main/docs/assets/gui-main-pulse.png"
+     alt="The phoeniks GUI at its main pulse step, with an example measurement loaded"></a>
 
 ### First start
 
