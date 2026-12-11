@@ -42,7 +42,7 @@ def preprocess_result(data, params: dict) -> dict:
     return {
         "plot": serialize.trace_payload(data),
         "readings": readings_module.as_dicts(
-            readings_module.preprocess_readings(data, max_frequency(params))),
+            readings_module.preprocess_readings(data)),
         "elapsed_ms": round(1e3 * (timer.perf_counter() - started), 1),
     }
 
@@ -61,11 +61,10 @@ def pulse_result(data, params: dict, echoes) -> dict:
     }
 
 
-def max_frequency(params: dict) -> float:
-    """The highest frequency preprocessing keeps, in Hz: twice where the noise starts, or the
-    library's 30 THz when that is not set."""
-    noise_thz = params.get("noise_from_thz")
-    return 30e12 if noise_thz is None else 2 * noise_thz * 1e12
+def max_frequency(params: dict) -> float | None:
+    """The highest frequency preprocessing keeps, in Hz, by the library's own rule: twice where
+    the noise starts, or None to keep the measured step when that is not set."""
+    return config_from(params).bandwidth.grid_max_frequency()
 
 
 def signal_result(traces: tuple, params: dict, data=None) -> dict:
@@ -150,12 +149,9 @@ def grid_summary(data) -> dict:
 
 def file_extras(params: dict) -> dict[str, str]:
     """What the screen adds to the result file, which only it knows: that it wrote the file,
-    where noise_from came from, and a thickness read from the sample file's header. Every other
-    key comes from the result itself, the inputs' from the files the result carries."""
-    noise = params.get("noise_from_thz")
-    extra = {"interface": "GUI",
-             "noise_from_source": ("default" if noise is None or params.get("noise_from_default")
-                                   else "user")}
+    and a thickness read from the sample file's header. Every other key comes from the result
+    itself, the inputs' from the files the result carries."""
+    extra = {"interface": "GUI"}
     # The library says user for a provided thickness and algorithm for one it found
     if params.get("thickness_origin") == "sample file header":
         extra["sample_layer1_thickness_source"] = "file"

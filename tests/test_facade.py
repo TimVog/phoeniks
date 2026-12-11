@@ -237,3 +237,17 @@ def test_the_result_file_names_the_echoes_in_the_model(tmp_path):
     result = phoeniks.extract(reference=ref, sample=sam, thickness=1.518e-3, config=_cfg())
     header = read_text(result._to_csv(tmp_path / "out.csv", material="COC")).header
     assert header["model_echoes"] == "2"
+
+
+def test_extract_keeps_a_fine_step_unless_the_noise_start_lowers_the_grid():
+    """By default the traces keep their measured step, as in the GUI: 10 fs holds 50 THz, which
+    the 30 THz default of interpolate() would have cut. A noise start of 8 THz puts the grid at
+    16 THz, 31.25 fs."""
+    ref, sam = _slab_traces(0, dt=10e-15)
+    kept = phoeniks.extract(ref, sam, thickness=1.0e-3)
+    assert kept.interpolated.max_frequency is None
+    assert kept.interpolated.time[1] - kept.interpolated.time[0] == pytest.approx(10e-15)
+    config = ExtractionConfig(bandwidth=BandwidthConfig(noise_start=8e12))
+    lowered = phoeniks.extract(ref, sam, thickness=1.0e-3, config=config)
+    assert lowered.interpolated.max_frequency == 16e12
+    assert lowered.interpolated.time[1] - lowered.interpolated.time[0] == pytest.approx(31.25e-15)

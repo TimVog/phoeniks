@@ -46,7 +46,7 @@ This is the COC example as the GUI saves it, with only its first two rows of num
 # interface = GUI
 # time_cut_reference = -7.48945303298659e-11 to 7.493890430478858e-11 s
 # time_cut_sample = -7.48945303298659e-11 to 7.493890430478858e-11 s
-# max_frequency = 30.0 THz
+# max_frequency = none
 # echo_n_range = 1.3 to 8.0
 # max_echoes = 5
 # echo_main_pulse_half_width = 2.0

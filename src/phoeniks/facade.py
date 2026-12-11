@@ -263,7 +263,7 @@ def prepare(reference: Measurement, sample: Measurement, config: ExtractionConfi
                 sample_time_offset=sample.time_offset)
     data = cut_time(data, start_ref=reference.cut[0], stop_ref=reference.cut[1],
                     start_sam=sample.cut[0], stop_sam=sample.cut[1])
-    data = interpolate(data)
+    data = interpolate(data, max_frequency=cfg.bandwidth.grid_max_frequency())
     if echoes:
         data = analyze_echoes(data,
                               n_min=cfg.echo.n_min,

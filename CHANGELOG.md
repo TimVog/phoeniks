@@ -5,6 +5,15 @@ on they list what changed.
 
 ## Unreleased
 
+**Fixed**
+
+- The GUI and a Python script now give the same result from the same settings. Before, moving
+  the noise start in the GUI changed the time grid only there, so n and alpha differed slightly
+  from a script's. Without a noise start, `extract()` now keeps the measured time step, as the
+  GUI does.
+- A script now uses the same default noise start as the GUI. Before, a script could read the
+  noise from a part of the spectrum that still held signal.
+
 ## 2026.12.8
 
 The first release of phoeniks.

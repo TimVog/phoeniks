@@ -79,6 +79,33 @@ def _noise_mask(frequency: np.ndarray, noise_start: float | None) -> np.ndarray:
     return frequency >= noise_start
 
 
+def signal_top(data: THzData) -> float:
+    """The highest frequency in (Hz) where a trace's amplitude spectrum still reaches half its
+    own peak, -6 dB, the higher of the two traces. Up to there the signal is certainly strong,
+    whatever the noise floor looks like, so the noise cannot be read below it. Read on the
+    common time grid, before any window and without zero padding."""
+    if data.interpolated is None:
+        raise ValueError("The THzData 'data' does not contain the processing step 'interpolated'.")
+    time = data.interpolated.time
+    frequency = np.fft.rfftfreq(len(time), (time[-1] - time[0]) / (len(time) - 1))
+    top = 0.0
+    for signal in (data.interpolated.ref_time_signal, data.interpolated.sam_time_signal):
+        amplitude = np.abs(np.fft.rfft(signal))
+        top = max(top, float(frequency[np.nonzero(amplitude >= amplitude.max() / 2)[0][-1]]))
+    return top
+
+
+def default_noise_start(data: THzData) -> float:
+    """Where the noise floor is read from when no noise_start is given, in (Hz): halfway up the
+    spectrum of the common time grid, or from signal_top() when the signal reaches higher. The
+    GUI shows this value as its default."""
+    if data.interpolated is None:
+        raise ValueError("The THzData 'data' does not contain the processing step 'interpolated'.")
+    time = data.interpolated.time
+    halfway = 1 / (2 * (time[-1] - time[0]) / (len(time) - 1)) / 2
+    return max(halfway, signal_top(data))
+
+
 def _detect_snr_band(frequency: np.ndarray, ref_spectrum: np.ndarray,
                      sam_spectrum: np.ndarray, snr_min: float = 3.0,
                      noise_start: float | None = None
@@ -262,7 +289,8 @@ def calculate_fft(data: THzData,
     noise_start: float | None
         Frequency in (Hz) from which up to the top of the spectrum only noise is expected, at least
         where the signal ends. The noise floor for the band detection is read there. None uses
-        the upper half of the spectrum.
+        default_noise_start(): the upper half of the spectrum, or from where the signal falls
+        below half its peak when it reaches higher.
     freq_min: float | None
         Lowest frequency, the usable band starts no lower than this, in (Hz). Default FREQ_MIN,
         0.2 THz.
@@ -298,6 +326,10 @@ def calculate_fft(data: THzData,
 
     measured_transfer_function = sam_spectrum / ref_spectrum
 
+    default = noise_start is None
+    if default and data.interpolated is not None:
+        noise_start = default_noise_start(data)
+
     # Detect usable frequency range (GD smoothness ∩ SNR floor)
     delta_time = data.echoes.debug.delta_time if data.echoes else 0.0
     freq_range = _detect_frequency_band(
@@ -326,7 +358,7 @@ def calculate_fft(data: THzData,
         applied_window=data.windowed.applied_window,
         fft_length=int(n),
         noise_from=float(frequency[-1] / 2 if noise_start is None else noise_start),
-        noise_from_default=noise_start is None,
+        noise_from_default=default,
         freq_min=None if freq_min is None else float(freq_min),
     )
     df = (frequency[-1] - frequency[0]) / (len(frequency) - 1)

@@ -38,6 +38,7 @@ from starlette.staticfiles import StaticFiles
 
 from phoeniks.io import text
 from phoeniks.io.session import check_material
+from phoeniks.preprocessing.freq_data import default_noise_start, signal_top
 from phoeniks.utils.provenance import provenance
 
 from . import jobs, licenses, manual, readings, resources, results, serialize, session, traces, work
@@ -104,11 +105,8 @@ class SignalRequest(BaseModel):
     main_pulse_half_width: float = Field(default=2.0, gt=0)
     # Where the noise starts, f_n: the noise floor is read from here to the top of the spectrum.
     # The grid resolves twice that at most, finer data is low-pass filtered and resampled. None
-    # keeps the library's defaults, the upper half of the spectrum on a 30 THz grid.
+    # is the default, the library's as well: the upper half of the spectrum as measured.
     noise_from_thz: float | None = Field(default=None, gt=0)
-    # Whether that value is still the GUI's default, halfway up the spectrum, so the result
-    # file can say so. The value itself is sent either way: it also sets the grid.
-    noise_from_default: bool = False
     n_min: float = 1.3
     n_max: float = 8.0
     window_start_ps: float | None = None
@@ -194,28 +192,28 @@ def _traces(request: SignalRequest) -> tuple:
 
 def _preprocess_stage(request: SignalRequest):
     return _cached_preprocess_stage(_key(request.reference), _key(request.sample),
-                                    results.max_frequency(request.model_dump()) / 1e12)
+                                    results.max_frequency(request.model_dump()))
 
 
 def _signal_stage(request: SignalRequest):
     return _cached_signal_stage(_key(request.reference), _key(request.sample),
-                                results.max_frequency(request.model_dump()) / 1e12, request.echo_n_min,
+                                results.max_frequency(request.model_dump()), request.echo_n_min,
                                 request.echo_n_max, request.max_echoes,
                                 request.main_pulse_half_width)
 
 
 @lru_cache(maxsize=8)
-def _cached_preprocess_stage(reference: tuple, sample: tuple, max_frequency_thz: float):
+def _cached_preprocess_stage(reference: tuple, sample: tuple, max_frequency: float | None):
     """Preprocessing, memoised on the traces. The traces are keyed by content, so loading
     the same file again hits the same entry."""
     names = ("sha256", "time", "signal", "time_unit")
     return preprocess_stage(traces.trace(dict(zip(names, reference, strict=True))),
                             traces.trace(dict(zip(names, sample, strict=True))),
-                            max_frequency_thz * 1e12)
+                            max_frequency)
 
 
 @lru_cache(maxsize=8)
-def _cached_signal_stage(reference: tuple, sample: tuple, max_frequency_thz: float,
+def _cached_signal_stage(reference: tuple, sample: tuple, max_frequency: float | None,
                          n_min: float, n_max: float, max_echoes: int,
                          main_pulse_half_width: float):
     """Echo analysis on the preprocessed traces, memoised on the inputs that change it.
@@ -225,7 +223,7 @@ def _cached_signal_stage(reference: tuple, sample: tuple, max_frequency_thz: flo
     """
     cfg = config_from({"echo_n_min": n_min, "echo_n_max": n_max, "max_echoes": max_echoes,
                        "main_pulse_half_width": main_pulse_half_width})
-    preprocessed = _cached_preprocess_stage(reference, sample, max_frequency_thz)
+    preprocessed = _cached_preprocess_stage(reference, sample, max_frequency)
     return echo_stage(copy.deepcopy(preprocessed), cfg)
 
 
@@ -441,7 +439,15 @@ def _cached_raw_spectra(reference: tuple, sample: tuple) -> dict:
     names = ("sha256", "time", "signal", "time_unit")
     (t_ref, ref), (t_sam, sam) = (traces.trace(dict(zip(names, key, strict=True)))
                                   for key in (reference, sample))
-    return serialize.raw_spectra_payload(t_ref, ref, t_sam, sam)
+    payload = serialize.raw_spectra_payload(t_ref, ref, t_sam, sam)
+    # Where the noise is read from by default and the lowest it can start, as the library reads
+    # them when a script gives no noise_start. The default keeps the measured step.
+    data = _cached_preprocess_stage(reference, sample, None)
+    time = data.interpolated.time
+    payload["noise"] = {"top_thz": float(1 / (2 * (time[1] - time[0])) / 1e12),
+                        "signal_top_thz": signal_top(data) / 1e12,
+                        "default_thz": default_noise_start(data) / 1e12}
+    return payload
 
 
 @route("POST", "/api/preprocess")

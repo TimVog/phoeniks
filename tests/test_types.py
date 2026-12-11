@@ -205,6 +205,8 @@ def test_to_csv_says_which_max_frequency_the_traces_were_interpolated_with(tmp_p
     data = interpolate(cut_time(load(ref, sam)), max_frequency=12e12)
     assert data.interpolated.max_frequency == 12e12
     assert interpolate(cut_time(load(ref, sam)), resample=False).interpolated.max_frequency is None
+    assert interpolate(cut_time(load(ref, sam)), max_frequency=None).interpolated.max_frequency is None
+    # extract() keeps the measured step unless a noise start lowers the grid, as the GUI
     text = extract(ref, sam, thickness=1.5177e-3)._to_csv(tmp_path / "out.csv", material="COC"
                                                          ).read_text(encoding="utf-8")
-    assert "# max_frequency = 30.0 THz\n" in text
+    assert "# max_frequency = none\n" in text

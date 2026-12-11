@@ -96,8 +96,10 @@ function form() {
     echo_n_min: number("echo_n_min"),
     echo_n_max: number("echo_n_max"),
     max_echoes: number("max_echoes"),
-    noise_from_thz: $("noise_from_thz").value.trim() === "" ? null : number("noise_from_thz"),
-    noise_from_default: !noiseFromChosen(),
+    // The default goes as none and the library sets it, as for a script with no noise_start
+    // given, and the result file says it was the default
+    noise_from_thz: $("noise_from_thz").value.trim() === "" || noiseFromAtDefault() ? null
+      : number("noise_from_thz"),
     main_pulse_half_width: number("main_pulse_half_width"),
     n_min: number("n_min"),
     n_max: number("n_max"),
@@ -454,7 +456,7 @@ function rawSpectrumPlot(p, fnoise) {
   const nyquist = rawTop(p);
   // The dashed line first, then the range it opens, so the legend reads in the same order
   const shapes = [
-    marker(halfPeakTop(p), c.muted, "dot",
+    marker(signalTop(p), c.muted, "dot",
            "lowest <i>f</i><sub>n</sub>, where the spectrum falls to half its peak"),
     marker(fnoise, c.warn, "dash", "<i>f</i><sub>n</sub>, start of the noise range"),
     band(fnoise, Math.min(fmax, nyquist), tint(c.muted, 0.10),
@@ -485,7 +487,7 @@ function drawRawSpectrum() {
 
 // The highest frequency the traces hold in THz, the finer of the two
 function rawTop(p) {
-  return Math.max(p.reference.nyquist_thz, p.sample.nyquist_thz);
+  return p.noise.top_thz;
 }
 
 // A frequency in THz as the fields show it, three significant digits without trailing zeros
@@ -498,34 +500,25 @@ function noiseFromValid() {
   const field = ($("noise_from_thz").value || "").trim();
   const value = field === "" ? NaN : Number(field);
   return lastRawSpectra === null
-    || (value >= halfPeakTop(lastRawSpectra) && value < rawTop(lastRawSpectra));
+    || noiseFromAtDefault()
+    || (value >= signalTop(lastRawSpectra) && value < rawTop(lastRawSpectra));
 }
 
 // The highest frequency where a spectrum is still above half its own peak, -6 dB in amplitude,
-// the higher of the two traces. Up to there the signal is certainly strong, whatever the noise
-// floor looks like, so f_n cannot lie below it. No claim where the signal ends: the person
-// chooses f_n above it.
-function halfPeakTop(p) {
-  let top = 0;
-  for (const role of SLOTS) {
-    const db = p[role].db;
-    const peak = Math.max(...db.filter((v) => v !== null));
-    for (let i = db.length - 1; i >= 0; i -= 1) {
-      if (db[i] !== null && db[i] >= peak - 20 * Math.log10(2)) {
-        top = Math.max(top, p[role].freq_thz[i]);
-        break;
-      }
-    }
-  }
-  return top;
+// the higher of the two traces, as the library reads it. Up to there the signal is certainly
+// strong, so f_n cannot lie below it. No claim where the signal ends: the person chooses f_n
+// above it.
+function signalTop(p) {
+  return p.noise.signal_top_thz;
 }
 
 // The field red and a sentence under it while f_n lies in the strong signal
 function drawNoiseFloor() {
   if (lastRawSpectra === null) return;
-  const floor = halfPeakTop(lastRawSpectra);
+  const floor = signalTop(lastRawSpectra);
   const value = Number($("noise_from_thz").value);
-  const below = ($("noise_from_thz").value || "").trim() !== "" && value < floor;
+  const below = ($("noise_from_thz").value || "").trim() !== "" && value < floor
+    && !noiseFromAtDefault();
   $("noise-floor-say").hidden = !below;
   $("noise-floor-say").textContent = below ? `Below ${thz(floor)} THz the spectrum is still `
     + "above half its peak, so the noise cannot be read there. Please choose a higher value." : "";
@@ -535,27 +528,32 @@ function drawNoiseFloor() {
 // f_n set by hand, which a new pair of traces does not override
 let noiseFromTyped = false;
 
-// Halfway up the traces' spectrum, unless set by hand, and the top named in the step's text.
-// The slider spans the spectrum, short of its top by one step.
+// The library's default, unless set by hand, and the top named in the step's text. The slider
+// spans the spectrum, short of its top by one step.
 function noiseFromDefault() {
   const top = rawTop(lastRawSpectra);
   $("noise-top").textContent = `${thz(top)} THz`;
-  const floor = halfPeakTop(lastRawSpectra);
+  const floor = signalTop(lastRawSpectra);
   $("noise_from_slide").min = String(Math.ceil(floor * 10) / 10);
   $("noise_from_slide").max = String(Math.floor(top * 10 - 1) / 10);
   if (!noiseFromTyped || !noiseFromValid()) {
     noiseFromTyped = false;
-    $("noise_from_thz").value = thz(Math.max(top / 2, Math.ceil(floor * 10) / 10));
+    $("noise_from_thz").value = thz(lastRawSpectra.noise.default_thz);
   }
   $("noise_from_slide").value = $("noise_from_thz").value;
   showNoiseOrigin();
   drawNoiseFloor();
 }
 
-// f_n moved away from the default, halfway up the spectrum
+// f_n at the library's default, whether typed or not. The field shows it to three digits.
+function noiseFromAtDefault() {
+  return lastRawSpectra !== null
+    && Number($("noise_from_thz").value) === Number(thz(lastRawSpectra.noise.default_thz));
+}
+
+// f_n moved away from the library's default
 function noiseFromChosen() {
-  return noiseFromTyped && lastRawSpectra !== null
-    && Number($("noise_from_thz").value) !== Number(thz(rawTop(lastRawSpectra) / 2));
+  return noiseFromTyped && lastRawSpectra !== null && !noiseFromAtDefault();
 }
 
 function showNoiseOrigin() {

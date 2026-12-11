@@ -18,7 +18,7 @@ SAME_STEP = 1e-6
 
 
 @stage
-def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = True) -> THzData:
+def interpolate(data: THzData, max_frequency: float | None = 30e12, resample: bool = True) -> THzData:
     """
     Interpolate data on general time axis with equidistant steps.
 
@@ -26,8 +26,9 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
     ----------
     data: THzData
         containing the processing step "cut".
-    max_frequency: float
+    max_frequency: float | None
         If resample is true and data is above max_frequency, resample with max_frequency (i.e. downsampling).
+        None keeps the measured step, as resample=False does.
     resample: bool
         Check if sampling rate is too high for typical THz data.
 
@@ -46,13 +47,15 @@ def interpolate(data: THzData, max_frequency: float = 30e12, resample: bool = Tr
     t_min = min(min(data.cut.ref_time), min(data.cut.sam_time))
     t_max = max(max(data.cut.ref_time), max(data.cut.sam_time))
 
-    # As the result file can state it, a few units in the last place at most
-    max_frequency = writable(max_frequency, "THz")
-    dt_nyquist = 1 / (2 * max_frequency)
+    if max_frequency is None:
+        resample = False
+    else:
+        # As the result file can state it, a few units in the last place at most
+        max_frequency = writable(max_frequency, "THz")
     dt_data = min(np.min(np.diff(data.cut.ref_time)), np.min(np.diff(data.cut.sam_time)))
 
-    if dt_data < dt_nyquist * (1 - SAME_STEP) and resample:
-        dt = dt_nyquist
+    if resample and dt_data < 1 / (2 * max_frequency) * (1 - SAME_STEP):
+        dt = 1 / (2 * max_frequency)
         # Anti-alias filter before downsampling, each trace with a filter for its own step
         ref_signal = _low_pass(data.cut.ref_time, data.cut.ref_signal, dt, max_frequency)
         sam_signal = _low_pass(data.cut.sam_time, data.cut.sam_signal, dt, max_frequency)

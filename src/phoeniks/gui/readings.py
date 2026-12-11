@@ -175,7 +175,7 @@ def pulse_readings(pulse: dict, echoes, n_max: float) -> list[Reading]:
     return out
 
 
-def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
+def preprocess_readings(data: THzData) -> list[Reading]:
     """What putting both traces on one grid did to them: the sampling and the grid.
 
     Two readings, always, because both were checked. A step that changed nothing says so in
@@ -189,7 +189,8 @@ def preprocess_readings(data: THzData, max_frequency: float) -> list[Reading]:
         sampling = Reading(
             id="preprocess.sampling", kind="value",
             label="Sampling",
-            value=f"{measured * 1e15:.1f} fs measured, low-pass at {max_frequency / 1e12:g} THz "
+            value=f"{measured * 1e15:.1f} fs measured, low-pass at "
+                  f"{data.interpolated.max_frequency / 1e12:g} THz "
                   f"and resampled to {dt * 1e15:.1f} fs",
             state="ok",
             better="",

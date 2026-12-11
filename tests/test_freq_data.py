@@ -33,6 +33,33 @@ def test_the_noise_band_starts_where_asked(windowed):
     assert narrow_high - narrow_low < high - low
 
 
+def test_the_default_noise_start_is_halfway_while_the_signal_ends_below(windowed):
+    """The example's signal falls below half its peak near 1 THz, far below 7.5 THz. The band
+    detection reads the noise from where default_noise_start() says, and records it as the
+    default."""
+    from phoeniks.preprocessing.freq_data import default_noise_start, signal_top
+    assert signal_top(windowed) < 2e12
+    assert default_noise_start(windowed) == pytest.approx(7.5e12, rel=1e-5)
+    fft = calculate_fft(windowed).windowed
+    assert fft.noise_from == default_noise_start(windowed)
+    assert fft.noise_from_default
+
+
+def test_the_default_noise_start_moves_up_to_a_signal_reaching_past_halfway():
+    """Sampled every 100 fs, the spectrum ends at 5 THz. A pulse whose spectrum stays above half
+    its peak up to 2 + 2 sqrt(ln 2) = 3.67 THz leaves no noise at 2.5 THz, so the default starts
+    where the signal falls to half its peak."""
+    from phoeniks.preprocessing.freq_data import default_noise_start, signal_top
+    dt = 100e-15
+    t = np.arange(-20e-12, 40e-12, dt)
+    f = np.fft.rfftfreq(len(t), dt)
+    pulse = np.fft.irfft(np.exp(-((f - 2e12) / 2e12) ** 2) * np.exp(-2j * np.pi * f * 20e-12),
+                         len(t))
+    data = interpolate(cut_time(load((t, pulse), (t, 0.5 * pulse))), max_frequency=None)
+    assert signal_top(data) == pytest.approx((2 + 2 * np.sqrt(np.log(2))) * 1e12, abs=0.02e12)
+    assert default_noise_start(data) == signal_top(data)
+
+
 @pytest.mark.parametrize("noise_start", [0.0, 15e12, 20e12])
 def test_a_noise_band_outside_the_spectrum_is_refused(windowed, noise_start):
     with pytest.raises(ValueError, match="must lie inside the spectrum"):

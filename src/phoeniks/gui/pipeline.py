@@ -43,13 +43,15 @@ from phoeniks.utils.analytical import get_initial_refractive_index
 from phoeniks.utils.signal import find_time_delay, measure_pulse_width
 
 
-def preprocess_stage(reference: Trace, sample: Trace, max_frequency: float = 30e12) -> THzData:
+def preprocess_stage(reference: Trace, sample: Trace, max_frequency: float | None = None) -> THzData:
     """Both traces on one equidistant grid, the first thing done to what was loaded.
 
     Each trace keeps its own time axis, one file per measurement as an oscilloscope saves
     them, and interpolate() puts both on one grid. Data sampled finer than max_frequency
-    needs is low-pass filtered and resampled. cut_time() without bounds keeps the traces
-    whole. A trace read from a file carries it, so the result can be saved with its inputs.
+    needs is low-pass filtered and resampled, None keeps the measured step. The value comes
+    from BandwidthConfig.grid_max_frequency(), the rule extract() follows. cut_time() without
+    bounds keeps the traces whole. A trace read from a file carries it, so the result can be
+    saved with its inputs.
     """
     data = phoeniks.load(reference, sample)
     data = phoeniks.cut_time(data)
@@ -69,7 +71,7 @@ def echo_stage(data: THzData, cfg: ExtractionConfig) -> THzData:
 
 
 def signal_stage(reference: Trace, sample: Trace, cfg: ExtractionConfig,
-                 max_frequency: float = 30e12) -> THzData:
+                 max_frequency: float | None = None) -> THzData:
     """Everything up to and including the echo analysis, for a caller holding the two traces."""
     return echo_stage(preprocess_stage(reference, sample, max_frequency), cfg)
 

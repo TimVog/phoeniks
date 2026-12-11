@@ -180,6 +180,21 @@ def test_the_spectra_as_loaded_reach_their_own_nyquist_frequency():
     json.dumps(plot)
 
 
+def test_the_noise_start_the_screen_offers_is_the_one_a_script_gets():
+    """The default f_n, the lowest one and the top come from the library, never from the page.
+    The default is the noise start extract() records when a script gives none."""
+    import phoeniks
+    from phoeniks.io import text
+    noise = main.raw_spectra(main.SignalRequest(**measurement()))["plot"]["noise"]
+    assert noise["top_thz"] == pytest.approx(15.0, rel=1e-4)
+    assert noise["signal_top_thz"] < noise["default_thz"]
+    folder = GUI / "sample_data" / "coc"
+    result = phoeniks.extract(text.read(folder / "reference.csv").trace(),
+                              text.read(folder / "sample.csv").trace(),
+                              thickness=SAMPLE_MM * 1e-3)
+    assert noise["default_thz"] * 1e12 == pytest.approx(result.windowed.noise_from, rel=1e-12)
+
+
 def test_uneven_steps_are_splined_onto_the_smallest_one():
     """A trace with uneven steps goes onto its smallest step, which oversamples the rest, and a
     tone inside the band comes out where it was put."""
@@ -212,8 +227,9 @@ def test_the_frequency_limit_is_in_the_result_header():
     from phoeniks.io import text
     out = main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
                                            n_min=1.4, n_max=1.7))
-    assert "# max_frequency = 30.0 THz\n" in out["csv"]
-    # The default reads the noise from the upper half of the spectrum, which ends at 15 THz
+    # The default keeps the measured step and reads the noise from the upper half of the
+    # spectrum, which ends at 15 THz
+    assert "# max_frequency = none\n" in out["csv"]
     header = text.loads(out["csv"], "results.csv").header
     assert float(header["noise_from"].removesuffix(" THz")) == pytest.approx(7.5, rel=1e-5)
     assert header["noise_from_source"] == "default"
@@ -221,11 +237,44 @@ def test_the_frequency_limit_is_in_the_result_header():
                                            n_min=1.4, n_max=1.7, noise_from_thz=7.5))
     assert "# max_frequency = 15.0 THz\n" in out["csv"]
     assert "# noise_from = 7.5 THz\n# noise_from_source = user\n" in out["csv"]
-    # The GUI sends its default, halfway up, as a value and says it is the default
-    out = main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
-                                           n_min=1.4, n_max=1.7, noise_from_thz=7.5,
-                                           noise_from_default=True))
-    assert "# noise_from = 7.5 THz\n# noise_from_source = default\n" in out["csv"]
+
+
+@pytest.mark.parametrize("noise_from_thz", [None, 7.5, 5.0, 2.0])
+def test_the_gui_and_a_script_give_the_same_result_file(tmp_path, noise_from_thz):
+    """The GUI and phoeniks.extract() with the same settings write the same result file. Only
+    the interface line, the time it was written and the names of the input files differ: the
+    GUI names an input by its file, a script by what it was given. f_n below 7.5 THz lowers
+    the grid of this 15 THz data, which the GUI once did and extract() did not."""
+    import zipfile
+
+    import phoeniks
+    from phoeniks.config import BandwidthConfig, ExtractionConfig, OptimizeConfig
+    from phoeniks.io import text
+
+    gui = main.extract(main.ExtractRequest(**measurement(), thickness_mm=SAMPLE_MM,
+                                           n_min=1.4, n_max=1.7,
+                                           noise_from_thz=noise_from_thz))["csv"]
+    folder = GUI / "sample_data" / "coc"
+    noise_start = None if noise_from_thz is None else noise_from_thz * 1e12
+    config = ExtractionConfig(bandwidth=BandwidthConfig(noise_start=noise_start),
+                              optimize=OptimizeConfig(n_bounds=(1.4, 1.7)))
+    result = phoeniks.extract(text.read(folder / "reference.csv").trace(),
+                              text.read(folder / "sample.csv").trace(),
+                              thickness=SAMPLE_MM * 1e-3, material="COC", config=config)
+    with zipfile.ZipFile(phoeniks.save_result(result, tmp_path / "script.zip").path) as archive:
+        script = archive.read(next(name for name in archive.namelist()
+                                   if "/runs/" in name and name.endswith("COC.csv"))).decode()
+
+    def split(csv):
+        lines = csv.splitlines()
+        header = {key: value for key, value in text.loads(csv, "results.csv").header.items()
+                  if key not in {"interface", "created", "reference_file", "sample_file"}}
+        return header, [line for line in lines if not line.startswith("#")]
+
+    gui_header, gui_rows = split(gui)
+    script_header, script_rows = split(script)
+    assert gui_header == script_header
+    assert gui_rows == script_rows
 
 
 def test_noise_from_the_top_of_the_spectrum_is_refused():
