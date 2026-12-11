@@ -435,7 +435,7 @@ def cost_runs(coc):
             (pipeline.prepare_spectrum(bad, cfg), 2.7e-3, "failed run, no fringes")]
     fig, axes = plt.subplots(1, 2, figsize=(6.4, 2.6))
     for ax, (data, seed, title) in zip(axes, runs, strict=True):
-        result = pipeline.run_local("oe", data, seed, 1.5, (1.3, 8.0))
+        result = pipeline.run_local("oe", data, seed, 1.5, cfg)
         trials = sorted(result["trials"])
         d = np.array([x for x, _ in trials]) * 1e6
         cost = np.array([y for _, y in trials])

@@ -34,6 +34,7 @@ from phoeniks.gui import bridge, jobs, main, readings, traces, work
 
 # The real check, kept for the test of Linux without a window toolkit
 from phoeniks.gui.run import linux_window_missing as real_linux_window_missing
+from phoeniks.types import N_AIR
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -275,6 +276,47 @@ def test_the_gui_and_a_script_give_the_same_result_file(tmp_path, noise_from_thz
     script_header, script_rows = split(script)
     assert gui_header == script_header
     assert gui_rows == script_rows
+
+
+def test_every_gui_stage_takes_the_ambient_medium_from_the_config(monkeypatch):
+    """The GUI has no field for the ambient medium, so its stages are handed a config with
+    vacuum around the sample. Each answer that depends on the ambient has to move away from
+    air's, and n and alpha have to be extract()'s with the same config, bit for bit."""
+    import copy
+    from dataclasses import replace
+
+    import phoeniks
+    from phoeniks.config import AmbientConfig
+    from phoeniks.gui import pipeline
+
+    air = pipeline.config_from({"n_min": 1.4, "n_max": 1.7})
+    vacuum = replace(air, ambient=AmbientConfig(name="vacuum", n=1.0))
+    reference, sample = main._traces(main.SignalRequest(**measurement()))
+    d = SAMPLE_MM * 1e-3
+
+    def answers(cfg):
+        data = pipeline.signal_stage(reference, sample, cfg)
+        return {"echo": data.echoes.d,
+                "pulse": pipeline.main_pulse(data, cfg)["n_ambient"],
+                "pulse_index": pipeline.pulse_index(data, cfg, d),
+                "quasi_space": pipeline.estimate_thickness(copy.deepcopy(data), cfg, "quasi_space")[0],
+                "data": pipeline.extraction_stage(copy.deepcopy(data), d, cfg)}
+
+    in_air, in_vacuum = answers(air), answers(vacuum)
+    for key in ("echo", "pulse", "pulse_index", "quasi_space"):
+        assert in_vacuum[key] != in_air[key], key
+    assert in_vacuum["pulse"] == 1.0
+    assert np.nanmax(np.abs(in_vacuum["data"].n - in_air["data"].n)) > 1e-4
+    script = phoeniks.extract(reference, sample, thickness=d, config=vacuum)
+    assert np.array_equal(in_vacuum["data"].n, script.n, equal_nan=True)
+    assert np.array_equal(in_vacuum["data"].alpha, script.alpha, equal_nan=True)
+
+    # The local algorithms run in their own processes: what each is handed is checked here
+    handed = {}
+    monkeypatch.setattr(pipeline, "refine_single", lambda *args, **kwargs: handed.update(kwargs)
+                        or phoeniks.types.ThicknessResult(value=d, method="oe", trials=[]))
+    pipeline.run_local("oe", in_vacuum["data"], d, 1.5, vacuum)
+    assert handed["n_ambient"] == 1.0
 
 
 def test_noise_from_the_top_of_the_spectrum_is_refused():
@@ -2163,7 +2205,7 @@ def test_the_main_pulse_step_says_what_the_model_does_with_the_echoes(echo_times
     """Three verdicts, and the hidden-echo warning only when nothing was found while an echo
     at n_max would arrive inside the extent."""
     pulse = {"ref_fwhm": 0.8e-12, "sam_fwhm": 0.8e-12, "delay": 0.2e-12, "peak": 0.0,
-             "extent": (-1.6e-12, 1.6e-12)}
+             "extent": (-1.6e-12, 1.6e-12), "n_ambient": N_AIR}
     echoes = SimpleNamespace(echo_times=np.array(echo_times), has_echo=has_echo)
     out = {r.id: r for r in readings.pulse_readings(pulse, echoes, n_max=8.0)}
     assert out["pulse.echo"].value.startswith(verdict)

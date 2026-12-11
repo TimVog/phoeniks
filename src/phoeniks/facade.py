@@ -1,4 +1,5 @@
 import contextlib
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from numbers import Real
 
@@ -63,12 +64,7 @@ def _set_thickness(data: THzData, thickness: float | str | None, cfg: Extraction
         return found
     elif isinstance(thickness, str) and thickness == "auto":
         # The index range of the echo search bounds the search, as in the GUI
-        options = {}
-        if cfg.thickness.method == "quasi_space":
-            options = {"n_min": cfg.echo.n_min, "n_max": cfg.echo.n_max,
-                       "n_ambient": cfg.ambient.n,
-                       "min_thickness": cfg.thickness.min_thickness,
-                       "max_thickness": cfg.thickness.max_thickness}
+        options = quasi_space_options(cfg) if cfg.thickness.method == "quasi_space" else {}
         found = extract_thickness(data, method=cfg.thickness.method, **options)
         if not np.isfinite(found.thickness.value):
             why = f": {found.thickness.reason}" if found.thickness.reason else ""
@@ -250,12 +246,11 @@ def _known_layers(solve: Solve, known: dict[str, Material]) -> tuple[list[Layer]
     return sample, reference
 
 
-def prepare(reference: Measurement, sample: Measurement, config: ExtractionConfig | None = None,
-            echoes: bool = True) -> THzData:
-    """Two measurements through the pipeline up to the transfer function and its band: load, cut,
-    interpolate, echo analysis, window, Fourier transform. What extract() and cuvette_gap() run
-    before they solve. echoes=False leaves out the echo analysis, for a window given in config
-    and a search that does not time echoes, as cuvette_gap's: it reads |H| alone."""
+def prepare_traces(reference: Measurement, sample: Measurement,
+                   config: ExtractionConfig | None = None) -> THzData:
+    """Two measurements on one time grid: load, cut, interpolate. The grid resolves
+    config.bandwidth.grid_max_frequency(), see BandwidthConfig. The first step of prepare(),
+    and the GUI's preprocessing."""
     cfg = config if config is not None else ExtractionConfig()
     reference, sample = (value if isinstance(value, Measurement) else Measurement(value)
                          for value in (reference, sample))
@@ -263,19 +258,74 @@ def prepare(reference: Measurement, sample: Measurement, config: ExtractionConfi
                 sample_time_offset=sample.time_offset)
     data = cut_time(data, start_ref=reference.cut[0], stop_ref=reference.cut[1],
                     start_sam=sample.cut[0], stop_sam=sample.cut[1])
-    data = interpolate(data, max_frequency=cfg.bandwidth.grid_max_frequency())
-    if echoes:
-        data = analyze_echoes(data,
-                              n_min=cfg.echo.n_min,
-                              n_max=cfg.echo.n_max,
-                              max_echoes=cfg.echo.max_echoes,
-                              main_pulse_half_width=cfg.echo.main_pulse_half_width,
-                              n_ambient=cfg.ambient.n)
+    return interpolate(data, max_frequency=cfg.bandwidth.grid_max_frequency())
+
+
+def find_echoes(data: THzData, config: ExtractionConfig | None = None) -> THzData:
+    """The echo analysis with config's settings, on traces prepare_traces() put on one grid."""
+    cfg = config if config is not None else ExtractionConfig()
+    return analyze_echoes(data,
+                          n_min=cfg.echo.n_min,
+                          n_max=cfg.echo.n_max,
+                          max_echoes=cfg.echo.max_echoes,
+                          main_pulse_half_width=cfg.echo.main_pulse_half_width,
+                          n_ambient=cfg.ambient.n)
+
+
+def prepare_spectrum(data: THzData, config: ExtractionConfig | None = None,
+                     report: Callable[[str], None] | None = None) -> THzData:
+    """Window, Fourier transform and band with config's settings. The window is config's, else
+    the one the echo analysis suggested. report, when given, is called with "windowing" and
+    "transforming" as each starts."""
+    cfg = config if config is not None else ExtractionConfig()
+    if report is not None:
+        report("windowing")
     data = _run_window(data, cfg)
+    if report is not None:
+        report("transforming")
     data = calculate_fft(data, noise_start=cfg.bandwidth.noise_start,
                          freq_min=cfg.bandwidth.freq_min)
     _apply_bandwidth(data, cfg)
     return data
+
+
+def solve_slab(data: THzData, config: ExtractionConfig | None = None,
+               report: Callable[[str], None] | None = None,
+               on_frequency: Callable[[int, int, float, float, float], None] | None = None) -> THzData:
+    """n and k of a single slab at data.thickness: the initial guess, then the optimizer, with
+    config's settings. report, when given, is called with "initial guess" and "optimizing n and
+    k" as each starts, on_frequency goes to optimize_refractive_index."""
+    cfg = config if config is not None else ExtractionConfig()
+    if report is not None:
+        report("initial guess")
+    data = get_initial_refractive_index(data, n_ambient=cfg.ambient.n)
+    if report is not None:
+        report("optimizing n and k")
+    return optimize_refractive_index(data, config=_to_opt_config(cfg), on_frequency=on_frequency,
+                                     n_ambient=cfg.ambient.n)
+
+
+def quasi_space_options(config: ExtractionConfig) -> dict:
+    """The arguments quasi-space takes from config: the echo search's index range bounds its
+    search, as in every thickness step, ThicknessConfig narrows it."""
+    return {"n_min": config.echo.n_min, "n_max": config.echo.n_max,
+            "n_ambient": config.ambient.n,
+            "min_thickness": config.thickness.min_thickness,
+            "max_thickness": config.thickness.max_thickness}
+
+
+def prepare(reference: Measurement, sample: Measurement, config: ExtractionConfig | None = None,
+            echoes: bool = True) -> THzData:
+    """Two measurements through the pipeline up to the transfer function and its band: load, cut,
+    interpolate, echo analysis, window, Fourier transform. What extract() and cuvette_gap() run
+    before they solve, and the GUI step by step. echoes=False leaves out the echo analysis, for
+    a window given in config and a search that does not time echoes, as cuvette_gap's: it reads
+    |H| alone."""
+    cfg = config if config is not None else ExtractionConfig()
+    data = prepare_traces(reference, sample, cfg)
+    if echoes:
+        data = find_echoes(data, cfg)
+    return prepare_spectrum(data, cfg)
 
 
 @stage(name="extract")
@@ -289,8 +339,7 @@ def _run(solve: Solve, known: dict[str, Material]) -> THzData:
         # A single slab: its thickness given, or found by config.thickness ("auto")
         thickness = sample_layers[0].thickness
         data = _set_thickness(data, "auto" if thickness is None else thickness, cfg)
-        data = get_initial_refractive_index(data, n_ambient=cfg.ambient.n)
-        data = optimize_refractive_index(data, config=_to_opt_config(cfg), n_ambient=cfg.ambient.n)
+        data = solve_slab(data, cfg)
     else:
         for layer in sample_layers + reference_layers:
             if layer.thickness is None:

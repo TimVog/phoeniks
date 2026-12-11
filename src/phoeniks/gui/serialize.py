@@ -14,7 +14,7 @@ import numpy as np
 from scipy.interpolate import CubicSpline
 from scipy.signal import hilbert
 
-from phoeniks.types import N_AIR, THzData
+from phoeniks.types import THzData
 from phoeniks.utils.signal import find_time_delay
 
 PS = 1e12   # seconds to picoseconds
@@ -237,7 +237,7 @@ def pulse_payload(data: THzData, pulse: dict, echoes) -> dict:
         "peak_ps": float(peak * PS),
         "delay_ps": float(delay * PS),
         # The medium the sample replaces, for where its echoes can arrive
-        "n_ambient": N_AIR,
+        "n_ambient": pulse["n_ambient"],
         "width_ps": float(fwhm * PS),
         "sam_fwhm_ps": float(pulse["sam_fwhm"] * PS),
         "half_width": float(pulse["half_width"]),

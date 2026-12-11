@@ -4,13 +4,14 @@
 right shape for a script and the wrong shape for a screen: the user cannot see what
 the echo analysis found before deciding whether to trust the window it suggests.
 
-Every stage is already exported from the package root and the facade is a thin chain
-over them, so stopping in the middle needs nothing from the library. This module
-splits the chain at the one place where a person has something to say.
+The facade's steps are the chain extract() runs, phoeniks.facade.prepare and
+solve_slab, and this module calls exactly those, so the screen and a script cannot
+compute differently. It splits the chain at the one place where a person has
+something to say.
 
-    preprocess_stage  load, cut, interpolate
-    echo_stage        analyze_echoes
-    extraction_stage  window, fft, bandwidth, thickness, initial guess, optimize
+    preprocess_stage  facade.prepare_traces: load, cut, interpolate
+    echo_stage        facade.find_echoes
+    extraction_stage  facade.prepare_spectrum, then facade.solve_slab at the thickness
 
 The split is also the cost boundary. The signal stage is fast enough to re-run
 whenever a field changes. The extraction stage is not, and it is the one that will
@@ -25,7 +26,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import numpy as np
 
-import phoeniks
+from phoeniks import facade
 from phoeniks.config import (
     BandwidthConfig,
     EchoConfig,
@@ -33,47 +34,35 @@ from phoeniks.config import (
     OptimizeConfig,
     WindowConfig,
 )
-from phoeniks.extraction.optimization import OptimizationConfig
 from phoeniks.io.text import Trace
 from phoeniks.thickness import refine as thickness_refine
 from phoeniks.thickness.extraction import extract_thickness
 from phoeniks.thickness.refine import median_thickness, refine_single
 from phoeniks.types import ThicknessResult, THzData
-from phoeniks.utils.analytical import get_initial_refractive_index
 from phoeniks.utils.signal import find_time_delay, measure_pulse_width
 
 
-def preprocess_stage(reference: Trace, sample: Trace, max_frequency: float | None = None) -> THzData:
+def preprocess_stage(reference: Trace, sample: Trace, cfg: ExtractionConfig) -> THzData:
     """Both traces on one equidistant grid, the first thing done to what was loaded.
 
     Each trace keeps its own time axis, one file per measurement as an oscilloscope saves
-    them, and interpolate() puts both on one grid. Data sampled finer than max_frequency
-    needs is low-pass filtered and resampled, None keeps the measured step. The value comes
-    from BandwidthConfig.grid_max_frequency(), the rule extract() follows. cut_time() without
-    bounds keeps the traces whole. A trace read from a file carries it, so the result can be
-    saved with its inputs.
+    them, and facade.prepare_traces puts both on the grid cfg asks for, whole. A trace read
+    from a file carries it, so the result can be saved with its inputs.
     """
-    data = phoeniks.load(reference, sample)
-    data = phoeniks.cut_time(data)
-    return phoeniks.interpolate(data, max_frequency=max_frequency)
+    return facade.prepare_traces(reference, sample, cfg)
 
 
 def echo_stage(data: THzData, cfg: ExtractionConfig) -> THzData:
     """The echo analysis on preprocessed traces, leaving data.echoes with the detected
     echoes, the suggested window and the diagnostic overlay."""
-    data = phoeniks.analyze_echoes(data,
-                                   n_min=cfg.echo.n_min,
-                                   n_max=cfg.echo.n_max,
-                                   max_echoes=cfg.echo.max_echoes,
-                                   main_pulse_half_width=cfg.echo.main_pulse_half_width)
+    data = facade.find_echoes(data, cfg)
     data.config = cfg
     return data
 
 
-def signal_stage(reference: Trace, sample: Trace, cfg: ExtractionConfig,
-                 max_frequency: float | None = None) -> THzData:
+def signal_stage(reference: Trace, sample: Trace, cfg: ExtractionConfig) -> THzData:
     """Everything up to and including the echo analysis, for a caller holding the two traces."""
-    return echo_stage(preprocess_stage(reference, sample, max_frequency), cfg)
+    return echo_stage(preprocess_stage(reference, sample, cfg), cfg)
 
 
 def main_pulse(data: THzData, cfg: ExtractionConfig) -> dict:
@@ -82,7 +71,7 @@ def main_pulse(data: THzData, cfg: ExtractionConfig) -> dict:
     The reference's FWHM is measured as analyze_echoes measures it, the sample's the same
     way for comparison, and the reference is placed onto the sample by the cross-correlation
     delay. The extent is the sample peak +- cfg.echo.main_pulse_half_width * the reference's
-    width.
+    width. n_ambient is the medium the sample replaces, for where its echoes can arrive.
     """
     interpolated = data.interpolated
     time = interpolated.time
@@ -94,7 +83,8 @@ def main_pulse(data: THzData, cfg: ExtractionConfig) -> dict:
     peak = float(time[np.argmax(np.abs(sam))])
     return {"ref_fwhm": float(ref_fwhm), "sam_fwhm": float(sam_fwhm), "delay": float(delay),
             "width": float(ref_fwhm), "half_width": float(half), "peak": peak,
-            "extent": (peak - half * ref_fwhm, peak + half * ref_fwhm)}
+            "extent": (peak - half * ref_fwhm, peak + half * ref_fwhm),
+            "n_ambient": float(cfg.ambient.n)}
 
 
 def extraction_stage(data: THzData,
@@ -117,29 +107,14 @@ def extraction_stage(data: THzData,
     optimizer, which calls it after every frequency with the count, the total, the frequency,
     n and k: that is what the live plot and the progress are, nothing estimated.
     """
-    def announce(stage: str) -> None:
-        if report is not None:
-            report(stage)
-
     data = prepare_spectrum(data, cfg, report=report)
     # The band the optimizer will cover, known before its first frequency, so a live plot can
     # hold its frequency axis still while the curve grows
     if on_band is not None:
         on_band(*data.windowed.freq_range)
 
-    announce("initial guess")
-    data = get_initial_refractive_index(_with_thickness(data, thickness_m, thickness_method))
-
-    announce("optimizing n and k")
-    data = phoeniks.optimize_refractive_index(
-        data,
-        config=OptimizationConfig(error_function=cfg.optimize.error_function,
-                                  optimizer=cfg.optimize.optimizer,
-                                  n_bounds=cfg.optimize.n_bounds,
-                                  k_bounds=cfg.optimize.k_bounds,
-                                  freq_step=cfg.optimize.freq_step),
-        on_frequency=on_frequency,
-    )
+    data = facade.solve_slab(_with_thickness(data, thickness_m, thickness_method), cfg,
+                             report=report, on_frequency=on_frequency)
     data.config = cfg
     return data
 
@@ -150,34 +125,13 @@ def _with_thickness(data: THzData, thickness_m: float, method: str) -> THzData:
 
 
 def prepare_spectrum(data: THzData, cfg: ExtractionConfig, report=None) -> THzData:
-    """Window, transform, and settle the usable band.
+    """Window, transform, and settle the usable band: facade.prepare_spectrum.
 
-    Split out because it is the shared prefix of two different questions. Asking the
+    Its own stage because it is the shared prefix of two different questions. Asking the
     data for a thickness needs a spectrum but no optimizer, and it is fast enough to
     answer while someone is looking at the screen.
     """
-    def announce(stage: str) -> None:
-        if report is not None:
-            report(stage)
-
-    announce("windowing")
-    w = cfg.window
-    if w.window_start is not None and w.window_end is not None:
-        data = phoeniks.window(data,
-                               auto_detect=False,
-                               window_start=w.window_start,
-                               window_end=w.window_end,
-                               t_rolloff=w.t_rolloff)
-    else:
-        data = phoeniks.window(data, auto_detect=True, t_rolloff=w.t_rolloff)
-
-    announce("transforming")
-    data = phoeniks.calculate_fft(data, noise_start=cfg.bandwidth.noise_start,
-                                  freq_min=cfg.bandwidth.freq_min)
-    if cfg.bandwidth.freq_range is not None:
-        data.windowed.freq_range = cfg.bandwidth.freq_range
-
-    return data
+    return facade.prepare_spectrum(data, cfg, report=report)
 
 
 def estimate_thickness(data: THzData, cfg: ExtractionConfig, method: str) -> tuple[float, str, object]:
@@ -189,25 +143,27 @@ def estimate_thickness(data: THzData, cfg: ExtractionConfig, method: str) -> tup
     to ring. That is an answer and the screen shows it as one.
     """
     prepared = prepare_spectrum(data, cfg)
-    # The index range of the main-pulse step bounds the search, as it does for every step
-    result = extract_thickness(prepared, method=method, n_min=cfg.echo.n_min,
-                               n_max=cfg.echo.n_max)
+    # The arguments extract(thickness="auto") gives the same method
+    options = facade.quasi_space_options(cfg) if method == "quasi_space" else {}
+    result = extract_thickness(prepared, method=method, **options)
     return float(result.thickness.value), result.thickness.method, result.thickness.debug
 
 
 def pulse_index(data: THzData, cfg: ExtractionConfig, d_m: float, prepared: THzData | None = None) -> float:
     """The index the pulse delay implies at thickness d, on the spectrum the step works on.
     prepared is that spectrum when the caller has it already."""
-    return thickness_refine.pulse_index(prepared or prepare_spectrum(data, cfg), d_m)
+    return thickness_refine.pulse_index(prepared or prepare_spectrum(data, cfg), d_m,
+                                        n_ambient=cfg.ambient.n)
 
 
 def run_local(name: str, data: THzData, seed_m: float, n_guess: float,
-              n_range: tuple[float, float]) -> dict:
+              cfg: ExtractionConfig) -> dict:
     """One local algorithm from the seed, as the tree shows it: its thickness or why it has
-    none, the time it took, and every thickness it tried with its cost. Module level, so a
-    process pool can run it."""
+    none, the time it took, and every thickness it tried with its cost. The echo search's
+    index range bounds it, as in refine_thickness. Module level, so a process pool can run it."""
     started = time.perf_counter()
-    result = refine_single(data, name, seed_m, *n_range, n_guess=n_guess)
+    result = refine_single(data, name, seed_m, cfg.echo.n_min, cfg.echo.n_max, n_guess=n_guess,
+                           n_ambient=cfg.ambient.n)
     # qs_scheller scores a failed trial 1e10, which would flatten the rest of its cost pane
     finite = [(t, cost) for t, cost in result.trials if np.isfinite(cost) and cost < 1e10]
     return {"name": name, "d_m": float(result.value) if np.isfinite(result.value) else None,
@@ -216,7 +172,7 @@ def run_local(name: str, data: THzData, seed_m: float, n_guess: float,
 
 
 def refine_side_by_side(prepared: THzData, seed_m: float,
-                        algorithms: list[str], n_guess: float, n_range: tuple[float, float],
+                        algorithms: list[str], n_guess: float, cfg: ExtractionConfig,
                         seeded_by: str, report=None,
                         votes: dict[str, float | None] | None = None) -> dict:
     """The library's refine_thickness, with the chosen local algorithms side by side in their
@@ -229,7 +185,7 @@ def refine_side_by_side(prepared: THzData, seed_m: float,
     vote and algorithm, in the order asked], "median_m", "chain"}.
     """
     entries = {}
-    _run_all(prepared, seed_m, algorithms, n_guess, n_range, entries, report)
+    _run_all(prepared, seed_m, algorithms, n_guess, cfg, entries, report)
     given = [{"name": name, "d_m": d, "reason": "" if d is not None else "no value found",
               "seconds": 0.0, "trials": []} for name, d in (votes or {}).items()]
     values = given + [entries[name] for name in algorithms]
@@ -241,13 +197,13 @@ def refine_side_by_side(prepared: THzData, seed_m: float,
             "chain": median.method if found else None}
 
 
-def _run_all(prepared, seed_m, algorithms, n_guess, n_range, entries, report) -> None:
+def _run_all(prepared, seed_m, algorithms, n_guess, cfg, entries, report) -> None:
     """The algorithms side by side, each in its own process, into entries as they finish."""
     if not algorithms:
         return
     pool = ProcessPoolExecutor(max_workers=len(algorithms), mp_context=mp.get_context("spawn"))
     with pool:
-        futures = {pool.submit(run_local, name, prepared, seed_m, n_guess, n_range): name
+        futures = {pool.submit(run_local, name, prepared, seed_m, n_guess, cfg): name
                    for name in algorithms}
         for future in as_completed(futures):
             entry = future.result()

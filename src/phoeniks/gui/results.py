@@ -61,18 +61,12 @@ def pulse_result(data, params: dict, echoes) -> dict:
     }
 
 
-def max_frequency(params: dict) -> float | None:
-    """The highest frequency preprocessing keeps, in Hz, by the library's own rule: twice where
-    the noise starts, or None to keep the measured step when that is not set."""
-    return config_from(params).bandwidth.grid_max_frequency()
-
-
 def signal_result(traces: tuple, params: dict, data=None) -> dict:
     """Rail steps one and two: what the echo analysis found, and the window on it."""
     started = timer.perf_counter()
     cfg = config_from(params)
     if data is None:
-        data = signal_stage(*traces, cfg, max_frequency(params))
+        data = signal_stage(*traces, cfg)
     data.config = cfg
 
     override = window_override(params)
@@ -114,7 +108,7 @@ def extraction_result(traces: tuple, params: dict, data=None, report=None, on_fr
     cfg = config_from(params)
     if data is None:
         announce("reading the traces")
-        data = signal_stage(*traces, cfg, max_frequency(params))
+        data = signal_stage(*traces, cfg)
 
     origin = params.get("thickness_origin")
     method = params.get("thickness_chain") or (
@@ -180,7 +174,7 @@ def thickness_result(traces: tuple, params: dict, data=None) -> dict:
     started = timer.perf_counter()
     cfg = config_from(params)
     if data is None:
-        data = signal_stage(*traces, cfg, max_frequency(params))
+        data = signal_stage(*traces, cfg)
     data.config = cfg
 
     # The spectrum is asked only when the person asks for it. A value it gave before comes
@@ -236,7 +230,7 @@ def refine_result(traces: tuple, params: dict, data=None, report=None) -> dict:
     """
     cfg = config_from(params)
     if data is None:
-        data = signal_stage(*traces, cfg, max_frequency(params))
+        data = signal_stage(*traces, cfg)
     data.config = cfg
     source = params.get("thickness_source")
     if source == "echo":
@@ -270,8 +264,7 @@ def refine_result(traces: tuple, params: dict, data=None, report=None) -> dict:
         qs_mm = params.get("spectrum_mm")
         votes = {"quasi_space": qs_mm * 1e-3 if qs_mm else None}
     seeded_by = {"spectrum": "quasi_space", "echo": "analyze_echoes"}.get(source, "entered value")
-    out = refine_side_by_side(prepared, seed, algorithms, n_guess,
-                              (params.get("echo_n_min", 1.3), params.get("echo_n_max", 8.0)),
-                              seeded_by, report=each, votes=votes)
+    out = refine_side_by_side(prepared, seed, algorithms, n_guess, cfg, seeded_by,
+                              report=each, votes=votes)
     return out | {"seed_m": seed, "n_guess": n_guess,
                   "n_guess_origin": "entered" if typed else "pulse delay"}

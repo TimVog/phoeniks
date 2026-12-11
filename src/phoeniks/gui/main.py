@@ -192,28 +192,29 @@ def _traces(request: SignalRequest) -> tuple:
 
 def _preprocess_stage(request: SignalRequest):
     return _cached_preprocess_stage(_key(request.reference), _key(request.sample),
-                                    results.max_frequency(request.model_dump()))
+                                    request.noise_from_thz)
 
 
 def _signal_stage(request: SignalRequest):
     return _cached_signal_stage(_key(request.reference), _key(request.sample),
-                                results.max_frequency(request.model_dump()), request.echo_n_min,
+                                request.noise_from_thz, request.echo_n_min,
                                 request.echo_n_max, request.max_echoes,
                                 request.main_pulse_half_width)
 
 
 @lru_cache(maxsize=8)
-def _cached_preprocess_stage(reference: tuple, sample: tuple, max_frequency: float | None):
-    """Preprocessing, memoised on the traces. The traces are keyed by content, so loading
-    the same file again hits the same entry."""
+def _cached_preprocess_stage(reference: tuple, sample: tuple, noise_from_thz: float | None):
+    """Preprocessing, memoised on the traces and the one field that changes it, the noise
+    start, which sets the grid. The traces are keyed by content, so loading the same file
+    again hits the same entry."""
     names = ("sha256", "time", "signal", "time_unit")
     return preprocess_stage(traces.trace(dict(zip(names, reference, strict=True))),
                             traces.trace(dict(zip(names, sample, strict=True))),
-                            max_frequency)
+                            config_from({"noise_from_thz": noise_from_thz}))
 
 
 @lru_cache(maxsize=8)
-def _cached_signal_stage(reference: tuple, sample: tuple, max_frequency: float | None,
+def _cached_signal_stage(reference: tuple, sample: tuple, noise_from_thz: float | None,
                          n_min: float, n_max: float, max_echoes: int,
                          main_pulse_half_width: float):
     """Echo analysis on the preprocessed traces, memoised on the inputs that change it.
@@ -221,9 +222,10 @@ def _cached_signal_stage(reference: tuple, sample: tuple, max_frequency: float |
     The later steps need its output, and re-running it on every request would be wasteful
     for something the user did not change.
     """
-    cfg = config_from({"echo_n_min": n_min, "echo_n_max": n_max, "max_echoes": max_echoes,
+    cfg = config_from({"noise_from_thz": noise_from_thz, "echo_n_min": n_min,
+                       "echo_n_max": n_max, "max_echoes": max_echoes,
                        "main_pulse_half_width": main_pulse_half_width})
-    preprocessed = _cached_preprocess_stage(reference, sample, max_frequency)
+    preprocessed = _cached_preprocess_stage(reference, sample, noise_from_thz)
     return echo_stage(copy.deepcopy(preprocessed), cfg)
 
 
