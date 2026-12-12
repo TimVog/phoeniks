@@ -126,7 +126,7 @@ class InterpolatedData:
     noise_from : float | None
         The frequency in (Hz) the noise floor of the band detection was read from up.
     noise_from_default : bool
-        Whether noise_from was calculate_fft()'s default, the upper half of the spectrum.
+        Whether noise_from was calculate_fft()'s default, see default_noise_start().
     freq_min : float | None
         The lowest frequency the band could start at, in (Hz). None for no such limit.
     """

@@ -40,14 +40,14 @@ class WindowConfig: # -> window(auto_detect, window_start, window_end, t_rolloff
 class BandwidthConfig: # -> interpolate(max_frequency), calculate_fft(freq_min, noise_start), freq_range applied in facade
     freq_min: float | None = FREQ_MIN # Lowest frequency the band starts at in (Hz). None keeps the detected start
     freq_range: tuple[float, float] | None = None # Manual band override (Hz, Hz). Wins over freq_min and the detection
-    noise_start: float | None = None # Noise floor read from here to the top of the spectrum (Hz). None = upper half
+    noise_start: float | None = None # Noise floor read from here to the top of the spectrum (Hz). None = default_noise_start()
     max_frequency: float | None = None # Highest frequency the common time grid holds (Hz). None = twice noise_start, or the measured step when noise_start is None
 
     def grid_max_frequency(self) -> float | None:
         """The max_frequency the traces are interpolated with, in (Hz), the GUI's preprocessing
         rule: max_frequency when set, else twice noise_start, the noise read from noise_start up
         to the grid's top. None keeps the measured step: without noise_start the noise is read
-        from the upper half of the measured spectrum. Traces sampled finer than the grid needs
+        from default_noise_start() of the measured spectrum. Traces sampled finer than the grid needs
         are low-pass filtered and resampled, see interpolate()."""
         if self.max_frequency is not None:
             return self.max_frequency

@@ -105,7 +105,7 @@ class SignalRequest(BaseModel):
     main_pulse_half_width: float = Field(default=2.0, gt=0)
     # Where the noise starts, f_n: the noise floor is read from here to the top of the spectrum.
     # The grid resolves twice that at most, finer data is low-pass filtered and resampled. None
-    # is the default, the library's as well: the upper half of the spectrum as measured.
+    # is the default, the library's as well: default_noise_start() of the spectrum as measured.
     noise_from_thz: float | None = Field(default=None, gt=0)
     n_min: float = 1.3
     n_max: float = 8.0

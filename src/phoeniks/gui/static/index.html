@@ -249,7 +249,7 @@
       <section class="panel" data-panel="preprocess">
         <p class="lede say">Set <i>f</i><sub>n</sub> between the end of the signal and
           <span id="noise-top"></span>, the highest frequency these traces hold. phoeniks reads
-          the noise level from <i>f</i><sub>n</sub> upward. The default is halfway. Both traces
+          the noise level from <i>f</i><sub>n</sub> upward. The default is halfway, and never below where the spectrum falls to half its peak. Both traces
           then go onto one common time axis. That lets phoeniks compare them point by point. Data
           sampled more finely than needed is low-pass filtered and resampled first. This makes
           every later step faster.</p>

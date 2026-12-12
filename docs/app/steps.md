@@ -95,7 +95,7 @@ format for samples with several layers.
 
 | Field | Unit | Meaning |
 |-------|------|---------|
-| noise from, \(f_\text{n}\) | THz | Where the noise level is read from, up to the highest frequency the traces hold. Default: halfway up to it. |
+| noise from, \(f_\text{n}\) | THz | Where the noise level is read from, up to the highest frequency the traces hold. Default: halfway up to it, and never below where the spectrum falls to half its peak. |
 
 A trace sampled every \(\delta t\) holds frequencies up to \(1/(2\,\delta t)\), and nothing
 above it was measured. Between the end of the signal and that frequency the spectrum holds
@@ -107,7 +107,8 @@ faster. Data sampled more coarsely stays as measured.
 !!! info "Where to set the noise"
 
     Any \(f_\text{n}\) between the end of the signal and the highest frequency the traces hold
-    works, and the default halfway up suits most measurements. In the plot, the gray band from
+    works, and the default suits most measurements. It is halfway up, and never below where the
+    spectrum falls to half its peak. In the plot, the gray band from
     \(f_\text{n}\) upward should show only the flat noise floor. An \(f_\text{n}\) below the end
     of the signal lets signal into the noise band, so the noise level comes out too high and the
     usable band too narrow.
