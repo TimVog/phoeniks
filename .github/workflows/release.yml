@@ -6,8 +6,11 @@
 #   target pypi:     the release. Tags the commit, builds everything from the tag, uploads to PyPI,
 #                    makes the GitHub release with the programs and the notes, publishes the manual.
 #
-# The release notes are the "## Unreleased" section of CHANGELOG.md. After a release, the next
-# commit renames that heading to the version and opens a new empty section.
+# The release commit, made on the release day, names the version itself, so what is tagged and
+# archived on PyPI and Zenodo is complete: it renames the "## Unreleased" heading of CHANGELOG.md
+# to the version, which also opens an empty "## Unreleased" above it, and sets version and
+# date-released in CITATION.cff. The version job checks both before anything is tagged, and the
+# notes of the release are that section of CHANGELOG.md.
 #
 # Needs, once, in the repository settings: environments "pypi" and "testpypi", the trusted
 # publishers on pypi.org and test.pypi.org for this workflow and those environments, and Pages
@@ -50,17 +53,31 @@ jobs:
           fi
           git diff --quiet HEAD -- || { echo "the checkout is not clean"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u -d "@$seconds" +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
           echo "phoeniks $version"
-      - name: release notes present
+      - name: the release commit names its version, in CHANGELOG.md and CITATION.cff
         env:
           VERSION: ${{ steps.date.outputs.version }}
+          DATE: ${{ steps.date.outputs.date }}
         run: |
           python3 - <<'EOF'
           import os, re, sys
-          text = open("CHANGELOG.md", encoding="utf-8").read().replace("<version>", os.environ["VERSION"])
-          section = re.search(r"^## Unreleased\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+          version, date = os.environ["VERSION"], os.environ["DATE"]
+          text = open("CHANGELOG.md", encoding="utf-8").read().replace("<version>", version)
+          problems = []
+          section = re.search(rf"^## {re.escape(version)}\n(.*?)(?=^## |\Z)", text, re.S | re.M)
           if not section or not section.group(1).strip():
-              sys.exit('CHANGELOG.md has no "## Unreleased" section with notes')
+              problems.append(f'CHANGELOG.md has no "## {version}" section with notes: rename '
+                              '"## Unreleased" to it in the release commit')
+          waiting = re.search(r"^## Unreleased\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+          if waiting and waiting.group(1).strip():
+              problems.append('CHANGELOG.md still has notes under "## Unreleased"')
+          cff = open("CITATION.cff", encoding="utf-8").read()
+          for key, value in (("version", version), ("date-released", date)):
+              if not re.search(rf'^{key}: "?{re.escape(value)}"?\s*$', cff, re.M):
+                  problems.append(f'CITATION.cff needs {key}: "{value}"')
+          if problems:
+              sys.exit("Not a release commit for " + version + ":\n- " + "\n- ".join(problems))
           open("notes.md", "w", encoding="utf-8").write(section.group(1).strip() + "\n")
           EOF
       - uses: actions/upload-artifact@v7
