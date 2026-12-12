@@ -13,6 +13,7 @@ import zipfile
 from pathlib import Path
 
 from phoeniks.io.session import write_session
+from phoeniks.preprocessing.freq_data import default_noise_start
 from phoeniks.thickness import LOCAL_ALGORITHMS
 
 from . import readings as readings_module
@@ -31,7 +32,7 @@ from .pipeline import (
 
 
 def preprocess_result(data, params: dict) -> dict:
-    """The preprocessing step: the traces on their common grid, and the two readings on it."""
+    """The preprocessing step: the traces on their common grid, and the readings on it."""
     started = timer.perf_counter()
     time = data.interpolated.time
     top = 1 / (2 * (time[1] - time[0]))
@@ -42,7 +43,9 @@ def preprocess_result(data, params: dict) -> dict:
     return {
         "plot": serialize.trace_payload(data),
         "readings": readings_module.as_dicts(
-            readings_module.preprocess_readings(data)),
+            readings_module.preprocess_readings(
+                data, default_noise_start(data) if noise_thz is None else noise_thz * 1e12,
+                entered=noise_thz is not None)),
         "elapsed_ms": round(1e3 * (timer.perf_counter() - started), 1),
     }
 

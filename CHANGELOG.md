@@ -5,6 +5,10 @@ on they list what changed.
 
 ## Unreleased
 
+**Added**
+
+- The preprocessing step shows where the noise is read from, and the log records it.
+
 **Fixed**
 
 - The GUI and a Python script now give the same result from the same settings. Before, moving

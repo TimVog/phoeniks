@@ -55,6 +55,7 @@ TOPICS: dict[str, str] = {
     "tree.gates": "app/steps.html#quasi-space-gates",
 
     # The readings, "check." plus the reading id
+    "check.preprocess.noise": "app/checks.html#preprocess-noise",
     "check.preprocess.sampling": "app/checks.html#preprocess-sampling",
     "check.preprocess.grid": "app/checks.html#preprocess-grid",
     "check.pulse.width": "app/checks.html#pulse-width",

@@ -157,11 +157,12 @@ def test_the_load_step_shows_the_traces_as_read():
 
 
 def test_preprocessing_says_what_it_did_and_nothing_more():
-    """Both readings are always there, green when the grid was kept as measured, and the
+    """All readings are always there, green when the grid was kept as measured, and the
     plot carries the traces only, the echo search being the next step's."""
     out = main.preprocess(main.SignalRequest(**measurement()))
     by_id = {r["id"]: r for r in out["readings"]}
-    assert set(by_id) == {"preprocess.sampling", "preprocess.grid"}
+    assert set(by_id) == {"preprocess.noise", "preprocess.sampling", "preprocess.grid"}
+    assert by_id["preprocess.noise"]["value"] == "f_n = 7.5 THz, the default"
     assert by_id["preprocess.sampling"]["state"] == "ok"
     assert "keep the time step they were measured with" in by_id["preprocess.sampling"]["value"]
     assert by_id["preprocess.grid"]["state"] == "ok"
@@ -216,7 +217,9 @@ def test_a_lower_frequency_limit_resamples_and_says_so():
     warning."""
     request = main.SignalRequest(**measurement(), noise_from_thz=5.0)
     out = main.preprocess(request)
-    sampling = {r["id"]: r for r in out["readings"]}["preprocess.sampling"]
+    by_id = {r["id"]: r for r in out["readings"]}
+    assert by_id["preprocess.noise"]["value"] == "f_n = 5 THz, entered"
+    sampling = by_id["preprocess.sampling"]
     assert sampling["state"] == "ok"
     assert "low-pass at 10 THz" in sampling["value"] and "50.0 fs" in sampling["value"]
     time_ps = main.signal(request)["plot"]["time_ps"]

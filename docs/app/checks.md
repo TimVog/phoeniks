@@ -10,6 +10,15 @@ at once, and that field is the first one to try.
 
 ## Preprocessing { #checks-preprocess }
 
+### Noise from { #preprocess-noise }
+
+A value, shown in the preprocessing pane.
+
+The frequency \(f_\text{n}\) the noise level is read from, up to the highest frequency the
+traces hold, and whether it was entered or is the default. The default is halfway up, and never
+below where the spectrum falls to half its peak. The result file records the same value as
+`noise_from`.
+
 ### Sampling { #preprocess-sampling }
 
 A value, shown in the preprocessing pane.

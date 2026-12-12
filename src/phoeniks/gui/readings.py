@@ -177,12 +177,21 @@ def pulse_readings(pulse: dict, echoes, n_max: float) -> list[Reading]:
     return out
 
 
-def preprocess_readings(data: THzData) -> list[Reading]:
-    """What putting both traces on one grid did to them: the sampling and the grid.
+def preprocess_readings(data: THzData, noise_start: float, entered: bool) -> list[Reading]:
+    """Where the noise is read from, and what putting both traces on one grid did to them: the
+    sampling and the grid.
 
-    Two readings, always, because both were checked. A step that changed nothing says so in
-    green, which is a finding and not filler.
+    Three readings, always, because all were checked. A step that changed nothing says so in
+    green, which is a finding and not filler. noise_start is f_n in (Hz), entered says whether
+    the person typed it or it is the library's default.
     """
+    noise = Reading(
+        id="preprocess.noise", kind="value",
+        label="Noise from",
+        value=f"f_n = {noise_start / 1e12:.3g} THz, " + ("entered" if entered else "the default"),
+        state="ok",
+        better="",
+    )
     raw, grid = data.raw, data.interpolated.time
     dt = grid[1] - grid[0]
     measured = min(np.min(np.diff(raw.ref_time)), np.min(np.diff(raw.sam_time)))
@@ -227,7 +236,7 @@ def preprocess_readings(data: THzData) -> list[Reading]:
         state=state,
         better="",
     )
-    return [sampling, grid_reading]
+    return [noise, sampling, grid_reading]
 
 
 def signal_readings(data: THzData) -> list[Reading]:
