@@ -5,6 +5,8 @@ on they list what changed.
 
 ## Unreleased
 
+## 2026.12.12
+
 **Added**
 
 - The preprocessing step shows where the noise is read from, and the log records it.
