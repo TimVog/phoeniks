@@ -113,7 +113,8 @@ faster. Data sampled more coarsely stays as measured.
     of the signal lets signal into the noise band, so the noise level comes out too high and the
     usable band too narrow.
 
-The [main pane](index.md#layout) lists two values, the [sampling](checks.md#preprocess-sampling) and the
+The [main pane](index.md#layout) lists three values, [where the noise is read
+from](checks.md#preprocess-noise), the [sampling](checks.md#preprocess-sampling) and the
 [common time axis](checks.md#preprocess-grid). The plot shows the amplitude spectra of both traces,
 so the end of the signal and the start of the noise floor are visible.
 

@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 
 from phoeniks.io.session import write_session
-from phoeniks.preprocessing.freq_data import default_noise_start
+from phoeniks.preprocessing.freq_data import check_noise_start, default_noise_start
 from phoeniks.thickness import LOCAL_ALGORITHMS
 
 from . import readings as readings_module
@@ -34,18 +34,16 @@ from .pipeline import (
 def preprocess_result(data, params: dict) -> dict:
     """The preprocessing step: the traces on their common grid, and the readings on it."""
     started = timer.perf_counter()
-    time = data.interpolated.time
-    top = 1 / (2 * (time[1] - time[0]))
     noise_thz = params.get("noise_from_thz")
-    if noise_thz is not None and noise_thz * 1e12 >= top:
-        raise ValueError(f"f_n = {noise_thz:g} THz leaves no noise to read: it has to lie below "
-                         f"{top / 1e12:.3g} THz, the highest frequency these traces hold.")
+    # The library's own check, which calculate_fft makes again: refused at the top of the
+    # spectrum, warned of in the strong signal
+    problem = None if noise_thz is None else check_noise_start(data, noise_thz * 1e12)
     return {
         "plot": serialize.trace_payload(data),
         "readings": readings_module.as_dicts(
             readings_module.preprocess_readings(
                 data, default_noise_start(data) if noise_thz is None else noise_thz * 1e12,
-                entered=noise_thz is not None)),
+                entered=noise_thz is not None, problem=problem)),
         "elapsed_ms": round(1e3 * (timer.perf_counter() - started), 1),
     }
 

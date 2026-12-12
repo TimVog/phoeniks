@@ -62,7 +62,7 @@ def test_the_default_noise_start_moves_up_to_a_signal_reaching_past_halfway():
 
 @pytest.mark.parametrize("noise_start", [0.0, 15e12, 20e12])
 def test_a_noise_band_outside_the_spectrum_is_refused(windowed, noise_start):
-    with pytest.raises(ValueError, match="must lie inside the spectrum"):
+    with pytest.raises(ValueError, match=r"positive frequency|leaves no noise to read"):
         calculate_fft(windowed, noise_start=noise_start)
 
 
@@ -95,3 +95,42 @@ def test_the_band_never_holds_the_dc_bin(windowed):
 def test_a_lowest_frequency_above_the_band_is_refused(windowed):
     with pytest.raises(ValueError, match="lowest frequency"):
         calculate_fft(windowed, freq_min=14e12)
+
+
+def _traces_with(spur: float = 0.0, dip: float = 0.0):
+    """A pulse sampled every 33.3 fs over 150 ps, its spectrum a Gaussian around 0.5 THz that
+    falls to half its peak near 1.2 THz. spur adds a sinusoid at 9 THz, between two bins, whose
+    raw spectral height is spur times the pulse's peak. dip takes that fraction out of both
+    spectra in a line 20 GHz wide at 0.8 THz, as water vapor does in an air path."""
+    dt = 100e-15 / 3
+    t = np.arange(-20e-12, 130e-12, dt)
+    f = np.fft.rfftfreq(len(t), dt)
+    spectrum = np.exp(-((f - 0.5e12) / 0.8e12) ** 2) * (1 - dip / (1 + ((f - 0.8e12) / 10e9) ** 2))
+    pulse = np.fft.irfft(spectrum * np.exp(-2j * np.pi * f * 20e-12), len(t))
+    tone = np.sin(2 * np.pi * (np.argmin(abs(f - 9e12)) + 0.5) * f[1] * t)
+    pulse = pulse + spur * np.abs(np.fft.rfft(pulse)).max() / np.abs(np.fft.rfft(tone)).max() * tone
+    return interpolate(cut_time(load((t, pulse), (t, 0.8 * pulse))))
+
+
+def test_a_narrow_spur_high_up_and_an_absorption_line_leave_the_signal_top_alone():
+    """Pickup at one frequency as high as the pulse's own spectral peak, and a line taking 95 %
+    out of both spectra below the half-peak point: neither moves where the spectrum falls to half
+    its peak. Without the running median the spur would set it at 9 THz."""
+    from phoeniks.preprocessing.freq_data import signal_top
+    clean = signal_top(_traces_with())
+    assert 1.0e12 < clean < 1.4e12
+    assert signal_top(_traces_with(spur=1.0)) == clean
+    assert signal_top(_traces_with(dip=0.95)) == clean
+
+
+def test_a_noise_start_in_the_strong_signal_is_warned_of():
+    """Below where the spectrum falls to half its peak the noise is read partly from the
+    signal: calculate_fft computes, and keeps the library's warning with the result."""
+    from phoeniks.preprocessing.freq_data import check_noise_start, signal_top
+    data = _traces_with()
+    floor = signal_top(data)
+    assert check_noise_start(data, 2 * floor) is None
+    message = check_noise_start(data, floor / 2)
+    assert "below" in message and "half its peak" in message
+    fft = calculate_fft(window(analyze_echoes(data)), noise_start=floor / 2)
+    assert any(message in line for line in fft.warnings)

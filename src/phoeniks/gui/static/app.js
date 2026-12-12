@@ -495,34 +495,31 @@ function thz(value) {
   return String(Number(value.toPrecision(3)));
 }
 
-// Whether the noise is read from somewhere inside the spectrum, above the strong signal
+// Whether f_n is a frequency inside the spectrum, below its top. The server refuses any other,
+// with the library's message. Below the strong signal it is only warned of, by the library.
 function noiseFromValid() {
   const field = ($("noise_from_thz").value || "").trim();
   const value = field === "" ? NaN : Number(field);
   return lastRawSpectra === null
     || noiseFromAtDefault()
-    || (value >= signalTop(lastRawSpectra) && value < rawTop(lastRawSpectra));
+    || (value > 0 && value < rawTop(lastRawSpectra));
 }
 
 // The highest frequency where a spectrum is still above half its own peak, -6 dB in amplitude,
-// the higher of the two traces, as the library reads it. Up to there the signal is certainly
-// strong, so f_n cannot lie below it. No claim where the signal ends: the person chooses f_n
-// above it.
+// the higher of the two traces, as the library reads it, signal_top(). Up to there the signal
+// is certainly strong. No claim where the signal ends: the person chooses f_n above it.
 function signalTop(p) {
   return p.noise.signal_top_thz;
 }
 
-// The field red and a sentence under it while f_n lies in the strong signal
+// The field marked while f_n lies in the strong signal, as it is typed. What is wrong with it
+// says the library, in the noise reading the step returns.
 function drawNoiseFloor() {
   if (lastRawSpectra === null) return;
-  const floor = signalTop(lastRawSpectra);
   const value = Number($("noise_from_thz").value);
-  const below = ($("noise_from_thz").value || "").trim() !== "" && value < floor
+  const below = ($("noise_from_thz").value || "").trim() !== "" && value < signalTop(lastRawSpectra)
     && !noiseFromAtDefault();
-  $("noise-floor-say").hidden = !below;
-  $("noise-floor-say").textContent = below ? `Below ${thz(floor)} THz the spectrum is still `
-    + "above half its peak, so the noise cannot be read there. Please choose a higher value." : "";
-  $("noise_from_thz").classList.toggle("is-refused", below);
+  $("noise_from_thz").classList.toggle("is-warned", below);
 }
 
 // f_n set by hand, which a new pair of traces does not override
@@ -966,7 +963,7 @@ function reachable(step) {
   if (!loaded()) return false;
   // The material's name names the result file: nothing ahead while it cannot
   if (!materialName() || materialProblem() !== null) return false;
-  // f_n in the strong signal: nothing after preprocessing until it is moved up
+  // f_n outside the spectrum: nothing after preprocessing until it is moved inside
   if (STEPS.indexOf(step) > STEPS.indexOf("preprocess") && !noiseFromValid()) return false;
   // A flat region narrower than one FWHM: nothing after the window until it is widened
   if (STEPS.indexOf(step) > STEPS.indexOf("window") && !windowFieldsValid()) return false;

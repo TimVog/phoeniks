@@ -9,6 +9,14 @@ on they list what changed.
 
 - The preprocessing step shows where the noise is read from, and the log records it.
 
+**Changed**
+
+- A noise start below where the spectrum falls to half its peak gets a warning, in the GUI as
+  in a script. The GUI used to refuse it. A narrow spike high up in the spectrum, such as
+  electrical pickup, no longer moves this limit.
+- `interpolate()` keeps the measured time step by default, as `extract()` and the GUI do. It
+  used to resample finer traces to 30 THz.
+
 **Fixed**
 
 - The GUI and a Python script now give the same result from the same settings. Before, moving

@@ -32,7 +32,9 @@ def test_interpolate_with_oversampled_arrays():
     sample_signal = np.zeros(len(sample_light_time))
     data = load((reference_light_time, reference_signal), (sample_light_time, sample_signal))
     data = cut_time(data)
-    data = interpolate(data)
+    # By default the measured step stays, as in extract() and the GUI without a noise start
+    assert len(interpolate(data).interpolated.time) == len(data.cut.ref_time)
+    data = interpolate(data, max_frequency=30e12)
     # Since the sampling rate was too high, it should be downsampled (larger delta time)
     assert np.diff(data.interpolated.time)[0] > np.diff(data.cut.ref_time)[0]
     # Since the sampling rate was too high, the downsampling reduced the number of samples

@@ -18,7 +18,7 @@ SAME_STEP = 1e-6
 
 
 @stage
-def interpolate(data: THzData, max_frequency: float | None = 30e12, resample: bool = True) -> THzData:
+def interpolate(data: THzData, max_frequency: float | None = None, resample: bool = True) -> THzData:
     """
     Interpolate data on general time axis with equidistant steps.
 
@@ -27,10 +27,12 @@ def interpolate(data: THzData, max_frequency: float | None = 30e12, resample: bo
     data: THzData
         containing the processing step "cut".
     max_frequency: float | None
-        If resample is true and data is above max_frequency, resample with max_frequency (i.e. downsampling).
-        None keeps the measured step, as resample=False does.
+        If resample is true and the data is sampled finer than max_frequency needs, low-pass
+        filter and resample to it (downsampling). Default None keeps the measured step, as
+        extract() and the GUI do without a noise start, see BandwidthConfig.grid_max_frequency().
     resample: bool
-        Check if sampling rate is too high for typical THz data.
+        Whether data sampled finer than max_frequency needs is resampled. False keeps the
+        measured step.
 
     Returns
     -------

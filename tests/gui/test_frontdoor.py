@@ -322,6 +322,26 @@ def test_every_gui_stage_takes_the_ambient_medium_from_the_config(monkeypatch):
     assert handed["n_ambient"] == 1.0
 
 
+def test_a_noise_start_in_the_strong_signal_is_warned_of_alike_by_the_gui_and_a_script(caplog):
+    """COC's spectrum falls to half its peak at 1.04 THz. f_n = 0.9 THz is warned of, with the
+    library's own words in the GUI's reading and in a script's log, and computed in both: here
+    the noise then holds the main pulse, so neither finds a band."""
+    import logging
+
+    import phoeniks
+    from phoeniks.config import BandwidthConfig, ExtractionConfig
+
+    out = main.preprocess(main.SignalRequest(**measurement(), noise_from_thz=0.9))
+    reading = {r["id"]: r for r in out["readings"]}["preprocess.noise"]
+    assert reading["state"] == "warn" and reading["field"] == "noise_from_thz"
+    assert reading["value"].startswith("f_n = 0.9 THz lies below 1.04 THz")
+    reference, sample = main._traces(main.SignalRequest(**measurement()))
+    with caplog.at_level(logging.WARNING), pytest.raises(ValueError, match="No usable frequency band"):
+        phoeniks.extract(reference, sample, thickness=SAMPLE_MM * 1e-3,
+                         config=ExtractionConfig(bandwidth=BandwidthConfig(noise_start=0.9e12)))
+    assert reading["value"] in caplog.messages
+
+
 def test_noise_from_the_top_of_the_spectrum_is_refused():
     """COC holds frequencies up to 15 THz, so noise read from 15 THz on would be no noise."""
     with pytest.raises(main.HTTPException, match="below 15 THz"):

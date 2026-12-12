@@ -2,6 +2,7 @@ import logging
 from functools import partial
 
 import numpy as np
+from scipy.ndimage import median_filter
 
 from .._warn import warn
 from ..config import FREQ_MIN
@@ -10,6 +11,11 @@ from ..utils.stage_warnings import stage
 from ..utils.units import eng
 
 logger = logging.getLogger(__name__)
+
+# An artifact coherent over the whole trace, pickup at one frequency, fills one bin of the
+# spectrum and leaks into the bins beside it. A running median over this many bins, three on
+# either side, removes it and returns a monotonic edge of the spectrum point by point unchanged.
+SPUR_BINS = 7
 
 
 def _contiguous_regions(condition: np.ndarray) -> np.ndarray:
@@ -83,22 +89,47 @@ def signal_top(data: THzData) -> float:
     """The highest frequency in (Hz) where a trace's amplitude spectrum still reaches half its
     own peak, -6 dB, the higher of the two traces. Up to there the signal is certainly strong,
     whatever the noise floor looks like, so the noise cannot be read below it. Read on the
-    common time grid, before any window and without zero padding."""
+    common time grid, before any window and without zero padding, after a running median over
+    SPUR_BINS bins: a narrow artifact high up does not count, and an absorption line, lowering
+    the spectrum only, does not either."""
     if data.interpolated is None:
         raise ValueError("The THzData 'data' does not contain the processing step 'interpolated'.")
     time = data.interpolated.time
     frequency = np.fft.rfftfreq(len(time), (time[-1] - time[0]) / (len(time) - 1))
     top = 0.0
     for signal in (data.interpolated.ref_time_signal, data.interpolated.sam_time_signal):
-        amplitude = np.abs(np.fft.rfft(signal))
+        amplitude = median_filter(np.abs(np.fft.rfft(signal)), size=SPUR_BINS, mode="nearest")
         top = max(top, float(frequency[np.nonzero(amplitude >= amplitude.max() / 2)[0][-1]]))
     return top
 
 
+def check_noise_start(data: THzData, noise_start: float) -> str | None:
+    """noise_start, f_n in (Hz), against the traces on their common grid. Raises ValueError at
+    or above the highest frequency they hold, where no noise is left to read. Returns a warning
+    below signal_top(), where the noise level is read partly from the signal, else None."""
+    if data.interpolated is None:
+        raise ValueError("The THzData 'data' does not contain the processing step 'interpolated'.")
+    time = data.interpolated.time
+    nyquist = 1 / (2 * (time[-1] - time[0]) / (len(time) - 1))
+    if not noise_start > 0:
+        raise ValueError(f"f_n = {noise_start / 1e12:.3g} THz: the noise start has to be a "
+                         "positive frequency.")
+    if not noise_start < nyquist:
+        raise ValueError(f"f_n = {noise_start / 1e12:.3g} THz leaves no noise to read: it has to "
+                         f"lie below {nyquist / 1e12:.3g} THz, the highest frequency these traces "
+                         "hold.")
+    floor = signal_top(data)
+    if noise_start < floor:
+        return (f"f_n = {noise_start / 1e12:.3g} THz lies below {floor / 1e12:.3g} THz, where the "
+                "spectrum is still above half its peak. The noise level is read partly from the "
+                "signal, so it comes out too high and the usable band too narrow.")
+    return None
+
+
 def default_noise_start(data: THzData) -> float:
     """Where the noise floor is read from when no noise_start is given, in (Hz): halfway up the
-    spectrum of the common time grid, or from signal_top() when the signal reaches higher. The
-    GUI shows this value as its default."""
+    spectrum of the common time grid, and never below signal_top(). The GUI shows this value as
+    its default."""
     if data.interpolated is None:
         raise ValueError("The THzData 'data' does not contain the processing step 'interpolated'.")
     time = data.interpolated.time
@@ -289,8 +320,8 @@ def calculate_fft(data: THzData,
     noise_start: float | None
         Frequency in (Hz) from which up to the top of the spectrum only noise is expected, at least
         where the signal ends. The noise floor for the band detection is read there. None uses
-        default_noise_start(): the upper half of the spectrum, or from where the signal falls
-        below half its peak when it reaches higher.
+        default_noise_start(). A value at or above the highest frequency of the traces is refused,
+        one below signal_top() warned of, see check_noise_start().
     freq_min: float | None
         Lowest frequency, the usable band starts no lower than this, in (Hz). Default FREQ_MIN,
         0.2 THz.
@@ -329,6 +360,10 @@ def calculate_fft(data: THzData,
     default = noise_start is None
     if default and data.interpolated is not None:
         noise_start = default_noise_start(data)
+    elif not default and data.interpolated is not None:
+        problem = check_noise_start(data, noise_start)
+        if problem is not None:
+            warn(logger, problem)
 
     # Detect usable frequency range (GD smoothness ∩ SNR floor)
     delta_time = data.echoes.debug.delta_time if data.echoes else 0.0

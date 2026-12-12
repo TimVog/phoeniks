@@ -19,6 +19,11 @@ traces hold, and whether it was entered or is the default. The default is halfwa
 below where the spectrum falls to half its peak. The result file records the same value as
 `noise_from`.
 
+An \(f_\text{n}\) below where the spectrum falls to half its peak turns the reading into a
+warning: the noise level is then read partly from the signal, so it comes out too high and the
+usable band too narrow. A script gets the same warning. A narrow spike high up in the spectrum,
+such as electrical pickup, does not move this limit, and neither does an absorption line.
+
 ### Sampling { #preprocess-sampling }
 
 A value, shown in the preprocessing pane.
