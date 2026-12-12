@@ -1000,6 +1000,29 @@ def test_a_program_that_stopped_a_job_at_once_still_exits():
     assert finished.returncode == 0, finished.stderr.decode()[-2000:]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="holds up the start used on macOS and Linux")
+def test_a_program_that_ends_while_a_spare_is_starting_still_exits():
+    """Taking a job starts the next spare. A program that ended in the middle of that start
+    waited forever for a spare that waited for the rest of its start data. The start is held up
+    here right after the spare's process exists, which a busy machine does now and then."""
+    script = ("import threading, time\n"
+              "import multiprocessing.util as util\n"
+              "from phoeniks.gui import jobs\n"
+              "spawn, spawned = util.spawnv_passfds, threading.Event()\n"
+              "def held_up(path, args, passfds):\n"
+              "    pid = spawn(path, args, passfds)\n"
+              # Python's resource tracker starts the same way, before the spare
+              "    if '--multiprocessing-fork' in args:\n"
+              "        spawned.set()\n"
+              "        time.sleep(1)\n"
+              "    return pid\n"
+              "util.spawnv_passfds = held_up\n"
+              "jobs.JobRunner(warm=('phoeniks.gui.work',)).warm_up()\n"
+              "assert spawned.wait(20)\n")
+    finished = subprocess.run([sys.executable, "-c", script], timeout=30, capture_output=True)
+    assert finished.returncode == 0, finished.stderr.decode()[-2000:]
+
+
 def test_an_unknown_job_is_a_404():
     with pytest.raises(Exception) as raised:
         main.job_status("nosuchjob")

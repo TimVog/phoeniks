@@ -5,6 +5,11 @@ on they list what changed.
 
 ## Unreleased
 
+**Fixed**
+
+- Closing phoeniks right after starting a run no longer hangs now and then. This concerned
+  Python 3.12 on macOS and Linux.
+
 ## 2026.12.12
 
 **Added**

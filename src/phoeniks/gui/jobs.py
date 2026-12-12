@@ -239,6 +239,7 @@ class JobRunner:
         self._warm = tuple(warm)
         self._spare: tuple[mp.process.BaseProcess, Any, Any] | None = None
         self._warming = False
+        self._warmer: threading.Thread | None = None
         self._closed = False
         # An idle spare is not daemonic, since the job it takes may own a pool, so
         # multiprocessing would wait for it at exit. Registered after multiprocessing's own
@@ -252,7 +253,8 @@ class JobRunner:
             if not self._warm or self._closed or self._warming or self._spare is not None:
                 return
             self._warming = True
-        threading.Thread(target=self._make_spare, daemon=True).start()
+            self._warmer = threading.Thread(target=self._make_spare, daemon=True)
+            self._warmer.start()
 
     def _make_spare(self) -> None:
         """A spare caught starting while the runner shuts down is ended once it has started,
@@ -469,10 +471,18 @@ class JobRunner:
             return self._jobs.get(job_id)
 
     def shutdown(self) -> None:
-        """Stop everything still running, and the spare, for when the window closes."""
+        """Stop everything still running, and the spare, for when the window closes.
+
+        A spare just starting is waited for, a moment, and ended by its own thread. Left
+        alone, the program's exit froze that thread halfway through the start, and the spare
+        waited for the rest of its start data while the program waited for the spare.
+        """
         with self._lock:
             self._closed = True
             processes = list(self._processes.values())
+            warmer = self._warmer
+        if warmer is not None:
+            warmer.join()
         self._drop_spare()
         for process in processes:
             if process.is_alive():
