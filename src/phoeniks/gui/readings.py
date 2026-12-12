@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from phoeniks.preprocessing.echo_analysis import first_echo_delay
-from phoeniks.preprocessing.interpolating import SAME_STEP
+from phoeniks.preprocessing.interpolating import SAME_STEP, grid_step
 from phoeniks.types import AppliedWindow, THzData
 
 # Policy. These are the thresholds, and they are ours, not the library's.
@@ -198,7 +198,7 @@ def preprocess_readings(data: THzData, noise_start: float, entered: bool,
     )
     raw, grid = data.raw, data.interpolated.time
     dt = grid[1] - grid[0]
-    measured = min(np.min(np.diff(raw.ref_time)), np.min(np.diff(raw.sam_time)))
+    measured = min(grid_step(raw.ref_time), grid_step(raw.sam_time))
 
     if dt > measured * (1 + SAME_STEP):
         sampling = Reading(

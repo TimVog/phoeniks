@@ -19,6 +19,9 @@ on they list what changed.
 
 **Fixed**
 
+- A time axis with very uneven steps, such as one point right after another, no longer puts the
+  traces on a grid of millions of points. phoeniks warns, and the default noise start follows the
+  typical time step.
 - The GUI and a Python script now give the same result from the same settings. Before, moving
   the noise start in the GUI changed the time grid only there, so n and alpha differed slightly
   from a script's. Without a noise start, `extract()` now keeps the measured time step, as the

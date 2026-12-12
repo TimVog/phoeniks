@@ -82,8 +82,10 @@ def test_interpolate_with_nonequidistant_arrays():
     assert np.std(np.diff(data.cut.ref_time)) > 0
     # Interpolation should have made time axis equidistant
     assert np.isclose(np.std(np.diff(data.interpolated.time)), 0)
-    # Interpolated grid should be at least as fine as the finest original sampling
-    assert np.diff(data.interpolated.time)[0] <= np.min(np.diff(data.cut.ref_time))
+    # A sweep to its turning points is far more uneven than jitter: the grid is as fine as all
+    # but the finest 1 % of the steps, and the uneven steps are warned of
+    assert np.diff(data.interpolated.time)[0] <= np.percentile(np.diff(data.cut.ref_time), 1) * (1 + 1e-9)
+    assert any("time steps are uneven" in line for line in data.warnings)
 
 
 def test_interpolate_keeps_a_step_that_differs_from_the_grid_step_by_rounding():
@@ -113,3 +115,33 @@ def test_each_trace_is_low_passed_for_its_own_step():
     for f in (0.5e12, 1.5e12, 2.5e12, 3.0e12):
         i = np.argmin(np.abs(freq - f))
         assert sam[i] / ref[i] == pytest.approx(1.0, abs=0.02), f
+
+
+def test_one_glitch_in_the_time_axis_does_not_blow_up_the_grid():
+    """One point 0.01 fs after its neighbour, as from a stage hiccup, used to put the grid on
+    0.01 fs, millions of points. The grid stays on the measured step, the steps are warned of,
+    and the default noise start stays halfway up to what the measured step resolves."""
+    from phoeniks.preprocessing.freq_data import default_noise_start
+    t = np.arange(4000) * 33.3e-15
+    x = np.exp(-((t - 30e-12) / 0.5e-12) ** 2)
+    t_glitch = np.insert(t, 2001, t[2000] + 1e-17)
+    x_glitch = np.insert(x, 2001, x[2000])
+    data = interpolate(cut_time(load((t_glitch, x_glitch), (t, x))))
+    assert np.diff(data.interpolated.time)[0] == pytest.approx(33.3e-15, rel=1e-6)
+    assert any("time steps are uneven" in line for line in data.warnings)
+    assert default_noise_start(data) == pytest.approx(1 / (4 * 33.3e-15), rel=1e-6)
+
+
+def test_a_sine_sweep_takes_its_default_noise_start_from_the_typical_step():
+    """A delay line moving as a sine, sampled evenly in lab time to 95 % of its amplitude:
+    steps from about 0.4 to 1.3 times the typical one, below the warning. The grid follows the
+    smallest step, the default noise start what the typical step resolves."""
+    from phoeniks.preprocessing.freq_data import default_noise_start
+    theta = np.arcsin(0.95)
+    t = 75e-12 * (1 + np.sin(np.linspace(-theta, theta, 4500)) / 0.95)
+    x = np.exp(-((t - 75e-12) / 0.5e-12) ** 2)
+    data = interpolate(cut_time(load((t, x), (t, x))))
+    steps = np.diff(t)
+    assert np.diff(data.interpolated.time)[0] == pytest.approx(np.min(steps), rel=1e-6)
+    assert not any("uneven" in line for line in data.warnings)
+    assert default_noise_start(data) == pytest.approx(1 / (4 * np.median(steps)), rel=1e-6)

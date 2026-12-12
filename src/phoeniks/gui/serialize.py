@@ -14,6 +14,7 @@ import numpy as np
 from scipy.interpolate import CubicSpline
 from scipy.signal import hilbert
 
+from phoeniks.preprocessing.interpolating import grid_step
 from phoeniks.types import THzData
 from phoeniks.utils.signal import find_time_delay
 
@@ -58,8 +59,9 @@ def raw_spectra_payload(t_ref: np.ndarray, ref: np.ndarray, t_sam: np.ndarray,
     For the preprocessing step, which asks how high in frequency the data reaches and what
     the highest frequency kept takes away. Each trace on its own time axis, so nothing is
     put on a common grid. A trace with even steps is transformed as it is. One with uneven
-    steps is first put on its smallest step by the cubic spline phoeniks.interpolate()
-    uses, which oversamples rather than filters, and the payload says so.
+    steps is first put on the step interpolate() puts it on, grid_step(), its smallest unless
+    the steps are very uneven, by the same cubic spline. That oversamples rather than filters,
+    and the payload says so.
     """
     spectra = {role: _spectrum(t, x) for role, t, x in (("reference", t_ref, ref),
                                                         ("sample", t_sam, sam))}
@@ -79,8 +81,8 @@ def raw_spectra_payload(t_ref: np.ndarray, ref: np.ndarray, t_sam: np.ndarray,
 
 def _spectrum(t: np.ndarray, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, float, bool]:
     steps = np.diff(t)
-    step = float(np.min(steps))
-    uneven = bool((np.max(steps) - step) > 1e-6 * step)
+    step = grid_step(t)
+    uneven = bool((np.max(steps) - np.min(steps)) > 1e-6 * np.min(steps))
     if uneven:
         # Counted rather than stepped, so the grid ends on the trace's last point
         t_even = t[0] + step * np.arange(round((t[-1] - t[0]) / step) + 1)

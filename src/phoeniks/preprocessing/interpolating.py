@@ -3,6 +3,7 @@ import logging
 import numpy as np
 from scipy.interpolate import CubicSpline
 
+from .._warn import warn
 from ..io.result_header import writable
 from ..types import InterpolatedData, THzData
 from ..utils.filtering import butter_filter
@@ -15,6 +16,28 @@ logger = logging.getLogger(__name__)
 # few significant digits, or a clock a hair off its nominal rate, differs from the nominal step
 # by far less, so a measured 33.3333322 fs counts as the 33.3333333 fs a 15 THz grid needs.
 SAME_STEP = 1e-6
+
+# Time steps more uneven than this, the typical step over the smallest, are no jitter: a sweep
+# slowing down towards its turning points, finer steps around the pulse, or a glitch in the time
+# axis. A trace that uneven puts the grid on the step that only FINE_PERCENTILE % of its steps
+# undercut, which keeps a finely sampled part unless it is a handful of points.
+UNEVEN = 10
+FINE_PERCENTILE = 1
+
+
+def grid_step(time: np.ndarray) -> float:
+    """The step a trace asks of the common time grid, in (s): its smallest, or for steps more
+    uneven than UNEVEN the FINE_PERCENTILE percentile of its steps."""
+    steps = np.diff(time)
+    smallest = float(np.min(steps))
+    if np.median(steps) > UNEVEN * smallest:
+        return float(np.percentile(steps, FINE_PERCENTILE))
+    return smallest
+
+
+def typical_step(time: np.ndarray) -> float:
+    """A trace's typical time step in (s), the median of its steps."""
+    return float(np.median(np.diff(time)))
 
 
 @stage
@@ -54,7 +77,13 @@ def interpolate(data: THzData, max_frequency: float | None = None, resample: boo
     else:
         # As the result file can state it, a few units in the last place at most
         max_frequency = writable(max_frequency, "THz")
-    dt_data = min(np.min(np.diff(data.cut.ref_time)), np.min(np.diff(data.cut.sam_time)))
+    for role, time in (("reference", data.cut.ref_time), ("sample", data.cut.sam_time)):
+        steps = np.diff(time)
+        if typical_step(time) > UNEVEN * np.min(steps):
+            warn(logger, f"The {role}'s time steps are uneven: the smallest {eng('s', np.min(steps))}, "
+                         f"the typical {eng('s', typical_step(time))}. The common time grid takes "
+                         f"{eng('s', grid_step(time))}, finer than 99 % of its steps.")
+    dt_data = min(grid_step(data.cut.ref_time), grid_step(data.cut.sam_time))
 
     if resample and dt_data < 1 / (2 * max_frequency) * (1 - SAME_STEP):
         dt = 1 / (2 * max_frequency)
@@ -114,7 +143,7 @@ def _low_pass(time: np.ndarray, signal: np.ndarray, dt_grid: float,
     A trace sampled no finer than the grid holds nothing above max_frequency and is returned
     as it is. Reference and sample can be recorded with different steps, and a filter designed
     for one step cuts at the wrong frequency on the other."""
-    dt_own = np.min(np.diff(time))
+    dt_own = grid_step(time)
     if dt_own < dt_grid * (1 - SAME_STEP):
         return butter_filter(signal, 1 / dt_own, highcut=max_frequency)
     return signal

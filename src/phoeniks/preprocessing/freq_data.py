@@ -9,6 +9,7 @@ from ..config import FREQ_MIN
 from ..types import InterpolatedData, THzData
 from ..utils.stage_warnings import stage
 from ..utils.units import eng
+from .interpolating import SAME_STEP, typical_step
 
 logger = logging.getLogger(__name__)
 
@@ -127,13 +128,21 @@ def check_noise_start(data: THzData, noise_start: float) -> str | None:
 
 
 def default_noise_start(data: THzData) -> float:
-    """Where the noise floor is read from when no noise_start is given, in (Hz): halfway up the
-    spectrum of the common time grid, and never below signal_top(). The GUI shows this value as
+    """Where the noise floor is read from when no noise_start is given, in (Hz): halfway up to
+    the highest frequency the traces' typical time step resolves, and never below signal_top().
+    For traces with even steps that is halfway up the spectrum of the common time grid. With
+    uneven steps the grid follows the finer ones, and above what the typical step resolves the
+    spectrum holds mostly interpolation, too little noise to read. The GUI shows this value as
     its default."""
     if data.interpolated is None:
         raise ValueError("The THzData 'data' does not contain the processing step 'interpolated'.")
     time = data.interpolated.time
-    halfway = 1 / (2 * (time[-1] - time[0]) / (len(time) - 1)) / 2
+    step = (time[-1] - time[0]) / (len(time) - 1)
+    if data.cut is not None:
+        typical = min(typical_step(data.cut.ref_time), typical_step(data.cut.sam_time))
+        if typical > step * (1 + SAME_STEP):
+            step = typical
+    halfway = 1 / (2 * step) / 2
     return max(halfway, signal_top(data))
 
 
