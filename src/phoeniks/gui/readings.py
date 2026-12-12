@@ -24,6 +24,7 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
+from phoeniks.preprocessing.echo_analysis import first_echo_delay
 from phoeniks.preprocessing.interpolating import SAME_STEP
 from phoeniks.types import AppliedWindow, THzData
 
@@ -108,8 +109,8 @@ def pulse_readings(pulse: dict, echoes, n_max: float) -> list[Reading]:
     search allows would still arrive after it.
 
     pulse is what pipeline.main_pulse returns, echoes the echo analysis's result, n_max the
-    echo search's highest index. The earliest echo arrives 2 n delay / (n - n_ambient) after the
-    main pulse, so n_max sets it.
+    echo search's highest index. The earliest echo arrives first_echo_delay(delay, n_max) after
+    the main pulse, so n_max sets it.
     """
     ref_fwhm, sam_fwhm = pulse["ref_fwhm"], pulse["sam_fwhm"]
     out = [Reading(
@@ -151,7 +152,7 @@ def pulse_readings(pulse: dict, echoes, n_max: float) -> list[Reading]:
     delay = pulse["delay"]
     n_ambient = pulse["n_ambient"]
     if delay > 0 and n_max > n_ambient:
-        echo = pulse["peak"] + 2 * n_max * delay / (n_max - n_ambient)
+        echo = pulse["peak"] + first_echo_delay(delay, n_max, n_ambient)
         gap = echo - hi
         if gap > 0:
             value = f"an echo at n = {n_max:g} would arrive {gap * 1e12:.2f} ps after the main pulse ends"

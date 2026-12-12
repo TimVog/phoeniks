@@ -1853,7 +1853,8 @@ function drawPulse() {
   const shade = (yref) => ({ type: "rect", xref: "x", yref, x0: lo, x1: hi, y0: 0, y1: 1,
                              fillcolor: tint(c.accent, 0.12), line: { width: 0 }, layer: "below" });
   // Where the first echo can arrive, 2 n delay / (n - n_ambient) after the peak, from n_max (earliest)
-  // to n_min (latest). Read from the fields, so it follows them while typing.
+  // to n_min (latest). The library's first_echo_delay() in echo_analysis.py, repeated here only
+  // because the range follows the fields while typing, without a request per key.
   const shapes = [shade("y domain"), shade("y2 domain")];
   const nLo = Number($("echo_n_min").value);
   const nHi = Number($("echo_n_max").value);

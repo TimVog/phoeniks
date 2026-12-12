@@ -67,3 +67,17 @@ def test_a_window_reaching_past_the_trace_keeps_its_flat_part(end, caplog):
     flat = (time >= -23.26e-12) & (time <= min(end, time[-1])) & (raw != 0)
     assert windowed.sam_time_signal[flat] == pytest.approx(raw[flat])
     assert "past the end of the trace" in caplog.text
+
+
+def test_the_first_echo_follows_the_main_pulse_by_the_round_trip():
+    """A slab of index n and thickness d delays the main pulse by (n - n_ambient) d / c, and
+    its first echo takes the round trip 2 n d / c on top of the main pulse's own path."""
+    from scipy.constants import c
+
+    from phoeniks.preprocessing.echo_analysis import first_echo_delay
+    from phoeniks.types import N_AIR
+
+    n, d = 1.53, 1.5e-3
+    for n_ambient in (N_AIR, 1.0):
+        delay = (n - n_ambient) * d / c
+        assert first_echo_delay(delay, n, n_ambient) == pytest.approx(2 * n * d / c, rel=1e-12)

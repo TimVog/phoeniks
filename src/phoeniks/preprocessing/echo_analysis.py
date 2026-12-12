@@ -13,6 +13,14 @@ from ..utils.units import eng
 logger = logging.getLogger(__name__)
 
 
+def first_echo_delay(delay: float, n: float, n_ambient: float = N_AIR) -> float:
+    """How long after the main pulse the first echo arrives, in (s), behind a slab of index n
+    that delays the main pulse by delay against the reference. The echo takes the round trip
+    2 n d / c, and delay = (n - n_ambient) d / c, so it follows 2 n delay / (n - n_ambient)
+    later."""
+    return 2 * n * delay / (n - n_ambient)
+
+
 def _broadened_reference(params, ref_spectrum, freq, n_time):
     """The reference shifted, scaled and convolved with a Gaussian, on the time grid.
 
@@ -743,12 +751,12 @@ def analyze_echoes(
         f"(width: {eng('s', sam_extent_right - sam_extent_left)})"
     )
 
-    # Thin = the echo cannot be resolved from the main pulse. The echo (a pulse replica) arrives at
-    # the round-trip group delay 2·n·d/c = delta_time·2n/(n-1). Evaluate at the expected index
-    # n_avg = (n_min+n_max)/2: an echo expected inside the main pulse range leaves nothing to
-    # search. One expected just beyond it is searched, and the echo found decides (below).
+    # Thin = the echo cannot be resolved from the main pulse. Evaluate where the first echo
+    # arrives at the expected index n_avg = (n_min+n_max)/2: an echo expected inside the main
+    # pulse range leaves nothing to search. One expected just beyond it is searched, and the
+    # echo found decides (below).
     n_avg = 0.5 * (n_min + n_max)
-    echo_sep = 2 * abs(delta_time) * n_avg / (n_avg - n_ambient)
+    echo_sep = first_echo_delay(abs(delta_time), n_avg, n_ambient)
     resolution_factor = main_pulse_half_width
     if echo_sep < resolution_factor * pulse_width:
         logger.info(
@@ -831,12 +839,13 @@ def analyze_echoes(
     # We can know from physical constraints and reasonable ranges of refractive index,
     # in which time window echoes should appear
     # First echo window (single echo)
-    echo_factor_high_n = 2 * n_max / (n_max - n_ambient)  # = 2.5 for n=5
-    echo_factor_low_n = 2 * n_min / (n_min - n_ambient)  # = 8.67 for n=1.3
+    # The first echo at n_max arrives earliest, at n_min latest
+    earliest = first_echo_delay(abs(delta_time), n_max, n_ambient)
+    latest = first_echo_delay(abs(delta_time), n_min, n_ambient)
 
-    search_start = sam_peak_time + echo_factor_high_n * abs(delta_time)
-    search_end_full = sam_peak_time + echo_factor_low_n * abs(delta_time) * max_echoes
-    search_end_first = sam_peak_time + echo_factor_low_n * abs(delta_time)
+    search_start = sam_peak_time + earliest
+    search_end_full = sam_peak_time + latest * max_echoes
+    search_end_first = sam_peak_time + latest
 
     # Check if either max. expected echo position or end of the time trace
     # determine end of the search window
